@@ -16,7 +16,10 @@ object AccountingAuditEngine {
         parties: List<Party>,
         transactions: List<TransactionRecord>,
         journalEntries: List<JournalEntry>,
-        allLineItems: List<JournalLineItem>
+        allLineItems: List<JournalLineItem>,
+        products: List<com.example.data.model.Product> = emptyList(),
+        warehouses: List<com.example.data.model.Warehouse> = emptyList(),
+        warehouseStocks: List<com.example.data.model.WarehouseStock> = emptyList()
     ): AuditReportResult {
         val anomalies = mutableListOf<FinancialAnomaly>()
 
@@ -118,6 +121,26 @@ object AccountingAuditEngine {
                         targetType = "TRANSACTION",
                         targetId = tx.id,
                         suggestedFix = "تعديل العملية وتحديد بند المصروف (إيجار، وقود، صيانة...) لضمان دقة التقارير."
+                    )
+                )
+            }
+        }
+
+        // 6. Warehouse negative stocks & warehouse-to-product sync check
+        val warehouseMap = warehouses.associateBy { it.id }
+        val productMap = products.associateBy { it.id }
+        for (ws in warehouseStocks) {
+            if (ws.quantity < -0.001) {
+                val whName = warehouseMap[ws.warehouseId]?.name ?: "مخزن #${ws.warehouseId}"
+                val pName = productMap[ws.productId]?.name ?: "صنف #${ws.productId}"
+                anomalies.add(
+                    FinancialAnomaly(
+                        title = "عجز كمية في $whName ($pName)",
+                        description = "رصيد الصنف [$pName] في $whName سالب (${String.format("%.2f", ws.quantity)}).",
+                        severity = AnomalySeverity.HIGH,
+                        targetType = "WAREHOUSE",
+                        targetId = ws.warehouseId,
+                        suggestedFix = "قم بتوريد كمية جديدة أو تحويل مخزون من مخزن آخر أو إجراء تسوية جردية."
                     )
                 )
             }

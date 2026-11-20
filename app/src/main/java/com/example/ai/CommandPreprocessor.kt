@@ -53,7 +53,9 @@ class CommandPreprocessor(
         existingCashBoxes: List<String> = emptyList(),
         availableExpenseCategories: List<String> = emptyList(),
         defaultCashBoxName: String = "الصندوق الرئيسي",
-        defaultCurrencySymbol: String = "ر.س"
+        defaultCurrencySymbol: String = "ر.س",
+        existingProducts: List<String> = emptyList(),
+        existingWarehouses: List<String> = emptyList()
     ): PreprocessedCommandsResult = withContext(Dispatchers.IO) {
         val trimmedPrompt = userPrompt.trim()
         if (trimmedPrompt.isBlank()) {
@@ -68,7 +70,7 @@ class CommandPreprocessor(
         val apiKey = preferencesManager?.getEffectiveApiKey() ?: BuildConfig.GEMINI_API_KEY
 
         if (apiKey.isBlank() || apiKey == "MY_GEMINI_API_KEY") {
-            return@withContext processLocally(trimmedPrompt, defaultCashBoxName)
+            return@withContext processLocally(trimmedPrompt, defaultCashBoxName, existingProducts, existingWarehouses)
         }
 
         val selectedModel = preferencesManager?.getEffectiveModel() ?: AiPreferencesManager.DEFAULT_MODEL
@@ -77,41 +79,34 @@ class CommandPreprocessor(
             val categoriesStr = if (availableExpenseCategories.isNotEmpty()) availableExpenseCategories.joinToString(", ") else "إيجار, فواتير, بنزين, رواتب, صيانة, ضيافة, مشتريات, نثرية"
             val partiesStr = if (existingParties.isNotEmpty()) existingParties.joinToString(", ") else "عميل, مورد"
             val boxesStr = if (existingCashBoxes.isNotEmpty()) existingCashBoxes.joinToString(", ") else defaultCashBoxName
+            val productsStr = if (existingProducts.isNotEmpty()) existingProducts.joinToString(", ") else "أصناف عامة"
+            val warehousesStr = if (existingWarehouses.isNotEmpty()) existingWarehouses.joinToString(", ") else "المخزن الرئيسي"
 
             val systemInstructionText = """
-                أنت "محلل ومنظم الأوامر المحاسبية والجردية الذكي" (CommandPreprocessor) الخبير بتفكيك وتأطير مدخلات المستخدم المعقدة والجداول والبرومبتات الشاملة.
+                أنت "محلل ومنظم الأوامر المحاسبية والجردية والمخزنية الذكي" (CommandPreprocessor) الخبير بتفكيك وتأطير مدخلات المستخدم المعقدة والجداول والبرومبتات الشاملة.
 
                 المهمة المطلوبة:
-                1. تحليل نص المستخدم المدخل كاملاً بصفته توجيهاً شاملاً (Prompt) لفهم نية المستخدم العامة (Overarching User Intent) وكافة القواعد والتوجيهات السياقية والجداول المرفقة (مثل: إضافة قائمة عملاء/موردين من جدول، تقسيم المبالغ مناصفة أو بنسب، تحديد صندوق أو بنك معين لكافة العمليات، تحويل العملات، تفكيك شراء/بيع منتجات متعددة، إلخ).
-                2. قراءة الجداول والنصوص ذات الترويسات (Tabular Inputs):
-                   • إذا أدخل المستخدم نصاً يحتوي على ترويسة أو جدول أو أسطر تسبقها كلمة مثل 'ضيف العملاء التاليين مع ارصدتهم:' ومتبوعة بجدول أو صفوف، اقرأ النص كاملاً كتوجيه واحد مترابط.
-                   • استخرج نية التوجيه (مثال: إضافة عميل، تسجيل مبيعات، تسديد ديون).
-                   • تجاهل أسطر ترويسة العناوين مثل (اسم العميل | الرصيد | التاريخ).
-                   • لكل صف بيانات في الجدول، قم بتشديد وصياغة "أمر ذرّي مستقل ومكتمل الشروط" (Atomized Executable Command) يتضمن الإجراء الصريح والاسم والمبلغ والبيان الكامل بعد تطبيق التوجيه.
-                3. تفكيك وتقسيم الإدخال الكامل إلى قائمة من "الأوامر الفردية الذرية الصريحة والمستقلة" (Atomized Executable Actions).
-                4. يجب أن يكون كل أمر فردي (Atomized Command) عبارة عن سطر نصي صريح ومكتمل بالكامل، مثال:
-                   - لصف جدول عملاء: "أضف عميل جديد باسم العميل 1 برصيد 56644"
-                   - لصف مبيعات: "قبضت 500 ريال من العميل محمد علي نقد مبيعات"
-                   - لتقسيم مبالغ: "قبضت 250 ريال من العميل محمد" و "قبضت 250 ريال من العميل علي"
+                1. تحليل نص المستخدم المدخل كاملاً لفهم نية المستخدم العامة وكافة القواعد والتوجيهات السياقية والجداول المرفقة (إضافة عملاء/موردين/أصناف/مخازن، فواتير مبيعات ومشتريات، تحويل بضائع بين المخازن، تقسيم المبالغ، تحديد صندوق أو مخزن محدد لكافة العمليات).
+                2. قراءة الجداول والنصوص ذات الترويسات وتجاهل صف العناوين وتحويل كل صف إلى أمر ذرّي مستقل ومكتمل.
+                3. تفكيك وتقسيم الإدخال إلى قائمة من "الأوامر الفردية الذرية الصريحة والمستقلة" (Atomized Executable Actions).
 
                 بيانات السياق المتاحة في النظام:
                 - الصناديق والخزائن المتاحة: $boxesStr (الافتراضي: $defaultCashBoxName)
+                - المخازن المتاحة: $warehousesStr (الافتراضي: المخزن الرئيسي)
+                - الأصناف والمنتجات المسجلة: $productsStr
                 - الأطراف المسجلة: $partiesStr
                 - بنود المصروفات المعتمدة: $categoriesStr
                 - العملة الافتراضية: $defaultCurrencySymbol
 
                 صيغة الرد المطلوبة حصراً (كائن JSON بدون أي markdown أو رموز خارجية):
                 {
-                  "userIntentSummary": "ملخص واضح وودود لنية المستخدم العامة وكيف تم تفكيك المعطيات والجداول وإعادة صياغة الأوامر الذرية",
-                  "globalDirectives": [
-                    "التوجيه أو القاعدة الأولى المستخرجة",
-                    "التوجيه أو القاعدة الثانية المستخرجة"
-                  ],
+                  "userIntentSummary": "ملخص واضح وودود لنية المستخدم العامة وكيف تم تفكيك المعطيات",
+                  "globalDirectives": ["التوجيه الأول", "التوجيه الثاني"],
                   "atomizedCommands": [
                     {
-                      "commandText": "النص الصريح والمكتمل للأمر الذري الأول بعد المعالجة وتطبيق القواعد",
-                      "estimatedAction": "TRANSACTION" أو "MANAGE_ENTITY" أو "RECONCILE" أو "AUDIT",
-                      "inferredType": "CUSTOMER_RECEIPT" أو "SUPPLIER_PAYMENT" أو "EXPENSE" أو "INCOME" أو "CUSTOMER_NEW_DEBIT" أو "SUPPLIER_NEW_CREDIT" أو "TRANSFER" أو null,
+                      "commandText": "النص الصريح والمكتمل للأمر الذري الأول",
+                      "estimatedAction": "SALE_INVOICE" أو "PURCHASE_INVOICE" أو "WAREHOUSE_TRANSFER" أو "ADJUST_STOCK" أو "TRANSACTION" أو "MANAGE_ENTITY" أو "RECONCILE" أو "AUDIT",
+                      "inferredType": "PRODUCT_SALE" أو "PRODUCT_PURCHASE" أو "CUSTOMER_RECEIPT" أو "SUPPLIER_PAYMENT" أو "EXPENSE" أو "INCOME" أو "CUSTOMER_NEW_DEBIT" أو "SUPPLIER_NEW_CREDIT" أو "TRANSFER" أو null,
                       "amount": 0.0,
                       "partyName": "اسم الطرف إن وجد",
                       "cashBoxName": "اسم الصندوق إن وجد",
@@ -151,13 +146,13 @@ class CommandPreprocessor(
             val response = client.newCall(request).execute()
 
             if (!response.isSuccessful) {
-                return@withContext processLocally(trimmedPrompt, defaultCashBoxName)
+                return@withContext processLocally(trimmedPrompt, defaultCashBoxName, existingProducts, existingWarehouses)
             }
 
-            val respBody = response.body?.string() ?: return@withContext processLocally(trimmedPrompt, defaultCashBoxName)
+            val respBody = response.body?.string() ?: return@withContext processLocally(trimmedPrompt, defaultCashBoxName, existingProducts, existingWarehouses)
             val jsonRoot = JSONObject(respBody)
-            val candidates = jsonRoot.optJSONArray("candidates") ?: return@withContext processLocally(trimmedPrompt, defaultCashBoxName)
-            if (candidates.length() == 0) return@withContext processLocally(trimmedPrompt, defaultCashBoxName)
+            val candidates = jsonRoot.optJSONArray("candidates") ?: return@withContext processLocally(trimmedPrompt, defaultCashBoxName, existingProducts, existingWarehouses)
+            if (candidates.length() == 0) return@withContext processLocally(trimmedPrompt, defaultCashBoxName, existingProducts, existingWarehouses)
 
             val candidate = candidates.getJSONObject(0)
             val parts = candidate.getJSONObject("content").getJSONArray("parts")
@@ -209,21 +204,28 @@ class CommandPreprocessor(
                     isProcessedByAi = true
                 )
             } else {
-                processLocally(trimmedPrompt, defaultCashBoxName)
+                processLocally(trimmedPrompt, defaultCashBoxName, existingProducts, existingWarehouses)
             }
         } catch (e: Exception) {
             e.printStackTrace()
-            processLocally(trimmedPrompt, defaultCashBoxName)
+            processLocally(trimmedPrompt, defaultCashBoxName, existingProducts, existingWarehouses)
         }
     }
 
-    /**
-     * Fallback local preprocessor that splits prompt text by lines/semicolons and applies smart local directives.
-     */
-    private fun processLocally(prompt: String, defaultCashBoxName: String): PreprocessedCommandsResult {
+    private fun processLocally(
+        prompt: String,
+        defaultCashBoxName: String,
+        existingProducts: List<String> = emptyList(),
+        existingWarehouses: List<String> = emptyList()
+    ): PreprocessedCommandsResult {
         val (summary, commands) = com.example.domain.BatchCommandsEngine.preprocessLocalPromptDirectives(prompt, defaultCashBoxName)
         val atomized = commands.map { cmd ->
-            val intent = LocalAccountingNLP.parse(cmd, defaultCashBoxName = defaultCashBoxName)
+            val intent = LocalAccountingNLP.parse(
+                input = cmd,
+                defaultCashBoxName = defaultCashBoxName,
+                availableProducts = existingProducts,
+                availableWarehouses = existingWarehouses
+            )
             AtomizedCommand(
                 commandText = cmd,
                 estimatedAction = intent.action,

@@ -18,9 +18,12 @@ import androidx.compose.material.icons.automirrored.filled.TrendingDown
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CompareArrows
+import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.PlaylistAddCheck
+import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -47,6 +50,9 @@ import com.example.ui.theme.PrimaryGreen
 @Composable
 fun QuickActionsGrid(
     onActionClick: (TransactionType) -> Unit,
+    onSaleInvoiceClick: () -> Unit = {},
+    onPurchaseInvoiceClick: () -> Unit = {},
+    onWarehouseTransferClick: () -> Unit = {},
     onTransferClick: () -> Unit,
     onVoiceClick: () -> Unit,
     onReconcileClick: () -> Unit = {},
@@ -64,6 +70,38 @@ fun QuickActionsGrid(
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface
         )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ActionTile(
+                title = "فاتورة مبيعات",
+                icon = Icons.Default.Receipt,
+                color = MoneyIncomeGreen,
+                onClick = onSaleInvoiceClick,
+                tag = "quick_action_sale_invoice",
+                modifier = Modifier.weight(1f)
+            )
+
+            ActionTile(
+                title = "فاتورة مشتريات",
+                icon = Icons.Default.LocalShipping,
+                color = Color(0xFF0284C7),
+                onClick = onPurchaseInvoiceClick,
+                tag = "quick_action_purchase_invoice",
+                modifier = Modifier.weight(1f)
+            )
+
+            ActionTile(
+                title = "تحويل مخزني",
+                icon = Icons.Default.CompareArrows,
+                color = PrimaryGreen,
+                onClick = onWarehouseTransferClick,
+                tag = "quick_action_warehouse_transfer",
+                modifier = Modifier.weight(1f)
+            )
+        }
 
         Row(
             modifier = Modifier.fillMaxWidth(),

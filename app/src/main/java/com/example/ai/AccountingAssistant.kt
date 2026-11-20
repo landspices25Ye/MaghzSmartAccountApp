@@ -7,8 +7,11 @@ import com.example.data.model.ExpenseCategory
 import com.example.data.model.MemoryCategory
 import com.example.data.model.Party
 import com.example.data.model.PartyType
+import com.example.data.model.Product
 import com.example.data.model.TransactionRecord
 import com.example.data.model.TransactionType
+import com.example.data.model.Warehouse
+import com.example.data.model.WarehouseStock
 import com.example.data.repository.AccountingRepository
 import java.text.DecimalFormat
 
@@ -35,18 +38,20 @@ class AccountingAssistant(
         existingCurrencies: List<AppCurrency> = emptyList(),
         activeMemories: List<AiMemoryFact> = emptyList(),
         conversationHistory: List<Pair<String, Boolean>> = emptyList(),
-        isSubCommand: Boolean = false
+        isSubCommand: Boolean = false,
+        existingProducts: List<Product> = emptyList(),
+        existingWarehouses: List<Warehouse> = emptyList(),
+        existingWarehouseStocks: List<WarehouseStock> = emptyList()
     ): AssistantResult {
         val trimmed = input.trim()
         if (trimmed.isBlank()) {
             return AssistantResult(
-                reply = "لم أسمع أو أقرأ أي عملية. يمكنك التحدث أو كتابة المعاملة مثل: 'استلمت 500 من محمد' أو 'صرفت 50 بنزين'.",
+                reply = "لم أسمع أو أقرأ أي عملية. يمكنك التحدث أو كتابة المعاملة مثل: 'بعت 5 قهوة لخالد' أو 'استلمت 500 من محمد'.",
                 isSuccess = false,
                 actionType = "ERROR"
             )
         }
 
-        // Automatic multi-command batch detection (التعرف التلقائي على حزم الأوامر المتعددة)
         if (!isSubCommand) {
             val detectedCommands = com.example.domain.BatchCommandsEngine.splitBatchText(trimmed)
             if (detectedCommands.size > 1) {
@@ -59,7 +64,12 @@ class AccountingAssistant(
             }
         }
 
+        val resolvedProducts = existingProducts.ifEmpty { repository.getAllProductsList() }
+        val resolvedWarehouses = existingWarehouses.ifEmpty { repository.getAllWarehousesList() }
+        val resolvedStocks = existingWarehouseStocks.ifEmpty { repository.getAllWarehouseStocksList() }
+
         val defaultBox = existingBoxes.firstOrNull { it.isDefault } ?: repository.ensureDefaultCashBox()
+        val defaultWarehouse = resolvedWarehouses.firstOrNull { it.isDefault } ?: repository.ensureDefaultWarehouse()
         val defaultCurrency = existingCurrencies.firstOrNull { it.isDefault } ?: repository.ensureDefaultCurrencies()
         val defaultCurrencySymbol = defaultCurrency.symbol.ifBlank { "ر.س" }
 
@@ -67,6 +77,8 @@ class AccountingAssistant(
         val boxNames = existingBoxes.map { it.name }
         val categoryNames = existingCategories.map { it.name }
         val currencyStrings = existingCurrencies.map { "${it.name} (${it.symbol})" }
+        val productNames = resolvedProducts.map { it.name }
+        val warehouseNames = resolvedWarehouses.map { it.name }
 
         val partiesWithBalances = existingParties.map { p ->
             val role = if (p.type == PartyType.CUSTOMER) "عميل" else "مورد"
@@ -78,7 +90,15 @@ class AccountingAssistant(
             "${b.name} (رصيده: ${currencyFormat.format(b.balance)} $defaultCurrencySymbol)"
         }
 
-        // Try Gemini AI first
+        val productsWithDetails = resolvedProducts.map { p ->
+            "${p.name} (${p.unit}، الكمية: ${currencyFormat.format(p.quantity)}، التكلفة: ${currencyFormat.format(p.costPrice)}، البيع: ${currencyFormat.format(p.sellingPrice)})"
+        }
+
+        val warehousesWithDetails = resolvedWarehouses.map { w ->
+            val stockCount = resolvedStocks.filter { it.warehouseId == w.id }.sumOf { it.quantity }
+            "${w.name} (مخزون: ${currencyFormat.format(stockCount)})"
+        }
+
         var intent = geminiService.analyzeAccountingMessage(
             userInput = trimmed,
             existingParties = partyNames,
@@ -90,17 +110,22 @@ class AccountingAssistant(
             activeMemories = activeMemories,
             conversationHistory = conversationHistory,
             partiesWithBalances = partiesWithBalances,
-            cashBoxesWithBalances = boxesWithBalances
+            cashBoxesWithBalances = boxesWithBalances,
+            productsWithDetails = productsWithDetails,
+            warehousesWithDetails = warehousesWithDetails,
+            defaultWarehouseName = defaultWarehouse.name
         )
 
-        // If Gemini is not configured or fails, use local NLP
         if (intent == null) {
             intent = LocalAccountingNLP.parse(
                 input = trimmed,
                 defaultCurrencySymbol = defaultCurrencySymbol,
                 defaultCashBoxName = defaultBox.name,
                 availableCategories = categoryNames,
-                activeMemories = activeMemories
+                activeMemories = activeMemories,
+                availableProducts = productNames,
+                availableWarehouses = warehouseNames,
+                defaultWarehouseName = defaultWarehouse.name
             )
         }
 
@@ -249,13 +274,85 @@ class AccountingAssistant(
             )
         }
 
-        // 3.4 Entity Management (Add / Update / Delete Parties, Cash Boxes, Expense Categories, Transfers, Currencies, Transactions)
+        // 3.31 Sales Invoices, Purchase Invoices, Warehouse Transfers, Stock Adjustments, Inventory Queries
+        when (intent.action) {
+            "SALE_INVOICE", "PURCHASE_INVOICE" -> {
+                return SalesInventoryAssistantHelper.handleSaleOrPurchaseInvoice(
+                    isSale = intent.action == "SALE_INVOICE",
+                    intent = intent,
+                    repository = repository,
+                    existingParties = existingParties,
+                    existingBoxes = existingBoxes,
+                    existingProducts = resolvedProducts,
+                    existingWarehouses = resolvedWarehouses,
+                    defaultBox = defaultBox,
+                    defaultWarehouse = defaultWarehouse,
+                    defaultCurrencySymbol = defaultCurrencySymbol,
+                    savedMemoryFact = savedMemoryFact,
+                    fmt = currencyFormat
+                )
+            }
+            "WAREHOUSE_TRANSFER" -> {
+                return SalesInventoryAssistantHelper.handleWarehouseTransfer(
+                    intent = intent,
+                    repository = repository,
+                    existingProducts = resolvedProducts,
+                    existingWarehouses = resolvedWarehouses,
+                    defaultWarehouse = defaultWarehouse,
+                    savedMemoryFact = savedMemoryFact,
+                    fmt = currencyFormat
+                )
+            }
+            "ADJUST_STOCK" -> {
+                return SalesInventoryAssistantHelper.handleAdjustStock(
+                    intent = intent,
+                    repository = repository,
+                    existingProducts = resolvedProducts,
+                    existingWarehouses = resolvedWarehouses,
+                    defaultWarehouse = defaultWarehouse,
+                    savedMemoryFact = savedMemoryFact,
+                    fmt = currencyFormat
+                )
+            }
+            "INVENTORY_QUERY" -> {
+                return SalesInventoryAssistantHelper.handleInventoryQuery(
+                    intent = intent,
+                    repository = repository,
+                    existingProducts = resolvedProducts,
+                    existingWarehouses = resolvedWarehouses,
+                    existingWarehouseStocks = resolvedStocks,
+                    defaultCurrencySymbol = defaultCurrencySymbol,
+                    savedMemoryFact = savedMemoryFact,
+                    fmt = currencyFormat
+                )
+            }
+        }
+
+        // 3.4 Entity Management (Add / Update / Delete Parties, Cash Boxes, Expense Categories, Transfers, Currencies, Products, Warehouses, Transactions)
         val isEntityAction = intent.action == "MANAGE_ENTITY" ||
                 !intent.entityOperation.isNullOrBlank() ||
-                intent.action in listOf("ADD_PARTY", "UPDATE_PARTY", "DELETE_PARTY", "ADD_CASH_BOX", "UPDATE_CASH_BOX", "DELETE_CASH_BOX", "TRANSFER_CASH", "ADD_EXPENSE_CATEGORY", "UPDATE_EXPENSE_CATEGORY", "DELETE_EXPENSE_CATEGORY", "SET_DEFAULT_CURRENCY", "ADD_CURRENCY", "DELETE_TRANSACTION")
+                intent.action in listOf(
+                    "ADD_PARTY", "UPDATE_PARTY", "DELETE_PARTY",
+                    "ADD_CASH_BOX", "UPDATE_CASH_BOX", "DELETE_CASH_BOX", "TRANSFER_CASH",
+                    "ADD_EXPENSE_CATEGORY", "UPDATE_EXPENSE_CATEGORY", "DELETE_EXPENSE_CATEGORY",
+                    "SET_DEFAULT_CURRENCY", "ADD_CURRENCY", "DELETE_TRANSACTION",
+                    "ADD_PRODUCT", "UPDATE_PRODUCT", "DELETE_PRODUCT",
+                    "ADD_WAREHOUSE", "UPDATE_WAREHOUSE", "DELETE_WAREHOUSE", "SET_DEFAULT_WAREHOUSE"
+                )
 
         if (isEntityAction) {
             val op = (intent.entityOperation ?: intent.action).uppercase()
+            SalesInventoryAssistantHelper.handleProductOrWarehouseEntityOp(
+                op = op,
+                intent = intent,
+                repository = repository,
+                existingProducts = resolvedProducts,
+                existingWarehouses = resolvedWarehouses,
+                defaultWarehouse = defaultWarehouse,
+                defaultCurrencySymbol = defaultCurrencySymbol,
+                savedMemoryFact = savedMemoryFact,
+                fmt = currencyFormat
+            )?.let { return it }
             when {
                 op in listOf("DELETE_TRANSACTION", "REVERT_TRANSACTION", "DELETE_LAST_TRANSACTION", "CANCEL_TRANSACTION") -> {
                     val allTx = repository.getAllTransactionsList()
@@ -296,9 +393,20 @@ class AccountingAssistant(
                         name = pName,
                         type = pType,
                         phone = phone,
-                        balance = initBal
+                        balance = 0.0
                     )
-                    repository.addParty(newParty)
+                    val partyId = repository.addParty(newParty)
+                    if (initBal > 0.001) {
+                        val openingTx = TransactionRecord(
+                            type = if (pType == PartyType.CUSTOMER) TransactionType.CUSTOMER_NEW_DEBIT else TransactionType.SUPPLIER_NEW_CREDIT,
+                            amount = initBal,
+                            partyId = partyId,
+                            currency = defaultCurrencySymbol,
+                            description = "رصيد افتتاحي: $pName",
+                            isAiGenerated = true
+                        )
+                        repository.recordTransaction(openingTx)
+                    }
                     val role = if (pType == PartyType.CUSTOMER) "العميل" else "المورد"
                     val phoneText = if (phone.isNotBlank()) " ورقم الهاتف ($phone)" else ""
                     val balText = if (initBal != 0.0) " وبرصيد افتتاحي ${currencyFormat.format(initBal)} $defaultCurrencySymbol" else ""
@@ -380,10 +488,22 @@ class AccountingAssistant(
                     }
                     val newBox = CashBox(
                         name = boxName,
-                        balance = initBal,
+                        balance = 0.0,
                         isDefault = false
                     )
-                    repository.addCashBox(newBox)
+                    val boxId = repository.addCashBox(newBox)
+                    if (initBal > 0.001) {
+                        repository.recordTransaction(
+                            TransactionRecord(
+                                type = TransactionType.INCOME,
+                                amount = initBal,
+                                cashBoxId = boxId,
+                                currency = defaultCurrencySymbol,
+                                description = "رصيد افتتاحي للصندوق: $boxName",
+                                isAiGenerated = true
+                            )
+                        )
+                    }
                     return AssistantResult(
                         reply = "✅ تم إنشاء الصندوق/الحساب البنكي الجديد **$boxName** برصيد ${currencyFormat.format(initBal)} $defaultCurrencySymbol بنجاح.",
                         isSuccess = true,
@@ -622,8 +742,8 @@ class AccountingAssistant(
                     val startOfDay = cal.timeInMillis
                     val endOfDay = System.currentTimeMillis()
                     val dailyTx = repository.getTransactionsBetween(startOfDay, endOfDay)
-                    val totalIn = dailyTx.filter { it.type == TransactionType.CUSTOMER_RECEIPT || it.type == TransactionType.INCOME }.sumOf { it.amount }
-                    val totalOut = dailyTx.filter { it.type == TransactionType.SUPPLIER_PAYMENT || it.type == TransactionType.EXPENSE }.sumOf { it.amount }
+                    val totalIn = dailyTx.filter { it.type == TransactionType.CUSTOMER_RECEIPT || it.type == TransactionType.INCOME || it.type == TransactionType.PRODUCT_SALE }.sumOf { it.amount }
+                    val totalOut = dailyTx.filter { it.type == TransactionType.SUPPLIER_PAYMENT || it.type == TransactionType.EXPENSE || it.type == TransactionType.PRODUCT_PURCHASE }.sumOf { it.amount }
                     val net = totalIn - totalOut
 
                     val reportAction = com.example.ui.viewmodel.ChatReportAction(
@@ -770,8 +890,8 @@ class AccountingAssistant(
 
                 else -> {
                     val allTx = repository.getAllTransactionsList()
-                    val totalIn = allTx.filter { it.type == TransactionType.CUSTOMER_RECEIPT || it.type == TransactionType.INCOME }.sumOf { it.amount }
-                    val totalOut = allTx.filter { it.type == TransactionType.SUPPLIER_PAYMENT || it.type == TransactionType.EXPENSE }.sumOf { it.amount }
+                    val totalIn = allTx.filter { it.type == TransactionType.CUSTOMER_RECEIPT || it.type == TransactionType.INCOME || it.type == TransactionType.PRODUCT_SALE }.sumOf { it.amount }
+                    val totalOut = allTx.filter { it.type == TransactionType.SUPPLIER_PAYMENT || it.type == TransactionType.EXPENSE || it.type == TransactionType.PRODUCT_PURCHASE }.sumOf { it.amount }
                     val net = totalIn - totalOut
                     val totalCash = existingBoxes.sumOf { it.balance }
                     val totalReceivables = existingParties.filter { it.type == PartyType.CUSTOMER && it.balance > 0 }.sumOf { it.balance }
@@ -909,6 +1029,9 @@ class AccountingAssistant(
             val currentCategories = repository.getAllExpenseCategoriesList()
             val currentCurrencies = repository.getAllCurrenciesList()
             val currentMemories = repository.getActiveAiMemoriesList()
+            val currentProducts = repository.getAllProductsList()
+            val currentWarehouses = repository.getAllWarehousesList()
+            val currentStocks = repository.getAllWarehouseStocksList()
 
             val res = processUserSpeechOrText(
                 input = cmd,
@@ -918,7 +1041,10 @@ class AccountingAssistant(
                 existingCategories = currentCategories,
                 existingCurrencies = currentCurrencies,
                 activeMemories = currentMemories,
-                isSubCommand = true
+                isSubCommand = true,
+                existingProducts = currentProducts,
+                existingWarehouses = currentWarehouses,
+                existingWarehouseStocks = currentStocks
             )
             results.add(cmd to res)
             if (res.isSuccess) {
@@ -926,8 +1052,8 @@ class AccountingAssistant(
                 res.executedTransaction?.let { tx ->
                     lastTx = tx
                     when (tx.type) {
-                        TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME -> totalInflow += tx.amount
-                        TransactionType.SUPPLIER_PAYMENT, TransactionType.EXPENSE -> totalOutflow += tx.amount
+                        TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME, TransactionType.PRODUCT_SALE -> totalInflow += tx.amount
+                        TransactionType.SUPPLIER_PAYMENT, TransactionType.EXPENSE, TransactionType.PRODUCT_PURCHASE -> totalOutflow += tx.amount
                         else -> {}
                     }
                 }

@@ -17,7 +17,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.TrendingDown
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
@@ -47,8 +50,17 @@ import java.text.DecimalFormat
 @Composable
 fun DashboardSummaryCards(
     summary: FinancialSummary,
+    totalSalesRevenue: Double = 0.0,
+    totalSalesGrossProfit: Double = 0.0,
+    totalPurchasesAmount: Double = 0.0,
+    totalInventoryCostValue: Double = 0.0,
+    warehousesCount: Int = 1,
+    productsCount: Int = 0,
     onNavigateToCashBoxes: () -> Unit,
     onNavigateToParties: () -> Unit,
+    onNavigateToSales: () -> Unit = {},
+    onNavigateToPurchases: () -> Unit = {},
+    onNavigateToWarehouses: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val formatter = remember { DecimalFormat("#,##0.##") }
@@ -189,6 +201,46 @@ fun DashboardSummaryCards(
                 modifier = Modifier.weight(1f)
             )
         }
+
+        // Row of Sales & Purchases KPIs
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            SummaryItemCard(
+                title = "إجمالي المبيعات (ربح: ${formatter.format(totalSalesGrossProfit)})",
+                amount = totalSalesRevenue,
+                currencySymbol = summary.currencySymbol,
+                icon = Icons.Default.ShoppingBag,
+                color = MoneyIncomeGreen,
+                onClick = onNavigateToSales,
+                tag = "dashboard_sales_kpi_card",
+                modifier = Modifier.weight(1f)
+            )
+
+            SummaryItemCard(
+                title = "إجمالي المشتريات",
+                amount = totalPurchasesAmount,
+                currencySymbol = summary.currencySymbol,
+                icon = Icons.Default.LocalShipping,
+                color = Color(0xFF0284C7),
+                onClick = onNavigateToPurchases,
+                tag = "dashboard_purchases_kpi_card",
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        // Warehouses & Stock Valuation Card
+        SummaryItemCard(
+            title = "المخازن ($warehousesCount مخزن • $productsCount صنف)",
+            amount = totalInventoryCostValue,
+            currencySymbol = summary.currencySymbol,
+            icon = Icons.Default.Inventory2,
+            color = PrimaryGreen,
+            onClick = onNavigateToWarehouses,
+            tag = "dashboard_warehouses_kpi_card",
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 

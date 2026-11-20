@@ -58,8 +58,14 @@ interface JournalEntryDao {
     @Query("DELETE FROM journal_entries WHERE id = :entryId")
     suspend fun deleteEntryById(entryId: Long)
 
-    @Query("DELETE FROM journal_entries WHERE sourceTransactionId = :txId")
-    suspend fun deleteEntryBySourceTransactionId(txId: Long)
+    @Transaction
+    suspend fun deleteEntryBySourceTransactionId(txId: Long) {
+        val entry = getEntryBySourceTransaction(txId)
+        if (entry != null) {
+            deleteLinesForEntry(entry.id)
+            deleteEntryById(entry.id)
+        }
+    }
 
     @Query("DELETE FROM journal_line_items")
     suspend fun deleteAllLines()

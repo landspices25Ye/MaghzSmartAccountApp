@@ -28,8 +28,17 @@ interface InventoryMovementDao {
     @Delete
     suspend fun delete(movement: InventoryMovement)
 
+    @Query("SELECT * FROM inventory_movements WHERE transactionId = :transactionId")
+    suspend fun getMovementsByTransactionId(transactionId: Long): List<InventoryMovement>
+
     @Query("DELETE FROM inventory_movements WHERE productId = :productId")
     suspend fun deleteForProduct(productId: Long)
+
+    @Query("DELETE FROM inventory_movements WHERE invoiceId = :invoiceId")
+    suspend fun deleteForInvoice(invoiceId: Long)
+
+    @Query("DELETE FROM inventory_movements WHERE transactionId = :transactionId")
+    suspend fun deleteForTransaction(transactionId: Long)
 
     @Query("DELETE FROM inventory_movements")
     suspend fun deleteAll()

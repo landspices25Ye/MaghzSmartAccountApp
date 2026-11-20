@@ -54,6 +54,8 @@ import com.example.data.model.CashBox
 import com.example.data.model.Party
 import com.example.data.model.PartyType
 import com.example.data.model.Product
+import com.example.data.model.Warehouse
+import com.example.data.model.WarehouseStock
 import com.example.ui.theme.MoneyIncomeGreen
 import java.text.DecimalFormat
 
@@ -63,6 +65,8 @@ fun ProductSaleDialog(
     product: Product,
     parties: List<Party>,
     cashBoxes: List<CashBox>,
+    warehouses: List<Warehouse> = emptyList(),
+    warehouseStocks: List<WarehouseStock> = emptyList(),
     currencySymbol: String = "ر.س",
     onDismiss: () -> Unit,
     onConfirm: (
@@ -71,7 +75,8 @@ fun ProductSaleDialog(
         partyId: Long?,
         cashBoxId: Long?,
         isCash: Boolean,
-        note: String
+        note: String,
+        warehouseId: Long?
     ) -> Unit
 ) {
     val decimalFormat = remember { DecimalFormat("#,##0.##") }
@@ -83,10 +88,27 @@ fun ProductSaleDialog(
     val customers = remember(parties) { parties.filter { it.type == PartyType.CUSTOMER } }
     var selectedPartyId by remember { mutableStateOf<Long?>(customers.firstOrNull()?.id) }
     var selectedBoxId by remember { mutableStateOf<Long?>(cashBoxes.firstOrNull { it.isDefault }?.id ?: cashBoxes.firstOrNull()?.id) }
+    var selectedWarehouseId by remember(warehouses) {
+        mutableStateOf(warehouses.firstOrNull { it.isDefault }?.id ?: warehouses.firstOrNull()?.id)
+    }
     var note by remember { mutableStateOf("بيع ${product.name}") }
 
     var partyMenuExpanded by remember { mutableStateOf(false) }
     var boxMenuExpanded by remember { mutableStateOf(false) }
+    var warehouseMenuExpanded by remember { mutableStateOf(false) }
+
+    val availableInWh by remember(selectedWarehouseId, warehouseStocks, product) {
+        derivedStateOf {
+            val wId = selectedWarehouseId ?: return@derivedStateOf product.quantity
+            val hasRecords = warehouseStocks.any { it.productId == product.id }
+            if (hasRecords) {
+                warehouseStocks.firstOrNull { it.warehouseId == wId && it.productId == product.id }?.quantity ?: 0.0
+            } else {
+                val isDef = warehouses.firstOrNull { it.id == wId }?.isDefault == true
+                if (isDef) product.quantity else 0.0
+            }
+        }
+    }
 
     val quantity by remember { derivedStateOf { quantityText.toDoubleOrNull() ?: 0.0 } }
     val unitPrice by remember { derivedStateOf { priceText.toDoubleOrNull() ?: 0.0 } }
@@ -139,7 +161,7 @@ fun ProductSaleDialog(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "الكمية المتوفرة بالمخزون: ${decimalFormat.format(product.quantity)} ${product.unit}",
+                                text = "المتاح بالمخزن المختار: ${decimalFormat.format(availableInWh)} ${product.unit} (الإجمالي: ${decimalFormat.format(product.quantity)})",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.outline
                             )
@@ -148,6 +170,40 @@ fun ProductSaleDialog(
 
                     IconButton(onClick = onDismiss) {
                         Icon(Icons.Default.Close, contentDescription = "إغلاق")
+                    }
+                }
+
+                if (warehouses.isNotEmpty()) {
+                    ExposedDropdownMenuBox(
+                        expanded = warehouseMenuExpanded,
+                        onExpandedChange = { warehouseMenuExpanded = it }
+                    ) {
+                        val whName = warehouses.firstOrNull { it.id == selectedWarehouseId }?.name ?: "المخزن الرئيسي"
+                        OutlinedTextField(
+                            value = whName,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("الصرف من مخزن") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = warehouseMenuExpanded) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        ExposedDropdownMenu(
+                            expanded = warehouseMenuExpanded,
+                            onDismissRequest = { warehouseMenuExpanded = false }
+                        ) {
+                            warehouses.forEach { wh ->
+                                DropdownMenuItem(
+                                    text = { Text(wh.name) },
+                                    onClick = {
+                                        selectedWarehouseId = wh.id
+                                        warehouseMenuExpanded = false
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -342,7 +398,7 @@ fun ProductSaleDialog(
                     Button(
                         onClick = {
                             if (quantity > 0 && unitPrice > 0) {
-                                onConfirm(quantity, unitPrice, selectedPartyId, if (isCash) selectedBoxId else null, isCash, note.trim())
+                                onConfirm(quantity, unitPrice, selectedPartyId, if (isCash) selectedBoxId else null, isCash, note.trim(), selectedWarehouseId)
                                 onDismiss()
                             }
                         },

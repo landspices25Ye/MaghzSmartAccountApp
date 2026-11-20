@@ -284,8 +284,8 @@ fun ReportsScreen(
         var totalOut = 0.0
         filteredCustomReport.forEach { tx ->
             when (tx.type) {
-                TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME -> totalIn += tx.amount
-                TransactionType.SUPPLIER_PAYMENT, TransactionType.EXPENSE -> totalOut += tx.amount
+                TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME, TransactionType.PRODUCT_SALE -> totalIn += tx.amount
+                TransactionType.SUPPLIER_PAYMENT, TransactionType.EXPENSE, TransactionType.PRODUCT_PURCHASE -> totalOut += tx.amount
                 else -> {}
             }
         }
@@ -797,8 +797,8 @@ fun ReportsScreen(
                         }.timeInMillis
                     }
                     val todayTransactions = transactions.filter { it.timestamp >= todayStart }
-                    val todayReceipts = todayTransactions.filter { it.type == TransactionType.CUSTOMER_RECEIPT || it.type == TransactionType.INCOME }.sumOf { it.amount }
-                    val todayPayments = todayTransactions.filter { it.type == TransactionType.SUPPLIER_PAYMENT || it.type == TransactionType.EXPENSE }.sumOf { it.amount }
+                    val todayReceipts = todayTransactions.filter { it.type == TransactionType.CUSTOMER_RECEIPT || it.type == TransactionType.INCOME || it.type == TransactionType.PRODUCT_SALE }.sumOf { it.amount }
+                    val todayPayments = todayTransactions.filter { it.type == TransactionType.SUPPLIER_PAYMENT || it.type == TransactionType.EXPENSE || it.type == TransactionType.PRODUCT_PURCHASE }.sumOf { it.amount }
 
                     Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -935,7 +935,7 @@ fun ReportsScreen(
 
                                     if (isCustomer) {
                                         when (tx.type) {
-                                            TransactionType.CUSTOMER_NEW_DEBIT, TransactionType.INCOME -> debit = tx.amount
+                                            TransactionType.CUSTOMER_NEW_DEBIT, TransactionType.INCOME, TransactionType.PRODUCT_SALE -> debit = tx.amount
                                             TransactionType.CUSTOMER_RECEIPT -> credit = tx.amount
                                             TransactionType.SETTLEMENT -> {
                                                 if (tx.amount >= 0) debit = tx.amount else credit = -tx.amount
@@ -944,7 +944,7 @@ fun ReportsScreen(
                                         }
                                     } else {
                                         when (tx.type) {
-                                            TransactionType.SUPPLIER_NEW_CREDIT, TransactionType.EXPENSE -> credit = tx.amount
+                                            TransactionType.SUPPLIER_NEW_CREDIT, TransactionType.EXPENSE, TransactionType.PRODUCT_PURCHASE -> credit = tx.amount
                                             TransactionType.SUPPLIER_PAYMENT -> debit = tx.amount
                                             TransactionType.SETTLEMENT -> {
                                                 if (tx.amount >= 0) credit = tx.amount else debit = -tx.amount
@@ -1121,7 +1121,7 @@ fun ReportsScreen(
 
                                 if (isCustomer) {
                                     when (tx.type) {
-                                        TransactionType.CUSTOMER_NEW_DEBIT, TransactionType.INCOME -> {
+                                        TransactionType.CUSTOMER_NEW_DEBIT, TransactionType.INCOME, TransactionType.PRODUCT_SALE -> {
                                             debit = tx.amount
                                             runningProgBalance += tx.amount
                                         }
@@ -1145,7 +1145,7 @@ fun ReportsScreen(
                                     }
                                 } else {
                                     when (tx.type) {
-                                        TransactionType.SUPPLIER_NEW_CREDIT, TransactionType.EXPENSE -> {
+                                        TransactionType.SUPPLIER_NEW_CREDIT, TransactionType.EXPENSE, TransactionType.PRODUCT_PURCHASE -> {
                                             credit = tx.amount
                                             runningProgBalance += tx.amount
                                         }
@@ -1438,14 +1438,14 @@ fun ReportsScreen(
                         partyTx.forEach { tx ->
                             if (isCustomer) {
                                 when (tx.type) {
-                                    TransactionType.CUSTOMER_NEW_DEBIT, TransactionType.INCOME -> partyDebit += tx.amount
+                                    TransactionType.CUSTOMER_NEW_DEBIT, TransactionType.INCOME, TransactionType.PRODUCT_SALE -> partyDebit += tx.amount
                                     TransactionType.CUSTOMER_RECEIPT -> partyCredit += tx.amount
                                     TransactionType.SETTLEMENT -> if (tx.amount >= 0) partyDebit += tx.amount else partyCredit += -tx.amount
                                     else -> partyDebit += tx.amount
                                 }
                             } else {
                                 when (tx.type) {
-                                    TransactionType.SUPPLIER_NEW_CREDIT, TransactionType.EXPENSE -> partyCredit += tx.amount
+                                    TransactionType.SUPPLIER_NEW_CREDIT, TransactionType.EXPENSE, TransactionType.PRODUCT_PURCHASE -> partyCredit += tx.amount
                                     TransactionType.SUPPLIER_PAYMENT -> partyDebit += tx.amount
                                     TransactionType.SETTLEMENT -> if (tx.amount >= 0) partyCredit += tx.amount else partyDebit += -tx.amount
                                     else -> partyCredit += tx.amount

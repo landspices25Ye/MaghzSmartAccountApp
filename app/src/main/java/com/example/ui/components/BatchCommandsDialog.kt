@@ -411,11 +411,15 @@ private fun BatchPreviewTab(
     val selectedCount = items.count { it.isSelected }
     val totalInflow = items.filter { it.isSelected }.sumOf {
         val txType = it.parsedIntent?.transactionType
-        if (txType == TransactionType.CUSTOMER_RECEIPT || txType == TransactionType.INCOME) it.parsedIntent.amount else 0.0
+        if (txType == TransactionType.CUSTOMER_RECEIPT || txType == TransactionType.INCOME || txType == TransactionType.PRODUCT_SALE) {
+            it.parsedIntent.amount
+        } else 0.0
     }
     val totalOutflow = items.filter { it.isSelected }.sumOf {
         val txType = it.parsedIntent?.transactionType
-        if (txType == TransactionType.SUPPLIER_PAYMENT || txType == TransactionType.EXPENSE) it.parsedIntent.amount else 0.0
+        if (txType == TransactionType.SUPPLIER_PAYMENT || txType == TransactionType.EXPENSE || txType == TransactionType.PRODUCT_PURCHASE) {
+            it.parsedIntent.amount
+        } else 0.0
     }
 
     Column(
@@ -615,23 +619,33 @@ private fun BatchItemCard(
 ) {
     val intent = item.parsedIntent
 
-    val badgeColor = when (intent?.transactionType) {
-        TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME -> MoneyIncomeGreen
-        TransactionType.SUPPLIER_PAYMENT, TransactionType.EXPENSE -> MoneyExpenseRed
-        TransactionType.CUSTOMER_NEW_DEBIT -> Color(0xFF1E40AF)
-        TransactionType.SUPPLIER_NEW_CREDIT -> Color(0xFFB45309)
-        TransactionType.TRANSFER -> Color(0xFF0D9488)
+    val badgeColor = when {
+        intent?.transactionType == TransactionType.CUSTOMER_RECEIPT ||
+            intent?.transactionType == TransactionType.INCOME ||
+            intent?.transactionType == TransactionType.PRODUCT_SALE -> MoneyIncomeGreen
+        intent?.transactionType == TransactionType.SUPPLIER_PAYMENT ||
+            intent?.transactionType == TransactionType.EXPENSE -> MoneyExpenseRed
+        intent?.transactionType == TransactionType.PRODUCT_PURCHASE -> Color(0xFF0284C7)
+        intent?.transactionType == TransactionType.CUSTOMER_NEW_DEBIT -> Color(0xFF1E40AF)
+        intent?.transactionType == TransactionType.SUPPLIER_NEW_CREDIT -> Color(0xFFB45309)
+        intent?.transactionType == TransactionType.TRANSFER || intent?.action == "WAREHOUSE_TRANSFER" -> Color(0xFF0D9488)
         else -> MaterialTheme.colorScheme.primary
     }
 
-    val actionLabel = when (intent?.transactionType) {
-        TransactionType.CUSTOMER_RECEIPT -> "سند قبض عميل"
-        TransactionType.SUPPLIER_PAYMENT -> "سند دفع مورد"
-        TransactionType.EXPENSE -> "سند صرف مصروفات"
-        TransactionType.INCOME -> "إيراد نقدي"
-        TransactionType.CUSTOMER_NEW_DEBIT -> "قيد دين على عميل"
-        TransactionType.SUPPLIER_NEW_CREDIT -> "التزام مالي لمورد"
-        TransactionType.TRANSFER -> "تحويل بين الصناديق"
+    val actionLabel = when {
+        intent?.transactionType == TransactionType.PRODUCT_SALE || intent?.action == "SALE_INVOICE" -> "فاتورة مبيعات"
+        intent?.transactionType == TransactionType.PRODUCT_PURCHASE || intent?.action == "PURCHASE_INVOICE" -> "فاتورة مشتريات"
+        intent?.action == "WAREHOUSE_TRANSFER" -> "تحويل مخزني"
+        intent?.action == "ADJUST_STOCK" -> "جرد وتسوية مخزن"
+        intent?.action == "MANAGE_ENTITY" && intent.entityType == "WAREHOUSE" -> "إدارة مخزن"
+        intent?.action == "MANAGE_ENTITY" && intent.entityType == "PRODUCT" -> "إدارة صنف مخزني"
+        intent?.transactionType == TransactionType.CUSTOMER_RECEIPT -> "سند قبض عميل"
+        intent?.transactionType == TransactionType.SUPPLIER_PAYMENT -> "سند دفع مورد"
+        intent?.transactionType == TransactionType.EXPENSE -> "سند صرف مصروفات"
+        intent?.transactionType == TransactionType.INCOME -> "إيراد نقدي"
+        intent?.transactionType == TransactionType.CUSTOMER_NEW_DEBIT -> "قيد دين على عميل"
+        intent?.transactionType == TransactionType.SUPPLIER_NEW_CREDIT -> "التزام مالي لمورد"
+        intent?.transactionType == TransactionType.TRANSFER -> "تحويل بين الصناديق"
         else -> intent?.action ?: "أمر مالي"
     }
 
@@ -720,6 +734,13 @@ private fun BatchItemCard(
                 // Sub details if parsed
                 if (intent != null) {
                     val details = mutableListOf<String>()
+                    if (intent.productItems.isNotEmpty()) {
+                        details.add("الأصناف: ${intent.productItems.joinToString("، ") { "${it.productName} (${it.quantity})" }}")
+                    } else if (!intent.newName.isNullOrBlank()) {
+                        details.add("الاسم: ${intent.newName}")
+                    }
+                    if (!intent.warehouseName.isNullOrBlank()) details.add("المخزن: ${intent.warehouseName}")
+                    if (!intent.targetWarehouseName.isNullOrBlank()) details.add("إلى مخزن: ${intent.targetWarehouseName}")
                     if (!intent.partyName.isNullOrBlank()) details.add("الطرف: ${intent.partyName}")
                     if (!intent.category.isNullOrBlank()) details.add("التصنيف: ${intent.category}")
                     if (!intent.cashBoxName.isNullOrBlank()) details.add("الصندوق: ${intent.cashBoxName}")

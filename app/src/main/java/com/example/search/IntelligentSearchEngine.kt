@@ -201,6 +201,18 @@ object IntelligentSearchEngine {
             }
             explanations.add("ديون")
         }
+        if (lower.contains("مبيعات") || lower.contains("بيع") || lower.contains("فاتورة بيع")) {
+            targetTypes = (targetTypes ?: mutableSetOf()).apply {
+                add(TransactionType.PRODUCT_SALE)
+            }
+            explanations.add("فواتير المبيعات")
+        }
+        if (lower.contains("مشتريات") || lower.contains("شراء") || lower.contains("توريد") || lower.contains("فاتورة شراء")) {
+            targetTypes = (targetTypes ?: mutableSetOf()).apply {
+                add(TransactionType.PRODUCT_PURCHASE)
+            }
+            explanations.add("فواتير المشتريات")
+        }
         if (lower.contains("تحويل")) {
             targetTypes = (targetTypes ?: mutableSetOf()).apply {
                 add(TransactionType.TRANSFER)
@@ -245,7 +257,7 @@ object IntelligentSearchEngine {
             "في", "من", "إلى", "على", "عن", "مع", "أو", "و", "اليوم", "أمس", "الامس",
             "هذا", "الأسبوع", "الاسبوع", "الشهر", "الماضي", "ريال", "ر.س", "دين",
             "قبض", "صرف", "مصروف", "إيراد", "تحويل", "أكبر", "أقل", "أصغر", "أكثر",
-            "بين", "سداد", "دفعة"
+            "بين", "سداد", "دفعة", "مبيعات", "بيع", "مشتريات", "شراء", "توريد"
         )
         val tokens = normalized.split(Regex("[\\s,،]+")).filter { token ->
             token.length > 1 && !stopWords.contains(token) && !token.matches(Regex("\\d+(\\.\\d+)?"))
@@ -342,8 +354,8 @@ object IntelligentSearchEngine {
         list.forEach { tx ->
             total += tx.amount
             when (tx.type) {
-                TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME -> inflow += tx.amount
-                TransactionType.SUPPLIER_PAYMENT, TransactionType.EXPENSE -> outflow += tx.amount
+                TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME, TransactionType.PRODUCT_SALE -> inflow += tx.amount
+                TransactionType.SUPPLIER_PAYMENT, TransactionType.EXPENSE, TransactionType.PRODUCT_PURCHASE -> outflow += tx.amount
                 else -> {}
             }
         }

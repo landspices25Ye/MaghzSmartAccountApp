@@ -62,6 +62,17 @@ object BatchCommandsEngine {
             )
         ),
         BatchPresetTemplate(
+            id = "sales_purchases_warehouses",
+            title = "مبيعات ومشتريات ومخازن 🏪",
+            description = "إضافة مخزن، فاتورة مشتريات، فاتورة مبيعات، وتحويل بضاعة بين المخازن",
+            commands = listOf(
+                "أضف مخزن جديد باسم مخزن جدة في جدة",
+                "اشتريت 10 كرتون قهوة عربية مختصة بسعر 50 من المورد شركة البن للمخزن الرئيسي",
+                "حول 4 قهوة عربية مختصة من المخزن الرئيسي إلى مخزن جدة",
+                "بعت 3 قهوة عربية مختصة للعميل خالد بسعر 85 من المخزن الرئيسي نقداً"
+            )
+        ),
+        BatchPresetTemplate(
             id = "audit_and_reconcile",
             title = "تدقيق وجرد مالي",
             description = "إجراء جرد للصندوق مع تدقيق مالي شامل وميزان المراجعة",
@@ -73,14 +84,9 @@ object BatchCommandsEngine {
         )
     )
 
-    /**
-     * Splits raw input into individual commands using newlines, bullets, numbers,
-     * or compound conjunctions.
-     */
     fun splitBatchText(input: String): List<String> {
         if (input.isBlank()) return emptyList()
 
-        // 1. First split by lines
         val rawLines = input.lines()
             .map { it.trim() }
             .filter { it.isNotBlank() && !it.startsWith("#") && !it.startsWith("//") }
@@ -88,7 +94,6 @@ object BatchCommandsEngine {
         val candidateCommands = mutableListOf<String>()
 
         for (line in rawLines) {
-            // Strip bullet markers or numbers like "1. ", "1- ", "• ", "- ", "* "
             val cleanLine = line
                 .replace(Regex("""^[\s•\-\*]+"""), "")
                 .replace(Regex("""^\d+[\.\-\)]\s*"""), "")
@@ -96,14 +101,12 @@ object BatchCommandsEngine {
 
             if (cleanLine.isBlank()) continue
 
-            // Check if line contains semicolons or Arabic semicolons
             if (cleanLine.contains(";") || cleanLine.contains("؛")) {
                 val subParts = cleanLine.split(Regex("""[;؛]"""))
                     .map { it.trim() }
                     .filter { it.isNotBlank() }
                 candidateCommands.addAll(subParts)
             } else if (rawLines.size == 1 && containsMultipleSentenceCommands(cleanLine)) {
-                // If the user typed a single paragraph containing multiple commands linked with "و"
                 val splitParts = splitCompoundArabicSentence(cleanLine)
                 if (splitParts.size > 1) {
                     candidateCommands.addAll(splitParts)
@@ -119,19 +122,16 @@ object BatchCommandsEngine {
     }
 
     private fun containsMultipleSentenceCommands(text: String): Boolean {
-        val count = Regex("""(قبض|استلمت|صرفت|صرف|سددت|سداد|دين على|التزام|تحويل|حول|قيد)\s+\d+""").findAll(text).count()
+        val count = Regex("""(قبض|استلمت|صرفت|صرف|سددت|سداد|دين على|التزام|تحويل|حول|قيد|بعت|اشتريت|توريد|نقل|انقل)\s+\d+""").findAll(text).count()
         return count >= 2
     }
 
     private fun splitCompoundArabicSentence(text: String): List<String> {
-        val regex = Regex("""(?<=\b)\s+(?:و\s+|ثم\s+)(?=(?:قبض|استلمت|صرفت|صرف|سددت|سداد|دين على|التزام|تحويل|حول|قيد)\b)""")
+        val regex = Regex("""(?<=\b)\s+(?:و\s+|ثم\s+)(?=(?:قبض|استلمت|صرفت|صرف|سددت|سداد|دين على|التزام|تحويل|حول|قيد|بعت|اشتريت|توريد|نقل|انقل|أضف)\b)""")
         val parts = text.split(regex).map { it.trim() }.filter { it.isNotBlank() }
         return if (parts.isNotEmpty()) parts else listOf(text)
     }
 
-    /**
-     * Preprocesses local prompt text directives (e.g. split between parties, box overrides, tabular inputs)
-     */
     fun preprocessLocalPromptDirectives(
         input: String,
         defaultCashBoxName: String = "الصندوق الرئيسي"
@@ -142,7 +142,6 @@ object BatchCommandsEngine {
         val directivesApplied = mutableListOf<String>()
         val lowerInput = input.lowercase()
 
-        // Check for batch Add Customers / Suppliers directive
         val isBatchAddCustomer = lowerInput.contains("ضيف العملاء") || lowerInput.contains("أضف العملاء") ||
                 lowerInput.contains("اضف العملاء") || lowerInput.contains("إضافة عملاء") || lowerInput.contains("سجل العملاء")
         val isBatchAddSupplier = lowerInput.contains("ضيف الموردين") || lowerInput.contains("أضف الموردين") ||
@@ -155,15 +154,13 @@ object BatchCommandsEngine {
             directivesApplied.add("استخراج وتفكيك جدول إضافة الـ ${entityTypeLabel}ين")
 
             for (cmd in rawCommands) {
-                // Skip header lines or prompt headers
                 if (cmd.contains("العملاء") || cmd.contains("الموردين") || cmd.contains("الرصيد") || cmd.contains("تاريخ")) {
-                    if (!cmd.contains(Regex("""\d+"""))) continue // If no numbers, it's a prompt header or table column header
+                    if (!cmd.contains(Regex("""\d+"""))) continue
                 }
 
-                // Try extracting name and number from row, e.g. "العميل 1  56644  27-8-2026"
                 val numbers = Regex("""\d+(\.\d+)?""").findAll(cmd).map { it.value }.toList()
                 if (numbers.isNotEmpty()) {
-                    val amount = numbers.first() // balance amount
+                    val amount = numbers.first()
                     val namePart = cmd.replace(Regex("""\d+[\.\-\/]?\d*[\.\-\/]?\d*"""), "")
                         .replace("ريال", "").replace("SAR", "").replace("$", "").trim()
                     val cleanName = if (namePart.isNotBlank()) namePart else "طرف جديد"
@@ -175,11 +172,9 @@ object BatchCommandsEngine {
                 }
             }
         } else {
-            // Check for global box directive, e.g. "من صندوق البنك"
             val boxMatch = Regex("""(من صندوق|من خزينة|من حساب بنك|من بنك)\s+([^\n؛,]+)""", RegexOption.IGNORE_CASE).find(input)
             val boxOverride = boxMatch?.groupValues?.get(2)?.trim()
 
-            // Check for split directive e.g. "اقسم بين X و Y"
             val splitMatch = Regex("""(اقسم|قسم|مناصفة|بالنصف)\s+(?:المبلغ|المبالغ|بين)?\s+([^\n؛,و]+)\s+و\s+([^\n؛,]+)""", RegexOption.IGNORE_CASE).find(input)
 
             if (splitMatch != null) {
@@ -196,11 +191,8 @@ object BatchCommandsEngine {
                         val halfAmount = fullAmount / 2.0
                         val formattedHalf = if (halfAmount % 1.0 == 0.0) halfAmount.toLong().toString() else String.format("%.2f", halfAmount)
 
-                        val cmdForA = cmd.replace(amountMatch.value, formattedHalf) + " للعميل $partyA"
-                        val cmdForB = cmd.replace(amountMatch.value, formattedHalf) + " للعميل $partyB"
-
-                        finalCommands.add(cmdForA)
-                        finalCommands.add(cmdForB)
+                        finalCommands.add(cmd.replace(amountMatch.value, formattedHalf) + " للعميل $partyA")
+                        finalCommands.add(cmd.replace(amountMatch.value, formattedHalf) + " للعميل $partyB")
                     } else {
                         finalCommands.add(cmd)
                     }
@@ -208,7 +200,7 @@ object BatchCommandsEngine {
             } else {
                 for (cmd in rawCommands) {
                     var processedCmd = cmd
-                    if (boxOverride != null && !cmd.contains("صندوق") && !cmd.contains("بنك")) {
+                    if (boxOverride != null && !cmd.contains("صندوق") && !cmd.contains("بنك") && !cmd.contains("مخزن")) {
                         processedCmd = "$cmd من صندوق $boxOverride"
                     }
                     finalCommands.add(processedCmd)
@@ -228,9 +220,6 @@ object BatchCommandsEngine {
         return Pair(summary, if (finalCommands.isNotEmpty()) finalCommands else rawCommands)
     }
 
-    /**
-     * Parses a list of raw command strings into BatchCommandItems with parsed intents.
-     */
     suspend fun parseBatchItems(
         commands: List<String>,
         defaultCurrencySymbol: String,
@@ -241,7 +230,9 @@ object BatchCommandsEngine {
         parties: List<Party> = emptyList(),
         cashBoxes: List<CashBox> = emptyList(),
         currencies: List<AppCurrency> = emptyList(),
-        expenseCategories: List<ExpenseCategory> = emptyList()
+        expenseCategories: List<ExpenseCategory> = emptyList(),
+        availableProducts: List<String> = emptyList(),
+        availableWarehouses: List<String> = emptyList()
     ): List<BatchCommandItem> = withContext(Dispatchers.Default) {
         val result = mutableListOf<BatchCommandItem>()
 
@@ -250,7 +241,9 @@ object BatchCommandsEngine {
                 input = cmd,
                 defaultCurrencySymbol = defaultCurrencySymbol,
                 defaultCashBoxName = defaultCashBoxName,
-                availableCategories = availableCategories
+                availableCategories = availableCategories,
+                availableProducts = availableProducts,
+                availableWarehouses = availableWarehouses
             )
 
             result.add(
@@ -266,10 +259,6 @@ object BatchCommandsEngine {
         result
     }
 
-    /**
-     * Executes the selected batch commands sequentially and atomically records each transaction
-     * and its corresponding balanced double-entry journal entry.
-     */
     suspend fun executeBatch(
         items: List<BatchCommandItem>,
         assistant: AccountingAssistant,
@@ -301,6 +290,9 @@ object BatchCommandsEngine {
                 val currentCategories = repository.getAllExpenseCategoriesList()
                 val currentCurrencies = repository.getAllCurrenciesList()
                 val activeMemories = repository.getActiveAiMemoriesList()
+                val currentProducts = repository.getAllProductsList()
+                val currentWarehouses = repository.getAllWarehousesList()
+                val currentStocks = repository.getAllWarehouseStocksList()
 
                 val assistantResult = assistant.processUserSpeechOrText(
                     input = item.rawText,
@@ -309,7 +301,10 @@ object BatchCommandsEngine {
                     existingBoxes = currentBoxes,
                     existingCategories = currentCategories,
                     existingCurrencies = currentCurrencies,
-                    activeMemories = activeMemories
+                    activeMemories = activeMemories,
+                    existingProducts = currentProducts,
+                    existingWarehouses = currentWarehouses,
+                    existingWarehouseStocks = currentStocks
                 )
 
                 if (assistantResult.isSuccess) {
@@ -318,10 +313,10 @@ object BatchCommandsEngine {
 
                     if (tx != null) {
                         when (tx.type) {
-                            TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME -> {
+                            TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME, TransactionType.PRODUCT_SALE -> {
                                 totalInflow += tx.amount
                             }
-                            TransactionType.SUPPLIER_PAYMENT, TransactionType.EXPENSE -> {
+                            TransactionType.SUPPLIER_PAYMENT, TransactionType.EXPENSE, TransactionType.PRODUCT_PURCHASE -> {
                                 totalOutflow += tx.amount
                             }
                             else -> {}
@@ -356,7 +351,6 @@ object BatchCommandsEngine {
             }
         }
 
-        // Add unselected items as SKIPPED
         items.filter { !it.isSelected }.forEach { unselected ->
             executedResults.add(unselected.copy(status = BatchCommandStatus.SKIPPED, executionMessage = "تم استبعادها من الحزمة"))
         }
@@ -366,8 +360,8 @@ object BatchCommandsEngine {
             • إجمالي العمليات المعالجة: $totalSelected
             • العمليات الناجحة: $successCount
             • العمليات المتعثرة: $failedCount
-            • إجمالي المقبوضات: ${decimalFormat.format(totalInflow)} $currencySymbol
-            • إجمالي المدفوعات: ${decimalFormat.format(totalOutflow)} $currencySymbol
+            • إجمالي المقبوضات والمبيعات: ${decimalFormat.format(totalInflow)} $currencySymbol
+            • إجمالي المدفوعات والمشتريات: ${decimalFormat.format(totalOutflow)} $currencySymbol
             
             التفاصيل:
             $reportBuilder

@@ -4,8 +4,15 @@ import com.example.data.model.PartyType
 import com.example.data.model.TransactionType
 import java.util.regex.Pattern
 
+data class ParsedInvoiceItem(
+    val productName: String,
+    val quantity: Double = 1.0,
+    val unitPrice: Double? = null,
+    val unit: String = ""
+)
+
 data class ParsedAccountingIntent(
-    val action: String, // "TRANSACTION", "QUERY", "CHAT", "QUESTION", "REMEMBER", "ADVICE", "REPORT", "MANAGE_ENTITY"
+    val action: String, // "TRANSACTION", "QUERY", "CHAT", "QUESTION", "REMEMBER", "ADVICE", "REPORT", "MANAGE_ENTITY", "AUDIT", "RECONCILE", "FINANCIAL_STATEMENTS", "SALE_INVOICE", "PURCHASE_INVOICE", "WAREHOUSE_TRANSFER", "ADJUST_STOCK", "INVENTORY_QUERY"
     val transactionType: TransactionType? = null,
     val partyName: String? = null,
     val partyType: PartyType? = null,
@@ -21,25 +28,44 @@ data class ParsedAccountingIntent(
     val learnedMemoryKey: String? = null,
     val learnedMemoryFact: String? = null,
     val reportType: String? = null, // "DAILY", "PARTY", "CASH", "CUSTOM"
-    val entityOperation: String? = null, // "ADD_PARTY", "UPDATE_PARTY", "DELETE_PARTY", "ADD_CASH_BOX", "UPDATE_CASH_BOX", "DELETE_CASH_BOX", "TRANSFER_CASH", "ADD_EXPENSE_CATEGORY", "DELETE_EXPENSE_CATEGORY", "SET_DEFAULT_CURRENCY"
-    val entityType: String? = null, // "CUSTOMER", "SUPPLIER", "CASH_BOX", "EXPENSE_CATEGORY", "CURRENCY"
+    val entityOperation: String? = null,
+    val entityType: String? = null,
     val newName: String? = null,
-    val initialBalance: Double = 0.0
+    val initialBalance: Double = 0.0,
+    // Sales, Purchases & Multi-Warehouse fields
+    val warehouseName: String? = null,
+    val targetWarehouseName: String? = null,
+    val productItems: List<ParsedInvoiceItem> = emptyList(),
+    val isCash: Boolean? = null,
+    val paidAmount: Double? = null,
+    val discount: Double = 0.0,
+    val productUnit: String? = null,
+    val costPrice: Double? = null,
+    val sellingPrice: Double? = null,
+    val initialQuantity: Double = 0.0
 )
 
 object LocalAccountingNLP {
+
+    private val KNOWN_UNITS = listOf(
+        "كرتون", "كراتين", "كيلو", "كجم", "كغ", "حبة", "حبات", "قطعة", "قطع",
+        "علبة", "علب", "طرد", "طرود", "لتر", "متر", "باكيت", "درزن", "شدة", "كيس", "أكياس", "جالون"
+    )
 
     fun parse(
         input: String,
         defaultCurrencySymbol: String = "ر.س",
         defaultCashBoxName: String = "الصندوق الرئيسي",
         availableCategories: List<String> = emptyList(),
-        activeMemories: List<com.example.data.model.AiMemoryFact> = emptyList()
+        activeMemories: List<com.example.data.model.AiMemoryFact> = emptyList(),
+        availableProducts: List<String> = emptyList(),
+        availableWarehouses: List<String> = emptyList(),
+        defaultWarehouseName: String = "المخزن الرئيسي"
     ): ParsedAccountingIntent {
         val text = input.trim()
-        val lowerText = text.lowercase()
+        val lowerText = normalizeArabicDigits(text).lowercase()
 
-        // 0. Check for explicit memory instruction e.g. "تذكر أن...", "احفظ عندك أن...", "remember that..."
+        // 0. Explicit memory instruction
         if (text.startsWith("تذكر ان", ignoreCase = true) ||
             text.startsWith("تذكر أن", ignoreCase = true) ||
             text.startsWith("احفظ عندك", ignoreCase = true) ||
@@ -48,7 +74,10 @@ object LocalAccountingNLP {
             lowerText.startsWith("remember that") ||
             lowerText.startsWith("remember:")
         ) {
-            val fact = text.replace(Regex("^(تذكر أن|تذكر ان|احفظ عندك أن|احفظ عندك ان|احفظ عندك|احفظ أن|احفظ ان|remember that|remember:)\\s*", RegexOption.IGNORE_CASE), "").trim()
+            val fact = text.replace(
+                Regex("^(تذكر أن|تذكر ان|احفظ عندك أن|احفظ عندك ان|احفظ عندك|احفظ أن|احفظ ان|remember that|remember:)\\s*", RegexOption.IGNORE_CASE),
+                ""
+            ).trim()
             if (fact.isNotBlank()) {
                 val key = if (fact.length > 25) fact.take(25) + "..." else fact
                 return ParsedAccountingIntent(
@@ -61,7 +90,7 @@ object LocalAccountingNLP {
             }
         }
 
-        // Check for memory query: "ماذا تتذكر؟" or "ما هي ذاكرتك؟" or "what do you remember?"
+        // Memory query
         if (lowerText.contains("ماذا تتذكر") || lowerText.contains("ايش تتذكر") || lowerText.contains("شو بتتذكر") || lowerText.contains("ذاكرتك") || lowerText.contains("what do you remember")) {
             val memoriesSummary = if (activeMemories.isNotEmpty()) {
                 "🧠 إليك أهم ما أتذكره في ذاكرتي المحاسبية:\n" + activeMemories.take(8).joinToString("\n") { "• [${it.category.titleAr}] ${it.fact}" }
@@ -74,19 +103,39 @@ object LocalAccountingNLP {
             )
         }
 
-        // Extract amount: e.g. 500, 500.5, 500 ريال, $500, 500 usd
         val amount = extractAmount(text)
         val extractedCurrency = extractCurrency(text).ifBlank { defaultCurrencySymbol }
 
-        // 0.1 Audit Trigger (التدقيق المالي الشامل وكشف الأخطاء)
+        // 0.1 Audit Trigger
         if (matchesAny(lowerText, listOf("تدقيق", "دقق", "فحص الحسابات", "راجع الحسابات", "مراجعة مالية", "audit", "كشف الأخطاء", "شذوذ مالي", "فحص القيود"))) {
             return ParsedAccountingIntent(
                 action = "AUDIT",
-                replyMessage = "جاري تنفيذ التدقيق المالي المحاسبي لكافة العمليات والصناديق والقيود..."
+                replyMessage = "جاري تنفيذ التدقيق المالي المحاسبي لكافة العمليات والصناديق والقيود والمخازن..."
             )
         }
 
-        // 0.2 Cash Box Reconciliation (تسوية وجرد الصناديق)
+        // 0.2 Stock Adjustment vs Cash Box Reconciliation
+        val mentionsWarehouseOrProduct = matchesAny(lowerText, listOf("مخزن", "مستودع", "منتج", "صنف", "بضاعة", "مخزون", "warehouse", "product", "stock", "inventory")) ||
+                availableProducts.any { lowerText.contains(it.lowercase()) }
+
+        if (matchesAny(lowerText, listOf("جرد الصنف", "جرد منتج", "جرد البضاعة", "تسوية كمية", "تعديل كمية", "تسوية مخزون", "adjust stock")) ||
+            (matchesAny(lowerText, listOf("جرد", "تسوية")) && mentionsWarehouseOrProduct && !lowerText.contains("صندوق"))
+        ) {
+            val whName = extractWarehouseName(text, availableWarehouses) ?: defaultWarehouseName
+            val matchedProduct = findMatchingProductName(text, availableProducts)
+                ?: extractEntityNameAfterKeywords(text, listOf("الصنف", "صنف", "المنتج", "منتج", "مخزون", "كمية", "stock"), stopWords = listOf("أصبح", "اصبح", "إلى", "الى", "في", "بمخزن", "مخزن", "to"))
+            val numbers = extractAllNumbers(text)
+            val qty = numbers.lastOrNull() ?: amount
+            return ParsedAccountingIntent(
+                action = "ADJUST_STOCK",
+                warehouseName = whName,
+                amount = qty,
+                productItems = if (matchedProduct.isNotBlank()) listOf(ParsedInvoiceItem(productName = matchedProduct, quantity = qty)) else emptyList(),
+                replyMessage = "تسوية وجرد كمية الصنف [$matchedProduct] إلى $qty في $whName"
+            )
+        }
+
+        // Cash Box Reconciliation
         if (matchesAny(lowerText, listOf("تسوية صندوق", "جرد الصندوق", "جردت الصندوق", "تسوية الرصيد الفعلي", "reconcile", "تطابق الصندوق"))) {
             val extractedBox = extractEntityNameAfterKeywords(text, listOf("الصندوق", "صندوق", "الخزينة", "البنك", "cash box"))
             val boxName = if (extractedBox.isNotBlank()) extractedBox else defaultCashBoxName
@@ -98,7 +147,7 @@ object LocalAccountingNLP {
             )
         }
 
-        // 0.3 Financial Statements / Trial Balance (ميزان المراجعة والقوائم المالية)
+        // 0.3 Financial Statements / Trial Balance
         if (matchesAny(lowerText, listOf("ميزان المراجعة", "ميزان مراجعه", "قائمة الدخل", "الأرباح والخسائر", "الميزانية العمومية", "المركز المالي", "trial balance", "income statement", "balance sheet"))) {
             return ParsedAccountingIntent(
                 action = "FINANCIAL_STATEMENTS",
@@ -106,22 +155,39 @@ object LocalAccountingNLP {
             )
         }
 
-        // Check for specific report generation queries (Daily, Party Statement, Cash in Hand, Custom)
+        // 0.4 Inventory, Warehouses, Sales & Purchases Queries
+        if (matchesAny(lowerText, listOf(
+                "أرصدة المخازن", "ارصدة المخازن", "جرد المخازن", "جرد المخزون", "حالة المخزون",
+                "كم باقي", "كم المتبقي", "كم متوفر", "كم موجود", "النواقص", "المنتجات الناقصة",
+                "كم مبيعاتي", "إجمالي المبيعات", "اجمالي المبيعات", "كم مشترياتي", "إجمالي المشتريات", "اجمالي المشتريات",
+                "فواتير المبيعات", "فواتير المشتريات", "المخازن المتاحة", "عرض المخازن", "استعلام مخزون", "inventory status", "warehouse stock"
+            ))
+        ) {
+            val whName = extractWarehouseName(text, availableWarehouses)
+            val matchedProduct = findMatchingProductName(text, availableProducts)
+            return ParsedAccountingIntent(
+                action = "INVENTORY_QUERY",
+                warehouseName = whName,
+                productItems = if (!matchedProduct.isNullOrBlank()) listOf(ParsedInvoiceItem(matchedProduct)) else emptyList(),
+                replyMessage = "استعلام عن حالة المخازن والمبيعات والمشتريات"
+            )
+        }
+
+        // Specific Report queries
         if (matchesAny(lowerText, listOf("تقرير", "كشف حساب", "كشف", "ملخص اليوم", "حركة اليوم", "تقرير اليوم", "statement", "report", "daily summary", "cash in hand", "تصدير"))) {
             when {
-                matchesAny(lowerText, listOf("اليوم", "اليومية", "حركة اليوم", "ملخص اليوم", "daily")) -> {
+                matchesAny(lowerText, listOf("مبيعات", "مشتريات", "مخازن", "مخزون", "أصناف", "اصناف", "sales", "purchases", "inventory")) -> {
                     return ParsedAccountingIntent(
-                        action = "REPORT",
-                        reportType = "DAILY",
-                        replyMessage = "تقرير حركة وملخص اليوم المالي"
+                        action = "INVENTORY_QUERY",
+                        warehouseName = extractWarehouseName(text, availableWarehouses),
+                        replyMessage = "تقرير المبيعات والمشتريات وحالة المخازن"
                     )
                 }
+                matchesAny(lowerText, listOf("اليوم", "اليومية", "حركة اليوم", "ملخص اليوم", "daily")) -> {
+                    return ParsedAccountingIntent(action = "REPORT", reportType = "DAILY", replyMessage = "تقرير حركة وملخص اليوم المالي")
+                }
                 matchesAny(lowerText, listOf("صندوق", "صناديق", "خزينة", "النقدية", "cash")) -> {
-                    return ParsedAccountingIntent(
-                        action = "REPORT",
-                        reportType = "CASH",
-                        replyMessage = "كشف النقدية والصناديق الحالية"
-                    )
+                    return ParsedAccountingIntent(action = "REPORT", reportType = "CASH", replyMessage = "كشف النقدية والصناديق الحالية")
                 }
                 matchesAny(lowerText, listOf("عميل", "عملاء", "ما لي", "ديون العملاء", "customer")) -> {
                     val pName = extractPartyNameFromReportQuery(text)
@@ -143,63 +209,164 @@ object LocalAccountingNLP {
                 }
                 lowerText.contains("كشف حساب") || lowerText.contains("كشف") || lowerText.contains("statement") -> {
                     val pName = extractPartyNameFromReportQuery(text)
-                    if (pName.isNotBlank()) {
-                        return ParsedAccountingIntent(
-                            action = "REPORT",
-                            reportType = "PARTY",
-                            partyName = pName,
-                            replyMessage = "كشف حساب $pName"
-                        )
+                    return if (pName.isNotBlank()) {
+                        ParsedAccountingIntent(action = "REPORT", reportType = "PARTY", partyName = pName, replyMessage = "كشف حساب $pName")
                     } else {
-                        return ParsedAccountingIntent(
-                            action = "REPORT",
-                            reportType = "DAILY",
-                            replyMessage = "كشف التقرير المالي العام"
-                        )
+                        ParsedAccountingIntent(action = "REPORT", reportType = "DAILY", replyMessage = "كشف التقرير المالي العام")
                     }
                 }
                 else -> {
-                    return ParsedAccountingIntent(
-                        action = "REPORT",
-                        reportType = "CUSTOM",
-                        replyMessage = "تقرير مالي مخصص"
-                    )
+                    return ParsedAccountingIntent(action = "REPORT", reportType = "CUSTOM", replyMessage = "تقرير مالي مخصص")
                 }
             }
         }
 
-        // Check for balance queries in Arabic or English
+        // Balance queries
         if (isBalanceQuery(lowerText)) {
-            return ParsedAccountingIntent(
-                action = "QUERY",
-                replyMessage = "استعلام عن الأرصدة والموقف المالي الحالي"
-            )
+            return ParsedAccountingIntent(action = "QUERY", replyMessage = "استعلام عن الأرصدة والموقف المالي الحالي")
         }
 
         // ==========================================
-        // Entity Management (Add / Update / Delete Parties, Cash Boxes, Expense Categories, Transfers, Transactions)
+        // Delete / Revert Last Transaction
         // ==========================================
-        // 0. Delete / Revert Last Transaction: "احذف آخر عملية", "امسح آخر حركة", "الغاء آخر عملية", "تراجع عن آخر حركة", "delete last transaction"
         if (matchesAny(lowerText, listOf(
                 "احذف آخر عملية", "احذف اخر عملية", "احذف آخر عمليه", "احذف اخر عمليه",
                 "امسح آخر عملية", "امسح اخر عملية", "الغاء آخر عملية", "إلغاء آخر عملية",
                 "احذف آخر قيد", "احذف اخر قيد", "امسح آخر حركة", "امسح اخر حركة",
                 "تراجع عن آخر", "تراجع عن اخر", "delete last transaction", "revert last transaction",
-                "احذف العملية الأخيرة", "احذف العملية الاخيرة"
+                "احذف العملية الأخيرة", "احذف العملية الاخيرة", "احذف آخر فاتورة", "احذف اخر فاتورة"
             ))
         ) {
             return ParsedAccountingIntent(
                 action = "MANAGE_ENTITY",
                 entityOperation = "DELETE_TRANSACTION",
-                replyMessage = "حذف آخر عملية مالية مسجلة وإعادة ضبط الأرصدة"
+                replyMessage = "حذف آخر عملية مالية مسجلة وإعادة ضبط الأرصدة والمخزون"
             )
         }
 
-        // 1. Cash Transfer between Cash Boxes: "حول 500 من الصندوق الرئيسي إلى بنك الراجحي", "transfer 500 from box A to box B"
-        if ((lowerText.contains("حول") || lowerText.contains("تحويل") || lowerText.contains("حولت") || lowerText.contains("transfer")) &&
+        // ==========================================
+        // Warehouse Management (Add / Update / Delete / Set Default)
+        // ==========================================
+        if (matchesAny(lowerText, listOf(
+                "أضف مخزن", "اضف مخزن", "ضيف مخزن", "إضافة مخزن", "اضافة مخزن", "مخزن جديد", "أنشئ مخزن", "انشئ مخزن",
+                "أضف مستودع", "اضف مستودع", "ضيف مستودع", "إضافة مستودع", "اضافة مستودع", "مستودع جديد", "أنشئ مستودع", "انشئ مستودع",
+                "add warehouse", "new warehouse", "create warehouse"
+            ))
+        ) {
+            val whName = extractEntityNameAfterKeywords(
+                text = text,
+                keywords = listOf("باسم", "بإسم", "اسم", "مخزن جديد", "مستودع جديد", "المخزن", "مخزن", "المستودع", "مستودع", "warehouse"),
+                stopWords = listOf("في", "بموقع", "موقع", "location", "note", "ملاحظة")
+            )
+            val loc = extractEntityNameAfterKeywords(text, listOf("في منطقة", "في حي", "بموقع", "موقع", "في", "location"))
+            return ParsedAccountingIntent(
+                action = "MANAGE_ENTITY",
+                entityOperation = "ADD_WAREHOUSE",
+                warehouseName = whName.ifBlank { "مخزن جديد" },
+                description = loc,
+                replyMessage = "إضافة مخزن جديد باسم ${whName.ifBlank { "مخزن جديد" }}"
+            )
+        }
+
+        if (matchesAny(lowerText, listOf("اجعل مخزن", "اجعل مستودع", "المخزن الافتراضي", "تعيين مخزن افتراضي", "default warehouse")) &&
+            matchesAny(lowerText, listOf("افتراضي", "رئيسي", "default"))
+        ) {
+            val whName = extractWarehouseName(text, availableWarehouses)
+                ?: extractEntityNameAfterKeywords(text, listOf("مخزن", "المخزن", "مستودع", "المستودع", "warehouse"), stopWords = listOf("هو", "افتراضي", "الافتراضي", "default"))
+            return ParsedAccountingIntent(
+                action = "MANAGE_ENTITY",
+                entityOperation = "SET_DEFAULT_WAREHOUSE",
+                warehouseName = whName,
+                replyMessage = "تعيين $whName كمخزن افتراضي"
+            )
+        }
+
+        if (matchesAny(lowerText, listOf("احذف مخزن", "امسح مخزن", "حذف مخزن", "احذف المخزن", "احذف مستودع", "حذف مستودع", "delete warehouse"))) {
+            val whName = extractWarehouseName(text, availableWarehouses)
+                ?: extractEntityNameAfterKeywords(text, listOf("المخزن", "مخزن", "المستودع", "مستودع", "warehouse"))
+            return ParsedAccountingIntent(
+                action = "MANAGE_ENTITY",
+                entityOperation = "DELETE_WAREHOUSE",
+                warehouseName = whName,
+                replyMessage = "حذف المخزن $whName"
+            )
+        }
+
+        // ==========================================
+        // Add Product (إضافة صنف / منتج جديد)
+        // ==========================================
+        if (matchesAny(lowerText, listOf(
+                "أضف منتج", "اضف منتج", "ضيف منتج", "إضافة منتج", "اضافة منتج", "منتج جديد",
+                "أضف صنف", "اضف صنف", "ضيف صنف", "إضافة صنف", "اضافة صنف", "صنف جديد",
+                "add product", "new product", "create product", "add item"
+            ))
+        ) {
+            val pName = extractEntityNameAfterKeywords(
+                text = text,
+                keywords = listOf("باسم", "بإسم", "المنتج", "منتج", "الصنف", "صنف", "product", "item"),
+                stopWords = listOf("بسعر", "سعر", "تكلفة", "كمية", "رصيد", "وحدة", "في", "price", "cost", "qty", "quantity")
+            )
+            val sellPrice = extractNumberAfterKeywords(text, listOf("سعر البيع", "بسعر بيع", "سعره", "بسعر", "سعر", "selling price", "price"))
+            val costP = extractNumberAfterKeywords(text, listOf("سعر التكلفة", "بتكلفة", "التكلفة", "تكلفة", "cost"))
+            val qty = extractNumberAfterKeywords(text, listOf("بكمية", "كمية", "الكمية", "رصيد", "quantity", "qty")) ?: 0.0
+            val unit = KNOWN_UNITS.firstOrNull { lowerText.contains(it) } ?: "حبة"
+            val whName = extractWarehouseName(text, availableWarehouses) ?: defaultWarehouseName
+
+            return ParsedAccountingIntent(
+                action = "MANAGE_ENTITY",
+                entityOperation = "ADD_PRODUCT",
+                newName = pName.ifBlank { "صنف جديد" },
+                productUnit = unit,
+                sellingPrice = sellPrice ?: costP ?: 0.0,
+                costPrice = costP ?: sellPrice ?: 0.0,
+                initialQuantity = qty,
+                warehouseName = whName,
+                replyMessage = "إضافة الصنف الجديد ${pName.ifBlank { "صنف جديد" }}"
+            )
+        }
+
+        // ==========================================
+        // Warehouse Stock Transfer vs Cash Box Transfer
+        // ==========================================
+        if ((lowerText.contains("حول") || lowerText.contains("تحويل") || lowerText.contains("حولت") ||
+                    lowerText.contains("نقل") || lowerText.contains("انقل") || lowerText.contains("transfer")) &&
             (lowerText.contains("من") || lowerText.contains("from")) &&
             (lowerText.contains("إلى") || lowerText.contains("الى") || lowerText.contains("to"))
         ) {
+            val isCashTransferExplicit = matchesAny(lowerText, listOf("صندوق", "خزينة", "بنك", "ريال", "دولار", "دينار", "درهم", "جنيه", "sar", "usd", "cash box", "bank")) &&
+                    !matchesAny(lowerText, listOf("مخزن", "مستودع", "بضاعة", "منتج", "صنف", "warehouse")) &&
+                    availableProducts.none { lowerText.contains(it.lowercase()) }
+
+            val isWarehouseTransfer = !isCashTransferExplicit && (
+                    matchesAny(lowerText, listOf("مخزن", "مستودع", "فرع", "بضاعة", "منتج", "صنف", "warehouse")) ||
+                            availableProducts.any { lowerText.contains(it.lowercase()) } ||
+                            availableWarehouses.any { lowerText.contains(it.lowercase()) } ||
+                            KNOWN_UNITS.any { lowerText.contains(it) }
+                    )
+
+            if (isWarehouseTransfer) {
+                val fromWh = resolveWarehouseToken(extractBetween(text, listOf("من", "from"), listOf("إلى", "الى", "to")), availableWarehouses)
+                val toWh = resolveWarehouseToken(extractAfter(text, listOf("إلى", "الى", "to")), availableWarehouses)
+                val qty = extractAmount(text).let { if (it > 0) it else 1.0 }
+                val matchedProd = findMatchingProductName(text, availableProducts)
+                    ?: extractBetween(text, KNOWN_UNITS + listOf("تحويل", "حول", "انقل", "نقل", "transfer"), listOf("من", "from"))
+                        .replace(Regex("[0-9٠-٩]+(\\.[0-9٠-٩]+)?"), "")
+                        .trim()
+
+                if (matchedProd.isNotBlank() && fromWh.isNotBlank() && toWh.isNotBlank()) {
+                    return ParsedAccountingIntent(
+                        action = "WAREHOUSE_TRANSFER",
+                        warehouseName = fromWh,
+                        targetWarehouseName = toWh,
+                        amount = qty,
+                        productItems = listOf(ParsedInvoiceItem(productName = matchedProd, quantity = qty)),
+                        description = "تحويل $qty من [$matchedProd] من $fromWh إلى $toWh",
+                        replyMessage = "تحويل $qty من [$matchedProd] من $fromWh إلى $toWh"
+                    )
+                }
+            }
+
+            // Cash Transfer between Cash Boxes
             val fromBox = extractBetween(text, listOf("من", "from"), listOf("إلى", "الى", "to"))
             val toBox = extractAfter(text, listOf("إلى", "الى", "to"))
             if (amount > 0 && fromBox.isNotBlank() && toBox.isNotBlank()) {
@@ -216,7 +383,97 @@ object LocalAccountingNLP {
             }
         }
 
-        // 2. Add Customer or Supplier
+        // ==========================================
+        // Sales & Purchases Invoices (BEFORE Cash/Expense fallbacks!)
+        // ==========================================
+        val saleKeywords = listOf("فاتورة مبيعات", "فاتورة بيع", "بعت", "بيع ", "ابيع", "sold ", "sale invoice")
+        val purchaseKeywords = listOf("فاتورة مشتريات", "فاتورة شراء", "اشتريت", "شريت", "توريد", "شراء ", "purchase invoice", "bought ")
+
+        val matchesSale = matchesAny(lowerText, saleKeywords) || lowerText.startsWith("بيع ")
+        val matchesPurchase = matchesAny(lowerText, purchaseKeywords) || lowerText.startsWith("شراء ")
+
+        if (matchesSale || matchesPurchase) {
+            val isSale = matchesSale && !matchesPurchase
+            val whName = extractWarehouseName(text, availableWarehouses) ?: defaultWarehouseName
+            val parsedItems = extractInvoiceItems(text, availableProducts)
+            val hasExplicitInvoiceVerb = matchesAny(lowerText, listOf("فاتورة مبيعات", "فاتورة بيع", "فاتورة مشتريات", "فاتورة شراء", "توريد"))
+            val hasWarehouseOrUnit = whName != defaultWarehouseName ||
+                    lowerText.contains("مخزن") ||
+                    lowerText.contains("مستودع") ||
+                    KNOWN_UNITS.any { lowerText.contains(it) } ||
+                    availableProducts.any { lowerText.contains(it.lowercase()) }
+
+            // Guard against pure non-inventory expenses like "اشتريت غداء 40 ريال" or pure credit debt "بعت آجل 500 على خالد"
+            val consumableExpenseWords = listOf("غداء", "عشاء", "فطور", "بنزين", "ديزل", "شاي", "قهوة للضيافة", "قرطاسية", "وجبة", "تذكرة", "شحن رصيد")
+            val looksLikePureExpense = !isSale && !hasExplicitInvoiceVerb && !hasWarehouseOrUnit &&
+                    matchesAny(lowerText, consumableExpenseWords) && !lowerText.contains("مورد")
+
+            val looksLikePureDebt = isSale && !hasExplicitInvoiceVerb && parsedItems.isEmpty() &&
+                    (lowerText.contains("آجل") || lowerText.contains("اجل") || lowerText.contains("دين"))
+
+            if (!looksLikePureExpense && !looksLikePureDebt && (parsedItems.isNotEmpty() || hasExplicitInvoiceVerb || hasWarehouseOrUnit)) {
+                val isCredit = matchesAny(lowerText, listOf("آجل", "اجل", "على الحساب", "بالأجل", "بالاجل", "دين", "credit", "on account"))
+                val isCashExplicit = matchesAny(lowerText, listOf("نقد", "نقدا", "نقداً", "كاش", "cash"))
+                val isCash = if (isCredit && !isCashExplicit) false else true
+                val paidAmt = extractNumberAfterKeywords(text, listOf("دفع منها", "المدفوع", "سدد منها", "paid"))
+                val discountAmt = extractNumberAfterKeywords(text, listOf("خصم", "بخصم", "discount")) ?: 0.0
+
+                val partyName = if (isSale) {
+                    extractPartyName(text, listOf("للعميل", "إلى العميل", "الى العميل", "على العميل", "لـ", "على", "للزبون"))
+                } else {
+                    extractPartyName(text, listOf("من المورد", "للمورد", "من شركة", "من"))
+                }.takeIf { it.isNotBlank() && it != whName }
+
+                val baseItems = if (parsedItems.isNotEmpty()) {
+                    parsedItems
+                } else {
+                    val fallbackProductName = findMatchingProductName(text, availableProducts)
+                        ?: extractFallbackItemName(text)
+                    val qty = extractAllNumbers(text).firstOrNull() ?: 1.0
+                    if (fallbackProductName.isNotBlank()) {
+                        listOf(ParsedInvoiceItem(productName = fallbackProductName, quantity = qty))
+                    } else emptyList()
+                }
+
+                // If a single item has no inline price (e.g. "بعت 3 قهوة للعميل خالد بسعر 85 نقداً"), recover the explicit unit price from the full text
+                val finalItems = if (baseItems.size == 1 && baseItems[0].unitPrice == null) {
+                    val trailingUnitPrice = extractNumberAfterKeywords(
+                        text,
+                        listOf("بسعر الوحدة", "سعر الوحدة", "بسعر الحبة", "سعر الحبة", "بسعر", "سعر")
+                    )
+                    if (trailingUnitPrice != null) {
+                        listOf(baseItems[0].copy(unitPrice = trailingUnitPrice))
+                    } else {
+                        baseItems
+                    }
+                } else {
+                    baseItems
+                }
+
+                if (finalItems.isNotEmpty()) {
+                    return ParsedAccountingIntent(
+                        action = if (isSale) "SALE_INVOICE" else "PURCHASE_INVOICE",
+                        transactionType = if (isSale) TransactionType.PRODUCT_SALE else TransactionType.PRODUCT_PURCHASE,
+                        partyName = partyName,
+                        partyType = if (isSale) PartyType.CUSTOMER else PartyType.SUPPLIER,
+                        cashBoxName = defaultCashBoxName,
+                        warehouseName = whName,
+                        productItems = finalItems,
+                        isCash = if (paidAmt != null && paidAmt > 0) false else isCash,
+                        paidAmount = paidAmt,
+                        discount = discountAmt,
+                        currency = extractedCurrency,
+                        amount = amount,
+                        description = text,
+                        replyMessage = if (isSale) "تسجيل فاتورة مبيعات" else "تسجيل فاتورة مشتريات"
+                    )
+                }
+            }
+        }
+
+        // ==========================================
+        // Existing Entity Management (Customers, Suppliers, Cash Boxes, Expense Categories, Currencies)
+        // ==========================================
         val isAddCustomer = matchesAny(lowerText, listOf(
             "أضف عميل", "اضف عميل", "ضيف عميل", "عميل جديد", "تسجيل عميل", "سجل عميل",
             "سجل لي عميل", "انشئ عميل", "إنشاء عميل", "افتح حساب عميل", "إضافة عميل",
@@ -251,7 +508,7 @@ object LocalAccountingNLP {
             )
         }
 
-        // 3. Update Customer / Supplier: "عدل اسم العميل ماجد إلى ماجد الأحمد", "عدل رقم العميل ماجد إلى 0555", "عدل رصيد العميل ماجد إلى 500"
+        // Update Party
         val isUpdateParty = matchesAny(lowerText, listOf(
             "عدل العميل", "تعديل العميل", "عدل بيانات العميل", "عدل اسم العميل", "تغيير اسم العميل",
             "عدل رقم العميل", "تعديل رقم العميل", "عدل هاتف العميل", "عدل رصيد العميل", "تعديل رصيد العميل",
@@ -284,7 +541,7 @@ object LocalAccountingNLP {
             )
         }
 
-        // 4. Delete Party: "احذف العميل ماجد", "امسح المورد شركة النور", "delete customer John"
+        // Delete Party
         if (matchesAny(lowerText, listOf(
                 "احذف العميل", "امسح العميل", "حذف العميل", "إلغاء العميل", "ازالة العميل",
                 "احذف المورد", "امسح المورد", "حذف المورد", "إلغاء المورد", "ازالة المورد",
@@ -303,7 +560,7 @@ object LocalAccountingNLP {
             )
         }
 
-        // 5. Add Cash Box / Bank: "أضف صندوق جديد باسم بنك الراجحي برصيد 5000", "أضف بنك الراجحي", "add cash box Bank ABC"
+        // Add Cash Box / Bank
         if (matchesAny(lowerText, listOf(
                 "أضف صندوق", "اضف صندوق", "ضيف صندوق", "إضافة صندوق", "اضافة صندوق",
                 "أنشئ صندوق", "انشئ صندوق", "صندوق جديد", "خزينة جديدة", "حساب بنكي جديد",
@@ -328,7 +585,7 @@ object LocalAccountingNLP {
             )
         }
 
-        // 6. Update Cash Box: "عدل رصيد الصندوق الرئيسي إلى 5000", "عدل اسم الصندوق..."
+        // Update Cash Box
         if (matchesAny(lowerText, listOf(
                 "عدل الصندوق", "تعديل الصندوق", "عدل رصيد الصندوق", "تعديل رصيد الصندوق",
                 "عدل اسم الصندوق", "تغيير اسم الصندوق", "عدل الخزينة", "عدل البنك", "update cash box"
@@ -348,7 +605,7 @@ object LocalAccountingNLP {
             )
         }
 
-        // 7. Delete Cash Box: "احذف الصندوق بنك الراجحي", "delete cash box..."
+        // Delete Cash Box
         if (matchesAny(lowerText, listOf("احذف الصندوق", "امسح الصندوق", "حذف الصندوق", "احذف الخزينة", "احذف البنك", "حذف البنك", "delete cash box"))) {
             val boxName = extractEntityNameAfterKeywords(text, listOf("الصندوق", "صندوق", "الخزينة", "البنك", "cash box"))
             return ParsedAccountingIntent(
@@ -359,7 +616,7 @@ object LocalAccountingNLP {
             )
         }
 
-        // 8. Add Expense Category: "أضف بند مصروف جديد باسم صيانة السيارات", "add expense category Maintenance"
+        // Add Expense Category
         if (matchesAny(lowerText, listOf(
                 "أضف بند مصروف", "اضف بند مصروف", "ضيف بند مصروف",
                 "أضف تصنيف مصروف", "اضف تصنيف مصروف", "ضيف تصنيف مصروف",
@@ -377,7 +634,7 @@ object LocalAccountingNLP {
             )
         }
 
-        // 9. Update Expense Category: "عدل بند المصروف صيانة إلى صيانة عامة"
+        // Update Expense Category
         if (matchesAny(lowerText, listOf("عدل بند المصروف", "تعديل بند المصروف", "تغيير اسم بند المصروف", "عدل تصنيف المصروف", "تعديل تصنيف المصروف"))) {
             val catName = extractEntityNameAfterKeywords(text, listOf("المصروف", "بند", "تصنيف", "category"), stopWords = listOf("إلى", "الى", "to"))
             val newName = if (lowerText.contains("إلى") || lowerText.contains("الى") || lowerText.contains("to")) {
@@ -392,7 +649,7 @@ object LocalAccountingNLP {
             )
         }
 
-        // 10. Delete Expense Category: "احذف بند المصروف صيانة السيارات"
+        // Delete Expense Category
         if (matchesAny(lowerText, listOf("احذف بند المصروف", "احذف تصنيف المصروف", "امسح بند المصروف", "حذف بند المصروف", "delete expense category"))) {
             val catName = extractEntityNameAfterKeywords(text, listOf("المصروف", "بند", "تصنيف", "category"))
             return ParsedAccountingIntent(
@@ -403,7 +660,7 @@ object LocalAccountingNLP {
             )
         }
 
-        // 11. Add Currency: "أضف عملة جديدة باسم درهم", "أضف عملة اليورو"
+        // Add Currency
         if (matchesAny(lowerText, listOf("أضف عملة", "اضف عملة", "ضيف عملة", "عملة جديدة", "add currency"))) {
             val currName = extractEntityNameAfterKeywords(text, listOf("باسم", "بإسم", "اسم", "عملة", "currency"))
             return ParsedAccountingIntent(
@@ -414,7 +671,7 @@ object LocalAccountingNLP {
             )
         }
 
-        // 12. Change Default Currency: "غير العملة الافتراضية إلى الدولار", "اجعل العملة الافتراضية دولار"
+        // Change Default Currency
         if (matchesAny(lowerText, listOf("غير العملة", "تغيير العملة", "اجعل العملة", "العملة الافتراضية", "change currency", "default currency"))) {
             val currName = extractEntityNameAfterKeywords(text, listOf("إلى", "الى", "الافتراضية", "currency", "to"))
             return ParsedAccountingIntent(
@@ -426,7 +683,7 @@ object LocalAccountingNLP {
         }
 
         // ==========================================
-        // 1. English Expense Pattern: "I paid 500 for rent", "spent 60 on gas", "bought supplies for 100"
+        // Standard English Financial Patterns
         // ==========================================
         if (matchesAny(lowerText, listOf("paid", "spent", "bought", "cost")) &&
             matchesAny(lowerText, listOf("for", "on", "rent", "gas", "food", "dinner", "lunch", "coffee", "groceries", "electricity", "water", "bill", "fuel", "taxi", "hotel", "supplies"))
@@ -445,9 +702,6 @@ object LocalAccountingNLP {
             )
         }
 
-        // ==========================================
-        // 2. English Payment to Supplier: "I paid 300 to John", "paid 200 to supplier Mike"
-        // ==========================================
         if (lowerText.contains("paid") && (lowerText.contains("to") || lowerText.contains("supplier"))) {
             val party = extractEnglishPartyName(text, listOf("to supplier", "to", "supplier"))
             return ParsedAccountingIntent(
@@ -463,9 +717,6 @@ object LocalAccountingNLP {
             )
         }
 
-        // ==========================================
-        // 3. English Receipt from Customer: "received 500 from Mike", "collected 300 from customer Sarah", "got 200 from Alex"
-        // ==========================================
         if (matchesAny(lowerText, listOf("received", "collected", "got from", "payment from", "receipt from")) ||
             (lowerText.contains("got") && lowerText.contains("from"))
         ) {
@@ -483,9 +734,6 @@ object LocalAccountingNLP {
             )
         }
 
-        // ==========================================
-        // 4. English New Debt on Customer: "loaned 200 to David", "lent 100 to Kevin", "debt on John 300"
-        // ==========================================
         if (matchesAny(lowerText, listOf("loaned", "lent", "debt on", "credit to"))) {
             val party = extractEnglishPartyName(text, listOf("to", "on"))
             return ParsedAccountingIntent(
@@ -501,9 +749,6 @@ object LocalAccountingNLP {
             )
         }
 
-        // ==========================================
-        // 5. English Debt from Supplier: "borrowed 300 from Alex", "debt from Sarah 400"
-        // ==========================================
         if (matchesAny(lowerText, listOf("borrowed", "debt from", "payable to"))) {
             val party = extractEnglishPartyName(text, listOf("from", "to"))
             return ParsedAccountingIntent(
@@ -519,9 +764,6 @@ object LocalAccountingNLP {
             )
         }
 
-        // ==========================================
-        // 6. English Income: "salary 5000", "income 2000", "earned 500 profit"
-        // ==========================================
         if (matchesAny(lowerText, listOf("salary", "income", "earned", "revenue", "profit", "bonus"))) {
             return ParsedAccountingIntent(
                 action = "TRANSACTION",
@@ -534,9 +776,6 @@ object LocalAccountingNLP {
             )
         }
 
-        // ==========================================
-        // 7. English Transfer: "transfer 500 to bank", "transferred 200 to cash"
-        // ==========================================
         if (matchesAny(lowerText, listOf("transfer", "transferred"))) {
             return ParsedAccountingIntent(
                 action = "TRANSACTION",
@@ -550,7 +789,7 @@ object LocalAccountingNLP {
         }
 
         // ==========================================
-        // Arabic Receipt from Customer (قبض من عميل)
+        // Standard Arabic Financial Patterns
         // ==========================================
         if (matchesAny(lowerText, listOf("استلمت", "قبضت", "قبض", "سدد لي", "وصلني", "أخذت من", "تحصيل من", "دفعة من"))) {
             val party = extractPartyName(text, listOf("من", "عن", "العميل", "سدد لي"))
@@ -568,9 +807,6 @@ object LocalAccountingNLP {
             )
         }
 
-        // ==========================================
-        // Arabic Payment to Supplier (دفع لمورد)
-        // ==========================================
         if (matchesAny(lowerText, listOf("دفعت ل", "سددت ل", "أعطيت ل", "صرفت ل", "دفع للمورد", "سداد للمورد", "دفعت للمورد", "سددت للمورد"))) {
             val party = extractPartyName(text, listOf("لـ", "ل", "إلى", "للمورد", "المورد"))
             val note = extractNote(text, listOf("ل", "في", "من", "عن"))
@@ -587,9 +823,6 @@ object LocalAccountingNLP {
             )
         }
 
-        // ==========================================
-        // Arabic New Debt on Customer (دين على عميل)
-        // ==========================================
         if (matchesAny(lowerText, listOf("دين على", "سلفت", "أقرضت", "سلف ل", "بعت آجل", "دين لعميل", "سجل على"))) {
             val party = extractPartyName(text, listOf("على", "لـ", "ل", "العميل"))
             val note = extractNote(text, listOf("على", "ل", "مقابل", "عن"))
@@ -606,9 +839,6 @@ object LocalAccountingNLP {
             )
         }
 
-        // ==========================================
-        // Arabic New Debt from Supplier (دين من مورد)
-        // ==========================================
         if (matchesAny(lowerText, listOf("دين من", "اشتريت آجل", "تداينت من", "استلفت من", "شريت آجل", "دين علي ل"))) {
             val party = extractPartyName(text, listOf("من", "المورد", "لـ", "ل"))
             val note = extractNote(text, listOf("من", "ل", "بضاعة", "عن"))
@@ -625,9 +855,6 @@ object LocalAccountingNLP {
             )
         }
 
-        // ==========================================
-        // Arabic Transfer between cash boxes
-        // ==========================================
         if (matchesAny(lowerText, listOf("تحويل", "حولت", "نقلت من صندوق"))) {
             return ParsedAccountingIntent(
                 action = "TRANSACTION",
@@ -640,9 +867,6 @@ object LocalAccountingNLP {
             )
         }
 
-        // ==========================================
-        // Arabic General Expense with Smart Category Prediction
-        // ==========================================
         if (matchesAny(lowerText, listOf("صرفت", "مصروف", "فاتورة", "بنزين", "غداء", "عشاء", "إيجار", "شراء", "اشتريت", "دفعت", "صيانة", "كهرباء", "مياه", "نت", "رواتب", "راتب", "بوفيه", "قهوة", "شاي", "إعلان"))) {
             val desc = text.replace(Regex("[0-9٠-٩]+(\\.[0-9٠-٩]+)?"), "").replace("ريال", "").replace("صرفت", "").replace("دفعت", "").trim()
             val predictedCat = predictCategory(text, availableCategories)
@@ -658,9 +882,6 @@ object LocalAccountingNLP {
             )
         }
 
-        // ==========================================
-        // Arabic General Income
-        // ==========================================
         if (matchesAny(lowerText, listOf("إيراد", "دخل", "أرباح", "مكافأة", "حافز"))) {
             val desc = text.replace(Regex("[0-9٠-٩]+(\\.[0-9٠-٩]+)?"), "").replace("ريال", "").trim()
             return ParsedAccountingIntent(
@@ -674,7 +895,7 @@ object LocalAccountingNLP {
             )
         }
 
-        // Ambiguous Name + Number without clear intent (e.g. "أحمد 500" or "خالد 200") -> Smart Clarification Question
+        // Ambiguous Name + Number
         if (amount > 0 && text.split(Regex("\\s+")).size <= 3) {
             val nameCandidate = text.replace(Regex("[0-9٠-٩]+(\\.[0-9٠-٩]+)?"), "").trim()
             if (nameCandidate.isNotBlank()) {
@@ -688,17 +909,219 @@ object LocalAccountingNLP {
             }
         }
 
-        // Fallback Chat/Explanation
         return ParsedAccountingIntent(
             action = "CHAT",
-            replyMessage = "أهلاً بك! أنا محاسبك الشخصي الذكي. يمكنك إخباري بالصوت أو النص بما حدث، مثلاً:\n• 'استلمت 500 من العميل محمد'\n• 'دفعت 300 للمورد أحمد'\n• 'صرفت 60 بنزين' (سيتم تصنيفه في نقل وبنزين تلقائياً)\n• 'دفعت 150 فاتورة كهرباء' (سيتم تصنيفه في فواتير ومرافق)\nوسأقوم بتسجيلها في الصندوق والعملة الافتراضية وتحديث أرصدتك بدقة!"
+            replyMessage = "أهلاً بك! أنا محاسبك الشخصي الذكي. يمكنك كتابة أو نطق أي عملية، مثل:\n• 'بعت 5 قهوة عربية للعميل أحمد بسعر 85 ريال'\n• 'اشتريت 10 كيلو هيل من المورد خالد بسعر 80 ريال للمخزن الرئيسي'\n• 'حول 3 قهوة من المخزن الرئيسي إلى مخزن جدة'\n• 'استلمت 500 من العميل محمد'\n• 'أرصدة المخازن والمبيعات'"
         )
+    }
+
+    // ==========================================
+    // Invoice & Warehouse Extraction Helpers
+    // ==========================================
+
+    private fun extractInvoiceItems(text: String, availableProducts: List<String>): List<ParsedInvoiceItem> {
+        val norm = normalizeArabicDigits(text)
+        // Strip leading verb and trailing party / warehouse / payment clauses for cleaner item segmentation
+        var core = norm
+            .replace(Regex("^(فاتورة مبيعات|فاتورة بيع|فاتورة مشتريات|فاتورة شراء|مبيعات|مشتريات|توريد|بعت|بيع|اشتريت|شراء|شريت|sold|bought|purchase|sale)\\s*:?\\s*", RegexOption.IGNORE_CASE), "")
+            .trim()
+
+        // Trim tail clauses (party, warehouse, payment terms) only from the right side
+        val tailMarkers = listOf(
+            " للعميل ", " إلى العميل ", " الى العميل ", " من المورد ", " للمورد ",
+            " من مخزن ", " إلى مخزن ", " الى مخزن ", " في مخزن ", " لمخزن ", " للمخزن ",
+            " من مستودع ", " إلى مستودع ", " الى مستودع ", " في مستودع ", " لمستودع ", " للمستودع ",
+            " من صندوق ", " في صندوق ", " دفع منها ", " المدفوع ", " بخصم "
+        )
+        var cutIdx = core.length
+        for (marker in tailMarkers) {
+            val idx = core.indexOf(marker, ignoreCase = true)
+            if (idx in 1 until cutIdx) {
+                cutIdx = idx
+            }
+        }
+        core = core.substring(0, cutIdx).trim()
+
+        // Split multi-item lists like "2 قهوة بسعر 85 و 3 هيل بسعر 130" or comma-separated
+        val segments = core.split(Regex("\\s*(?:،|,|\\s+و\\s+(?=\\d))\\s*")).filter { it.isNotBlank() }
+        val items = mutableListOf<ParsedInvoiceItem>()
+
+        for (seg in segments) {
+            val parsed = parseSingleItemSegment(seg, availableProducts)
+            if (parsed != null) {
+                items.add(parsed)
+            }
+        }
+        return items
+    }
+
+    private fun parseSingleItemSegment(segment: String, availableProducts: List<String>): ParsedInvoiceItem? {
+        val cleanSeg = segment
+            .replace(Regex("\\b(نقداً|نقدا|نقد|كاش|آجل|اجل|بالأجل|بالاجل|دين|ريال|ر\\.س|دولار|SAR|USD)\\b", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+
+        if (cleanSeg.isBlank()) return null
+
+        // Check for explicit unit price marker: "بسعر X" or "سعر X" or "بـ X" or "ب X" or "@ X"
+        var explicitPrice: Double? = null
+        var isTotalAmountMarker = false
+        val priceRegex = Regex("(?:بسعر|سعر الحبة|سعر الوحدة|سعر|بـ|ب|بقيمة|بإجمالي|بمبلغ|@)\\s*(\\d+(?:\\.\\d+)?)")
+        val priceMatch = priceRegex.find(cleanSeg)
+        var nameAndQtyPart = cleanSeg
+        if (priceMatch != null) {
+            explicitPrice = priceMatch.groupValues[1].toDoubleOrNull()
+            val matchedWord = priceMatch.value
+            if (matchedWord.contains("بقيمة") || matchedWord.contains("بإجمالي") || matchedWord.contains("بمبلغ")) {
+                isTotalAmountMarker = true
+            }
+            nameAndQtyPart = cleanSeg.removeRange(priceMatch.range).trim()
+        }
+
+        // Extract leading quantity (or number in segment)
+        val qtyRegex = Regex("^(\\d+(?:\\.\\d+)?)\\s*(.*)$")
+        val qtyMatch = qtyRegex.find(nameAndQtyPart)
+        var quantity = 1.0
+        var remainingName = nameAndQtyPart
+        if (qtyMatch != null) {
+            quantity = qtyMatch.groupValues[1].toDoubleOrNull()?.takeIf { it > 0 } ?: 1.0
+            remainingName = qtyMatch.groupValues[2].trim()
+        } else {
+            val anyNum = Regex("(\\d+(?:\\.\\d+)?)").find(nameAndQtyPart)
+            if (anyNum != null) {
+                quantity = anyNum.groupValues[1].toDoubleOrNull()?.takeIf { it > 0 } ?: 1.0
+                remainingName = nameAndQtyPart.replaceFirst(anyNum.value, "").trim()
+            }
+        }
+
+        // Extract optional unit right after quantity
+        var unit = ""
+        val firstWord = remainingName.split(Regex("\\s+")).firstOrNull() ?: ""
+        if (firstWord in KNOWN_UNITS) {
+            unit = firstWord
+            remainingName = remainingName.removePrefix(firstWord).trim()
+        }
+        remainingName = remainingName.removePrefix("من ").trim()
+
+        // Try matching against known products first
+        val matchedKnown = findMatchingProductName(remainingName.ifBlank { segment }, availableProducts)
+        val finalName = matchedKnown ?: remainingName
+            .replace(Regex("\\s+(من|في|إلى|الى|لـ)\\s+.*$"), "")
+            .trim()
+
+        if (finalName.isBlank()) return null
+
+        val unitPrice = if (explicitPrice != null && isTotalAmountMarker && quantity > 0) {
+            explicitPrice / quantity
+        } else {
+            explicitPrice
+        }
+
+        return ParsedInvoiceItem(
+            productName = finalName,
+            quantity = quantity,
+            unitPrice = unitPrice,
+            unit = unit
+        )
+    }
+
+    private fun extractFallbackItemName(text: String): String {
+        val cleaned = normalizeArabicDigits(text)
+            .replace(Regex("^(فاتورة مبيعات|فاتورة بيع|فاتورة مشتريات|فاتورة شراء|مبيعات|مشتريات|توريد|بعت|بيع|اشتريت|شراء|شريت)\\s*"), "")
+            .replace(Regex("\\d+(?:\\.\\d+)?"), "")
+            .replace(Regex("\\b(نقداً|نقدا|نقد|كاش|آجل|اجل|ريال|ر\\.س|دولار|من|إلى|الى|في|بسعر|سعر|للعميل|للمورد|مخزن|مستودع)\\b"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        return cleaned.split(" ").take(3).joinToString(" ").trim()
+    }
+
+    private fun findMatchingProductName(text: String, availableProducts: List<String>): String? {
+        if (availableProducts.isEmpty()) return null
+        val lower = normalizeArabicDigits(text).lowercase().trim()
+        // 1. Exact or full-substring match (longest product name first)
+        val sorted = availableProducts.sortedByDescending { it.length }
+        sorted.firstOrNull { lower.contains(it.lowercase()) }?.let { return it }
+        // 2. Significant word overlap (e.g. "قهوة" matches "قهوة عربية مختصة", "هيل" matches "هيل أخضر جامبو فاخر")
+        val inputTokens = lower.split(Regex("\\s+")).filter { it.length >= 2 && it !in KNOWN_UNITS }
+        for (prod in sorted) {
+            val prodTokens = prod.lowercase().split(Regex("\\s+"))
+            if (inputTokens.any { tok -> prodTokens.any { it == tok || (tok.length >= 3 && it.contains(tok)) } }) {
+                return prod
+            }
+        }
+        return null
+    }
+
+    private fun extractWarehouseName(text: String, availableWarehouses: List<String>): String? {
+        val normalized = text
+            .replace("للمخزن", "المخزن")
+            .replace("بمخزن", "مخزن")
+            .replace("لمخزن", "مخزن")
+            .replace("للمستودع", "المستودع")
+            .replace("بمستودع", "مستودع")
+            .replace("لمستودع", "مستودع")
+        val lower = normalized.lowercase()
+        availableWarehouses.sortedByDescending { it.length }.firstOrNull { lower.contains(it.lowercase()) }?.let { return it }
+        val whPattern = Regex("(?:مخزن|المخزن|مستودع|المستودع)\\s+([^\\n،,;]+)")
+        val match = whPattern.find(normalized) ?: return null
+        val words = match.groupValues[1].trim().split(Regex("\\s+"))
+            .takeWhile { w -> w !in listOf("نقداً", "نقدا", "نقد", "آجل", "اجل", "بسعر", "للعميل", "للمورد", "إلى", "الى", "من") && !w.matches(Regex(".*[0-9٠-٩].*")) }
+            .take(3)
+        val extracted = words.joinToString(" ").trim()
+        if (extracted.isBlank()) return null
+        availableWarehouses.firstOrNull {
+            it.equals(extracted, ignoreCase = true) ||
+                it.removePrefix("ال").contains(extracted.removePrefix("ال"), ignoreCase = true)
+        }?.let { return it }
+        return if (extracted == "الرئيسي") "المخزن الرئيسي" else extracted
+    }
+
+    private fun resolveWarehouseToken(raw: String, availableWarehouses: List<String>): String {
+        val clean = raw.trim()
+        if (clean.isBlank()) return ""
+        val stripped = clean.replace(Regex("^(?:مخزن|المخزن|مستودع|المستودع)\\s+"), "").trim()
+        availableWarehouses.sortedByDescending { it.length }.firstOrNull {
+            it.equals(clean, ignoreCase = true) ||
+                clean.contains(it, ignoreCase = true) ||
+                (stripped.isNotBlank() && (it.equals(stripped, ignoreCase = true) || it.contains(stripped, ignoreCase = true)))
+        }?.let { return it }
+        return clean
+    }
+
+    private fun extractNumberAfterKeywords(text: String, keywords: List<String>): Double? {
+        val norm = normalizeArabicDigits(text)
+        for (kw in keywords) {
+            val regex = Regex("${Regex.escape(kw)}\\s*(\\d+(?:\\.\\d+)?)")
+            val match = regex.find(norm)
+            if (match != null) {
+                return match.groupValues[1].toDoubleOrNull()
+            }
+        }
+        return null
+    }
+
+    private fun extractAllNumbers(text: String): List<Double> {
+        val norm = normalizeArabicDigits(text).replace(",", "")
+        return Regex("\\d+(?:\\.\\d+)?").findAll(norm).mapNotNull { it.value.toDoubleOrNull() }.toList()
+    }
+
+    fun normalizeArabicDigits(text: String): String {
+        return text
+            .replace('٠', '0')
+            .replace('١', '1')
+            .replace('٢', '2')
+            .replace('٣', '3')
+            .replace('٤', '4')
+            .replace('٥', '5')
+            .replace('٦', '6')
+            .replace('٧', '7')
+            .replace('٨', '8')
+            .replace('٩', '9')
     }
 
     fun predictCategory(text: String, customCategories: List<String>): String {
         val lower = text.lowercase()
 
-        // 1. Check custom categories first if any match
         for (cat in customCategories) {
             val catLower = cat.lowercase()
             if (lower.contains(catLower) || catLower.contains(lower)) {
@@ -706,7 +1129,6 @@ object LocalAccountingNLP {
             }
         }
 
-        // 2. Keyword smart heuristics
         return when {
             matchesAny(lower, listOf("إيجار", "ايجار", "سكن", "محل", "مستودع", "شقة", "rent")) ->
                 customCategories.firstOrNull { it.contains("إيجار") || it.contains("ايجار") } ?: "إيجار"
@@ -723,14 +1145,14 @@ object LocalAccountingNLP {
             matchesAny(lower, listOf("صيانة", "تصليح", "قطع غيار", "سباكة", "ورشة", "ترميم", "repair", "maintenance")) ->
                 customCategories.firstOrNull { it.contains("صيانة") } ?: "صيانة وتشغيل"
 
-            matchesAny(lower, listOf("قهوة", "شاي", "غداء", "عشاء", "فطور", "مطعم", "بوفيه", "ضيافة", "وجبة", "ماء شرب", "coffee", "tea", "lunch", "dinner", "food", "restaurant")) ->
-                customCategories.firstOrNull { it.contains("ضيافة") || it.contains("بوفيه") || it.contains("مأكولات") } ?: "ضيافة وبوفيه ومأكولات"
+            matchesAny(lower, listOf("قهوة", "شاي", "غداء", "عشاء", "فطور", "مطعم", "بوفيه", "ضيافة", "وجبة", "ماء شرب", "coffee", "tea", "lunch", "dinner", "food")) ->
+                customCategories.firstOrNull { it.contains("ضيافة") || it.contains("مأكولات") } ?: "ضيافة وبوفيه ومأكولات"
 
-            matchesAny(lower, listOf("بضاعة", "شراء مواد", "مشتريات", "كراتين", "تغليف", "أكياس", "مواد خام", "supplies", "inventory", "stock")) ->
+            matchesAny(lower, listOf("بضاعة", "مشتريات", "شراء", "توريد", "قرطاسية", "مطبوعات", "أغراض", "goods", "supplies", "stock")) ->
                 customCategories.firstOrNull { it.contains("بضاعة") || it.contains("مشتريات") } ?: "بضاعة ومشتريات"
 
-            matchesAny(lower, listOf("إعلان", "اعلان", "تسويق", "دعاية", "سناب", "انستقرام", "تيك توك", "marketing", "ads")) ->
-                customCategories.firstOrNull { it.contains("تسويق") || it.contains("إعلانات") } ?: "تسويق وإعلانات"
+            matchesAny(lower, listOf("إعلان", "اعلان", "تسويق", "دعاية", "حملة", "marketing", "ads")) ->
+                customCategories.firstOrNull { it.contains("تسويق") || it.contains("إعلان") } ?: "تسويق وإعلانات"
 
             else ->
                 customCategories.firstOrNull { it.contains("نثرية") || it.contains("عامة") }
@@ -764,18 +1186,7 @@ object LocalAccountingNLP {
     }
 
     fun extractAmount(text: String): Double {
-        // Convert Eastern Arabic numerals to Western
-        val normalized = text
-            .replace('٠', '0')
-            .replace('١', '1')
-            .replace('٢', '2')
-            .replace('٣', '3')
-            .replace('٤', '4')
-            .replace('٥', '5')
-            .replace('٦', '6')
-            .replace('٧', '7')
-            .replace('٨', '8')
-            .replace('٩', '9')
+        val normalized = normalizeArabicDigits(text)
             .replace("$", " ")
             .replace(",", "")
 
@@ -835,7 +1246,14 @@ object LocalAccountingNLP {
                 val words = after.split(Regex("\\s+")).filter { it.isNotBlank() }
                 val cleanWords = mutableListOf<String>()
                 for (w in words) {
-                    if (w.matches(Regex(".*[0-9٠-٩].*")) || w in listOf("في", "على", "ريال", "بقيمة", "مبلغ", "دين", "الصندوق")) {
+                    if (w.matches(Regex(".*[0-9٠-٩].*")) || w in listOf(
+                            "في", "على", "ريال", "بقيمة", "مبلغ", "دين", "الصندوق", "صندوق",
+                            "مخزن", "المخزن", "للمخزن", "بمخزن", "لمخزن",
+                            "مستودع", "المستودع", "للمستودع", "بمستودع", "لمستودع",
+                            "نقداً", "نقدا", "نقد", "كاش", "آجل", "اجل", "بسعر", "سعر",
+                            "بخصم", "خصم", "دفع", "المدفوع", "من", "إلى", "الى"
+                        )
+                    ) {
                         break
                     }
                     cleanWords.add(w)
@@ -850,28 +1268,14 @@ object LocalAccountingNLP {
     }
 
     private fun extractNote(text: String, stopWords: List<String>): String {
-        val clean = text.replace(Regex("[0-9٠-٩]+(\\.[0-9٠-٩]+)?"), "").replace("ريال", "").trim()
-        return clean
+        return text.replace(Regex("[0-9٠-٩]+(\\.[0-9٠-٩]+)?"), "").replace("ريال", "").trim()
     }
 
     private fun extractPartyNameFromReportQuery(text: String): String {
         val prefixes = listOf(
-            "كشف حساب العميل",
-            "كشف حساب المورد",
-            "كشف حساب لـ",
-            "كشف حساب ل",
-            "كشف حساب",
-            "كشف العميل",
-            "كشف المورد",
-            "كشف لـ",
-            "كشف ل",
-            "كشف",
-            "تقرير العميل",
-            "تقرير المورد",
-            "تقرير",
-            "statement for",
-            "statement of",
-            "report for"
+            "كشف حساب العميل", "كشف حساب المورد", "كشف حساب لـ", "كشف حساب ل", "كشف حساب",
+            "كشف العميل", "كشف المورد", "كشف لـ", "كشف ل", "كشف",
+            "تقرير العميل", "تقرير المورد", "تقرير", "statement for", "statement of", "report for"
         )
         for (prefix in prefixes) {
             val idx = text.indexOf(prefix, ignoreCase = true)
@@ -895,7 +1299,6 @@ object LocalAccountingNLP {
     }
 
     private fun extractPhoneNumber(text: String): String {
-        // Extract 9-14 digit numbers or common phone formats e.g. 0501234567, +966..., 05...
         val match = Regex("(?:\\+?\\d{1,4}[-\\s]?)?\\d{7,14}").find(text)
         return match?.value?.replace(Regex("[\\s-]"), "") ?: ""
     }

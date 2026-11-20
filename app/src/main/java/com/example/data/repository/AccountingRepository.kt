@@ -5,11 +5,24 @@ import com.example.data.local.AppDatabase
 import com.example.data.model.AppCurrency
 import com.example.data.model.CashBox
 import com.example.data.model.ExpenseCategory
+import com.example.data.model.InventoryMovement
+import com.example.data.model.InventoryMovementType
+import com.example.data.model.Invoice
+import com.example.data.model.InvoiceLineDraft
+import com.example.data.model.InvoiceLineItem
+import com.example.data.model.InvoiceType
+import com.example.data.model.InvoiceWithLines
 import com.example.data.model.Party
 import com.example.data.model.PartyType
+import com.example.data.model.PaymentStatus
+import com.example.data.model.Product
 import com.example.data.model.TransactionRecord
 import com.example.data.model.TransactionType
+import com.example.data.model.Warehouse
+import com.example.data.model.WarehouseStock
 import kotlinx.coroutines.flow.Flow
+import kotlin.math.abs
+import kotlin.math.max
 
 class AccountingRepository(val database: AppDatabase) {
     private val cashBoxDao = database.cashBoxDao()
@@ -23,6 +36,9 @@ class AccountingRepository(val database: AppDatabase) {
     private val journalEntryDao = database.journalEntryDao()
     private val productDao = database.productDao()
     private val inventoryMovementDao = database.inventoryMovementDao()
+    private val warehouseDao = database.warehouseDao()
+    private val warehouseStockDao = database.warehouseStockDao()
+    private val invoiceDao = database.invoiceDao()
 
     // Flows
     val allCashBoxes: Flow<List<CashBox>> = cashBoxDao.getAllCashBoxesFlow()
@@ -36,8 +52,11 @@ class AccountingRepository(val database: AppDatabase) {
     val allAiChatMessages: Flow<List<com.example.data.model.AiChatMessageEntity>> = aiChatMessageDao.getAllMessagesFlow()
     val activeAiMemoriesCount: Flow<Int> = aiMemoryDao.getActiveCountFlow()
     val allJournalEntries: Flow<List<com.example.data.model.JournalEntry>> = journalEntryDao.getAllJournalEntriesFlow()
-    val allProducts: Flow<List<com.example.data.model.Product>> = productDao.getAllProductsFlow()
-    val allInventoryMovements: Flow<List<com.example.data.model.InventoryMovement>> = inventoryMovementDao.getAllMovementsFlow()
+    val allProducts: Flow<List<Product>> = productDao.getAllProductsFlow()
+    val allInventoryMovements: Flow<List<InventoryMovement>> = inventoryMovementDao.getAllMovementsFlow()
+    val allWarehouses: Flow<List<Warehouse>> = warehouseDao.getAllWarehousesFlow()
+    val allWarehouseStocks: Flow<List<WarehouseStock>> = warehouseStockDao.getAllStocksFlow()
+    val allInvoicesWithLines: Flow<List<InvoiceWithLines>> = invoiceDao.getAllInvoicesWithLinesFlow()
 
     // AI Memories
     suspend fun getAllAiMemoriesList(): List<com.example.data.model.AiMemoryFact> = aiMemoryDao.getAllMemories()
@@ -101,7 +120,6 @@ class AccountingRepository(val database: AppDatabase) {
 
     suspend fun deleteCurrency(currency: AppCurrency) {
         currencyDao.delete(currency)
-        // Ensure at least one default
         val remaining = currencyDao.getAllCurrencies()
         if (remaining.isNotEmpty() && remaining.none { it.isDefault }) {
             currencyDao.setDefault(remaining.first().id)
@@ -262,29 +280,34 @@ class AccountingRepository(val database: AppDatabase) {
         val transactions = transactionDao.getAllTransactionsList()
         val journalEntries = journalEntryDao.getAllJournalEntriesList()
         val allLines = journalEntryDao.getAllLineItemsList()
+        val products = productDao.getAllProducts()
+        val warehouses = warehouseDao.getAllWarehouses()
+        val stocks = warehouseStockDao.getAllStocks()
         return com.example.domain.AccountingAuditEngine.runComprehensiveAudit(
             cashBoxes = cashBoxes,
             parties = parties,
             transactions = transactions,
             journalEntries = journalEntries,
-            allLineItems = allLines
+            allLineItems = allLines,
+            products = products,
+            warehouses = warehouses,
+            warehouseStocks = stocks
         )
     }
 
     suspend fun reconcileCashBox(cashBoxId: Long, actualPhysicalBalance: Double, note: String = "تسوية جرد فعلي"): TransactionRecord? {
         val cashBox = cashBoxDao.getCashBoxById(cashBoxId) ?: return null
         val diff = actualPhysicalBalance - cashBox.balance
-        if (Math.abs(diff) < 0.001) return null
+        if (abs(diff) < 0.001) return null
 
         val record = TransactionRecord(
             type = TransactionType.SETTLEMENT,
-            amount = Math.abs(diff),
+            amount = abs(diff),
             cashBoxId = cashBoxId,
-            description = "$note: فارق ${if (diff > 0) "فائض" else "عجز"} بقيمة ${String.format("%.2f", Math.abs(diff))}",
+            description = "$note: فارق ${if (diff > 0) "فائض" else "عجز"} بقيمة ${String.format("%.2f", abs(diff))}",
             currency = ""
         )
         val id = recordTransaction(record)
-        // Ensure box balance is exactly the counted physical balance
         cashBoxDao.setBalance(cashBoxId, actualPhysicalBalance)
         return record.copy(id = id)
     }
@@ -298,7 +321,6 @@ class AccountingRepository(val database: AppDatabase) {
             val savedTx = transaction.copy(id = txId)
             applyBalanceChanges(savedTx, isRevert = false)
 
-            // Auto-generate double-entry voucher
             val cashBox = savedTx.cashBoxId?.let { cashBoxDao.getCashBoxById(it) }
             val targetBox = savedTx.targetCashBoxId?.let { cashBoxDao.getCashBoxById(it) }
             val party = savedTx.partyId?.let { partyDao.getPartyById(it) }
@@ -322,9 +344,76 @@ class AccountingRepository(val database: AppDatabase) {
 
     suspend fun deleteTransaction(transaction: TransactionRecord) {
         database.withTransaction {
+            val linkedInvoice = transaction.invoiceId?.let { invoiceDao.getInvoiceWithLinesById(it) }
+                ?: invoiceDao.getInvoiceByTransactionId(transaction.id)?.let { invoiceDao.getInvoiceWithLinesById(it.id) }
+
+            if (linkedInvoice != null) {
+                revertAndDeleteInvoiceInternal(linkedInvoice, transaction)
+                return@withTransaction
+            }
+
+            // Also revert any standalone legacy InventoryMovements tied to this transaction
+            val movements = inventoryMovementDao.getMovementsByTransactionId(transaction.id)
+            if (movements.isNotEmpty()) {
+                val defaultWh = ensureDefaultWarehouseInternal()
+                movements.forEach { mv ->
+                    val whId = mv.warehouseId ?: defaultWh.id
+                    val revertDelta = if (mv.type.isPositive) -mv.quantity else mv.quantity
+                    adjustWarehouseStockInternal(whId, mv.productId, revertDelta)
+                }
+                inventoryMovementDao.deleteForTransaction(transaction.id)
+            }
+
             transactionDao.delete(transaction)
             journalEntryDao.deleteEntryBySourceTransactionId(transaction.id)
             applyBalanceChanges(transaction, isRevert = true)
+        }
+    }
+
+    private suspend fun revertAndDeleteInvoiceInternal(
+        invoiceWithLines: InvoiceWithLines,
+        tx: TransactionRecord?
+    ) {
+        val invoice = invoiceWithLines.invoice
+        val lines = invoiceWithLines.lines
+
+        // Revert stock quantities in the invoice's warehouse
+        val addBackToStock = invoice.type == InvoiceType.SALE || invoice.type == InvoiceType.PURCHASE_RETURN
+        for (line in lines) {
+            val delta = if (addBackToStock) line.quantity else -line.quantity
+            adjustWarehouseStockInternal(invoice.warehouseId, line.productId, delta)
+        }
+
+        // Revert cashBox & party balances
+        val cashMultiplier = when (invoice.type) {
+            InvoiceType.SALE, InvoiceType.PURCHASE_RETURN -> -1.0
+            InvoiceType.PURCHASE, InvoiceType.SALE_RETURN -> 1.0
+        }
+        if (invoice.paidAmount > 0.001) {
+            invoice.cashBoxId?.let { cashBoxDao.updateBalance(it, invoice.paidAmount * cashMultiplier) }
+        }
+        if (invoice.remainingAmount > 0.001) {
+            invoice.partyId?.let { partyDao.updateBalance(it, -invoice.remainingAmount) }
+        }
+
+        // Delete movements, invoice lines, invoice, journal entry + lines, and transaction
+        inventoryMovementDao.deleteForInvoice(invoice.id)
+        tx?.let { inventoryMovementDao.deleteForTransaction(it.id) }
+        invoiceDao.deleteInvoiceWithLines(invoice.id)
+        tx?.let {
+            journalEntryDao.deleteEntryBySourceTransactionId(it.id)
+            transactionDao.delete(it)
+        } ?: invoice.transactionId?.let { txId ->
+            journalEntryDao.deleteEntryBySourceTransactionId(txId)
+            transactionDao.getTransactionById(txId)?.let { transactionDao.delete(it) }
+        }
+    }
+
+    suspend fun deleteInvoice(invoiceId: Long) {
+        database.withTransaction {
+            val invoiceWithLines = invoiceDao.getInvoiceWithLinesById(invoiceId) ?: return@withTransaction
+            val tx = invoiceWithLines.invoice.transactionId?.let { transactionDao.getTransactionById(it) }
+            revertAndDeleteInvoiceInternal(invoiceWithLines, tx)
         }
     }
 
@@ -362,29 +451,526 @@ class AccountingRepository(val database: AppDatabase) {
                 tx.partyId?.let { partyDao.updateBalance(it, -amount) }
                 tx.cashBoxId?.let { cashBoxDao.updateBalance(it, amount) }
             }
+            TransactionType.PRODUCT_SALE -> {
+                if (tx.cashBoxId != null) {
+                    cashBoxDao.updateBalance(tx.cashBoxId, amount)
+                } else {
+                    tx.partyId?.let { partyDao.updateBalance(it, amount) }
+                }
+            }
+            TransactionType.PRODUCT_PURCHASE -> {
+                if (tx.cashBoxId != null) {
+                    cashBoxDao.updateBalance(tx.cashBoxId, -amount)
+                } else {
+                    tx.partyId?.let { partyDao.updateBalance(it, amount) }
+                }
+            }
         }
     }
 
+    // ==================== MULTI-WAREHOUSE METHODS ====================
+    suspend fun getAllWarehousesList(): List<Warehouse> = warehouseDao.getAllWarehouses()
+    suspend fun getAllWarehouseStocksList(): List<WarehouseStock> = warehouseStockDao.getAllStocks()
+    suspend fun getWarehouseById(id: Long): Warehouse? = warehouseDao.getWarehouseById(id)
+
+    private suspend fun ensureDefaultWarehouseInternal(): Warehouse {
+        val existing = warehouseDao.getDefaultWarehouse() ?: warehouseDao.getAllWarehouses().firstOrNull()
+        if (existing != null) return existing
+        val defaultWh = Warehouse(
+            name = "المخزن الرئيسي",
+            location = "المقر الرئيسي",
+            isDefault = true,
+            note = "المستودع الافتراضي الأساسي"
+        )
+        val id = warehouseDao.insert(defaultWh)
+        return defaultWh.copy(id = id)
+    }
+
+    suspend fun ensureDefaultWarehouse(): Warehouse = ensureDefaultWarehouseInternal()
+
+    suspend fun findOrCreateWarehouse(name: String): Warehouse {
+        val cleanName = name.trim()
+        val existing = warehouseDao.getWarehouseByName(cleanName)
+        if (existing != null) return existing
+        val hasAny = warehouseDao.getAllWarehouses().isNotEmpty()
+        val newWh = Warehouse(
+            name = cleanName,
+            isDefault = !hasAny
+        )
+        val id = warehouseDao.insert(newWh)
+        return newWh.copy(id = id)
+    }
+
+    suspend fun addWarehouse(warehouse: Warehouse): Long = database.withTransaction {
+        if (warehouse.isDefault) {
+            warehouseDao.clearDefaultFlags()
+        }
+        warehouseDao.insert(warehouse)
+    }
+
+    suspend fun updateWarehouse(warehouse: Warehouse) = database.withTransaction {
+        if (warehouse.isDefault) {
+            warehouseDao.clearDefaultFlags()
+        }
+        warehouseDao.update(warehouse)
+    }
+
+    suspend fun setDefaultWarehouse(warehouseId: Long) = database.withTransaction {
+        warehouseDao.clearDefaultFlags()
+        warehouseDao.setDefault(warehouseId)
+    }
+
+    suspend fun deleteWarehouse(warehouse: Warehouse) = database.withTransaction {
+        val affectedStocks = warehouseStockDao.getStocksForWarehouse(warehouse.id)
+        warehouseStockDao.deleteForWarehouse(warehouse.id)
+        warehouseDao.delete(warehouse)
+        affectedStocks.forEach { syncProductTotalQuantityInternal(it.productId) }
+        val remaining = warehouseDao.getAllWarehouses()
+        if (remaining.isNotEmpty() && remaining.none { it.isDefault }) {
+            warehouseDao.setDefault(remaining.first().id)
+        }
+    }
+
+    private suspend fun ensureProductStockMigratedInternal(productId: Long, fallbackWarehouseId: Long) {
+        val existingStocks = warehouseStockDao.getStocksForProduct(productId)
+        if (existingStocks.isEmpty()) {
+            val product = productDao.getProductById(productId)
+            if (product != null && abs(product.quantity) > 0.0001) {
+                warehouseStockDao.upsert(
+                    WarehouseStock(
+                        warehouseId = fallbackWarehouseId,
+                        productId = productId,
+                        quantity = product.quantity
+                    )
+                )
+            }
+        }
+    }
+
+    private suspend fun adjustWarehouseStockInternal(
+        warehouseId: Long,
+        productId: Long,
+        delta: Double
+    ): WarehouseStock {
+        val defaultWh = ensureDefaultWarehouseInternal()
+        ensureProductStockMigratedInternal(productId, defaultWh.id)
+        val existing = warehouseStockDao.getStock(warehouseId, productId)
+        val newQty = (existing?.quantity ?: 0.0) + delta
+        val updated = (existing ?: WarehouseStock(warehouseId = warehouseId, productId = productId)).copy(
+            quantity = newQty,
+            updatedAt = System.currentTimeMillis()
+        )
+        val id = warehouseStockDao.upsert(updated)
+        syncProductTotalQuantityInternal(productId)
+        return if (updated.id == 0L) updated.copy(id = id) else updated
+    }
+
+    private suspend fun syncProductTotalQuantityInternal(productId: Long) {
+        val total = warehouseStockDao.getTotalQuantityForProduct(productId)
+        productDao.updateQuantity(productId, total)
+    }
+
+    suspend fun transferStockBetweenWarehouses(
+        productId: Long,
+        fromWarehouseId: Long,
+        toWarehouseId: Long,
+        quantity: Double,
+        note: String = ""
+    ): Pair<WarehouseStock, WarehouseStock> = database.withTransaction {
+        require(quantity > 0.0) { "الكمية المحولة يجب أن تكون أكبر من صفر" }
+        require(fromWarehouseId != toWarehouseId) { "يجب اختيار مخزن مصدر مختلف عن المخزن المستلم" }
+
+        val product = productDao.getProductById(productId)
+            ?: throw IllegalArgumentException("الصنف غير موجود")
+        val fromWh = warehouseDao.getWarehouseById(fromWarehouseId)
+            ?: throw IllegalArgumentException("المخزن المصدر غير موجود")
+        val toWh = warehouseDao.getWarehouseById(toWarehouseId)
+            ?: throw IllegalArgumentException("المخزن المستلم غير موجود")
+
+        val outStock = adjustWarehouseStockInternal(fromWarehouseId, productId, -quantity)
+        val inStock = adjustWarehouseStockInternal(toWarehouseId, productId, quantity)
+
+        val transferNote = note.ifBlank {
+            "تحويل ${quantity} ${product.unit} من [${fromWh.name}] إلى [${toWh.name}]"
+        }
+
+        inventoryMovementDao.insert(
+            InventoryMovement(
+                productId = product.id,
+                productName = product.name,
+                type = InventoryMovementType.TRANSFER_OUT,
+                quantity = quantity,
+                unitPrice = product.costPrice,
+                costPriceAtTime = product.costPrice,
+                warehouseId = fromWh.id,
+                warehouseName = fromWh.name,
+                targetWarehouseId = toWh.id,
+                targetWarehouseName = toWh.name,
+                note = transferNote
+            )
+        )
+        inventoryMovementDao.insert(
+            InventoryMovement(
+                productId = product.id,
+                productName = product.name,
+                type = InventoryMovementType.TRANSFER_IN,
+                quantity = quantity,
+                unitPrice = product.costPrice,
+                costPriceAtTime = product.costPrice,
+                warehouseId = toWh.id,
+                warehouseName = toWh.name,
+                targetWarehouseId = fromWh.id,
+                targetWarehouseName = fromWh.name,
+                note = transferNote
+            )
+        )
+
+        Pair(outStock, inStock)
+    }
+
     // ==================== INVENTORY METHODS ====================
-    suspend fun getAllProductsList(): List<com.example.data.model.Product> = productDao.getAllProducts()
+    suspend fun getAllProductsList(): List<Product> = productDao.getAllProducts()
+    suspend fun getAllInvoicesList(): List<Invoice> = invoiceDao.getAllInvoices()
+    suspend fun getAllInvoiceLinesList(): List<InvoiceLineItem> = invoiceDao.getAllInvoiceLines()
+    suspend fun getAllMovementsList(): List<InventoryMovement> = inventoryMovementDao.getAllMovements()
 
-    suspend fun getProductById(id: Long): com.example.data.model.Product? = productDao.getProductById(id)
+    suspend fun getProductById(id: Long): Product? = productDao.getProductById(id)
 
-    suspend fun addProduct(product: com.example.data.model.Product): Long = productDao.insert(product)
+    suspend fun addProduct(product: Product, warehouseId: Long? = null): Long = database.withTransaction {
+        val id = productDao.insert(product)
+        val wh = warehouseId?.let { warehouseDao.getWarehouseById(it) } ?: ensureDefaultWarehouseInternal()
+        warehouseStockDao.upsert(
+            WarehouseStock(
+                warehouseId = wh.id,
+                productId = id,
+                quantity = product.quantity
+            )
+        )
+        id
+    }
 
-    suspend fun updateProduct(product: com.example.data.model.Product) = productDao.update(product)
+    suspend fun updateProduct(product: Product) = productDao.update(product)
 
-    suspend fun deleteProduct(product: com.example.data.model.Product) = database.withTransaction {
+    suspend fun deleteProduct(product: Product) = database.withTransaction {
         inventoryMovementDao.deleteForProduct(product.id)
+        warehouseStockDao.deleteForProduct(product.id)
         productDao.delete(product)
     }
 
-    suspend fun getMovementsForProductList(productId: Long): List<com.example.data.model.InventoryMovement> =
+    suspend fun getMovementsForProductList(productId: Long): List<InventoryMovement> =
         inventoryMovementDao.getAllMovements().filter { it.productId == productId }
 
+    // ==================== MULTI-ITEM SALES & PURCHASE INVOICES ====================
+    suspend fun recordSaleInvoice(
+        lines: List<InvoiceLineDraft>,
+        warehouseId: Long? = null,
+        partyId: Long? = null,
+        cashBoxId: Long? = null,
+        discount: Double = 0.0,
+        paidAmount: Double? = null,
+        isCash: Boolean = true,
+        note: String = "",
+        isAiGenerated: Boolean = false
+    ): InvoiceWithLines = database.withTransaction {
+        require(lines.isNotEmpty()) { "يجب إضافة صنف واحد على الأقل للفاتورة" }
+
+        val warehouse = warehouseId?.let { warehouseDao.getWarehouseById(it) } ?: ensureDefaultWarehouseInternal()
+        val subtotal = lines.sumOf { it.quantity * it.unitPrice }
+        val cleanDiscount = discount.coerceIn(0.0, subtotal)
+        val totalAmount = max(0.0, subtotal - cleanDiscount)
+        val actualPaid = (paidAmount ?: if (isCash) totalAmount else 0.0).coerceIn(0.0, totalAmount)
+        val remaining = max(0.0, totalAmount - actualPaid)
+
+        val party = when {
+            partyId != null -> partyDao.getPartyById(partyId)
+            remaining > 0.001 -> findOrCreateParty("عملاء مبيعات آجلة", PartyType.CUSTOMER)
+            else -> null
+        }
+        val box = if (actualPaid > 0.001) {
+            cashBoxId?.let { cashBoxDao.getCashBoxById(it) } ?: ensureDefaultCashBox()
+        } else null
+
+        val paymentStatus = when {
+            remaining <= 0.001 -> PaymentStatus.CASH
+            actualPaid <= 0.001 -> PaymentStatus.CREDIT
+            else -> PaymentStatus.PARTIAL
+        }
+
+        val defaultCurrency = currencyDao.getDefaultCurrency()?.symbol ?: "ر.س"
+        val existingCount = invoiceDao.getAllInvoices().size
+        val invoiceNumber = "SL-${1001 + existingCount}"
+
+        var totalCogs = 0.0
+        val resolvedLines = mutableListOf<InvoiceLineItem>()
+
+        for (draft in lines) {
+            val product = productDao.getProductById(draft.productId)
+                ?: throw IllegalArgumentException("الصنف ${draft.productName} غير موجود")
+            adjustWarehouseStockInternal(warehouse.id, product.id, -draft.quantity)
+            totalCogs += draft.quantity * product.costPrice
+            resolvedLines.add(
+                InvoiceLineItem(
+                    invoiceId = 0,
+                    productId = product.id,
+                    productName = product.name,
+                    unit = draft.unit.ifBlank { product.unit },
+                    quantity = draft.quantity,
+                    unitPrice = draft.unitPrice,
+                    costPriceAtTime = product.costPrice,
+                    lineTotal = draft.quantity * draft.unitPrice
+                )
+            )
+        }
+
+        if (actualPaid > 0.001 && box != null) {
+            cashBoxDao.updateBalance(box.id, actualPaid)
+        }
+        if (remaining > 0.001 && party != null) {
+            partyDao.updateBalance(party.id, remaining)
+        }
+
+        val itemsSummary = resolvedLines.joinToString("، ") { "${it.quantity} ${it.unit} ${it.productName}" }
+        val desc = note.ifBlank { "فاتورة مبيعات $invoiceNumber ($itemsSummary) - ${warehouse.name}" }
+        val now = System.currentTimeMillis()
+
+        val tx = TransactionRecord(
+            type = TransactionType.PRODUCT_SALE,
+            amount = totalAmount,
+            cashBoxId = box?.id,
+            partyId = party?.id,
+            category = "مبيعات بضاعة",
+            currency = defaultCurrency,
+            description = desc,
+            timestamp = now,
+            isAiGenerated = isAiGenerated
+        )
+        val txId = transactionDao.insert(tx)
+        val savedTx = tx.copy(id = txId)
+
+        val invoice = Invoice(
+            invoiceNumber = invoiceNumber,
+            type = InvoiceType.SALE,
+            partyId = party?.id,
+            partyName = party?.name,
+            warehouseId = warehouse.id,
+            warehouseName = warehouse.name,
+            cashBoxId = box?.id,
+            subtotal = subtotal,
+            discount = cleanDiscount,
+            totalAmount = totalAmount,
+            paidAmount = actualPaid,
+            remainingAmount = remaining,
+            paymentStatus = paymentStatus,
+            totalCostOfGoods = totalCogs,
+            transactionId = txId,
+            note = desc,
+            isAiGenerated = isAiGenerated,
+            timestamp = now
+        )
+        val invoiceId = invoiceDao.insertInvoice(invoice)
+        val savedInvoice = invoice.copy(id = invoiceId)
+        transactionDao.updateInvoiceId(txId, invoiceId)
+
+        val savedLines = resolvedLines.map { it.copy(invoiceId = invoiceId) }
+        invoiceDao.insertLineItems(savedLines)
+
+        for (line in savedLines) {
+            inventoryMovementDao.insert(
+                InventoryMovement(
+                    productId = line.productId,
+                    productName = line.productName,
+                    type = InventoryMovementType.SALE,
+                    quantity = line.quantity,
+                    unitPrice = line.unitPrice,
+                    totalPrice = line.lineTotal,
+                    costPriceAtTime = line.costPriceAtTime,
+                    partyId = party?.id,
+                    partyName = party?.name,
+                    cashBoxId = box?.id,
+                    transactionId = txId,
+                    warehouseId = warehouse.id,
+                    warehouseName = warehouse.name,
+                    invoiceId = invoiceId,
+                    note = desc,
+                    timestamp = now
+                )
+            )
+        }
+
+        val (jEntry, jLines) = com.example.domain.DoubleEntryEngine.createJournalEntryForSaleInvoice(
+            transaction = savedTx,
+            invoice = savedInvoice,
+            cashBoxName = box?.name ?: "الصندوق الرئيسي",
+            partyName = party?.name,
+            currencySymbol = defaultCurrency
+        )
+        val jvId = journalEntryDao.insertEntry(jEntry)
+        journalEntryDao.insertLineItems(jLines.map { it.copy(journalEntryId = jvId) })
+
+        InvoiceWithLines(invoice = savedInvoice, lines = savedLines)
+    }
+
+    suspend fun recordPurchaseInvoice(
+        lines: List<InvoiceLineDraft>,
+        warehouseId: Long? = null,
+        partyId: Long? = null,
+        cashBoxId: Long? = null,
+        discount: Double = 0.0,
+        paidAmount: Double? = null,
+        isCash: Boolean = true,
+        note: String = "",
+        isAiGenerated: Boolean = false
+    ): InvoiceWithLines = database.withTransaction {
+        require(lines.isNotEmpty()) { "يجب إضافة صنف واحد على الأقل للفاتورة" }
+
+        val warehouse = warehouseId?.let { warehouseDao.getWarehouseById(it) } ?: ensureDefaultWarehouseInternal()
+        val subtotal = lines.sumOf { it.quantity * it.unitPrice }
+        val cleanDiscount = discount.coerceIn(0.0, subtotal)
+        val totalAmount = max(0.0, subtotal - cleanDiscount)
+        val actualPaid = (paidAmount ?: if (isCash) totalAmount else 0.0).coerceIn(0.0, totalAmount)
+        val remaining = max(0.0, totalAmount - actualPaid)
+
+        val party = when {
+            partyId != null -> partyDao.getPartyById(partyId)
+            remaining > 0.001 -> findOrCreateParty("موردون مشتريات آجلة", PartyType.SUPPLIER)
+            else -> null
+        }
+        val box = if (actualPaid > 0.001) {
+            cashBoxId?.let { cashBoxDao.getCashBoxById(it) } ?: ensureDefaultCashBox()
+        } else null
+
+        val paymentStatus = when {
+            remaining <= 0.001 -> PaymentStatus.CASH
+            actualPaid <= 0.001 -> PaymentStatus.CREDIT
+            else -> PaymentStatus.PARTIAL
+        }
+
+        val defaultCurrency = currencyDao.getDefaultCurrency()?.symbol ?: "ر.س"
+        val existingCount = invoiceDao.getAllInvoices().size
+        val invoiceNumber = "PR-${1001 + existingCount}"
+
+        val discountRatio = if (subtotal > 0.001) totalAmount / subtotal else 1.0
+        val resolvedLines = mutableListOf<InvoiceLineItem>()
+
+        for (draft in lines) {
+            val product = productDao.getProductById(draft.productId)
+                ?: throw IllegalArgumentException("الصنف ${draft.productName} غير موجود")
+
+            val effectiveUnitCost = draft.unitPrice * discountRatio
+            val currentTotalQty = max(0.0, product.quantity)
+            val currentVal = currentTotalQty * product.costPrice
+            val addedVal = draft.quantity * effectiveUnitCost
+            val newTotalAfterAdd = currentTotalQty + draft.quantity
+            val newWeightedCost = if (newTotalAfterAdd > 0.001) (currentVal + addedVal) / newTotalAfterAdd else effectiveUnitCost
+
+            adjustWarehouseStockInternal(warehouse.id, product.id, draft.quantity)
+            val syncedQty = warehouseStockDao.getTotalQuantityForProduct(product.id)
+            productDao.updateQuantityAndCost(product.id, syncedQty, newWeightedCost)
+
+            resolvedLines.add(
+                InvoiceLineItem(
+                    invoiceId = 0,
+                    productId = product.id,
+                    productName = product.name,
+                    unit = draft.unit.ifBlank { product.unit },
+                    quantity = draft.quantity,
+                    unitPrice = draft.unitPrice,
+                    costPriceAtTime = newWeightedCost,
+                    lineTotal = draft.quantity * draft.unitPrice
+                )
+            )
+        }
+
+        if (actualPaid > 0.001 && box != null) {
+            cashBoxDao.updateBalance(box.id, -actualPaid)
+        }
+        if (remaining > 0.001 && party != null) {
+            partyDao.updateBalance(party.id, remaining)
+        }
+
+        val itemsSummary = resolvedLines.joinToString("، ") { "${it.quantity} ${it.unit} ${it.productName}" }
+        val desc = note.ifBlank { "فاتورة مشتريات $invoiceNumber ($itemsSummary) - ${warehouse.name}" }
+        val now = System.currentTimeMillis()
+
+        val tx = TransactionRecord(
+            type = TransactionType.PRODUCT_PURCHASE,
+            amount = totalAmount,
+            cashBoxId = box?.id,
+            partyId = party?.id,
+            category = "مشتريات وبضاعة",
+            currency = defaultCurrency,
+            description = desc,
+            timestamp = now,
+            isAiGenerated = isAiGenerated
+        )
+        val txId = transactionDao.insert(tx)
+        val savedTx = tx.copy(id = txId)
+
+        val invoice = Invoice(
+            invoiceNumber = invoiceNumber,
+            type = InvoiceType.PURCHASE,
+            partyId = party?.id,
+            partyName = party?.name,
+            warehouseId = warehouse.id,
+            warehouseName = warehouse.name,
+            cashBoxId = box?.id,
+            subtotal = subtotal,
+            discount = cleanDiscount,
+            totalAmount = totalAmount,
+            paidAmount = actualPaid,
+            remainingAmount = remaining,
+            paymentStatus = paymentStatus,
+            totalCostOfGoods = totalAmount,
+            transactionId = txId,
+            note = desc,
+            isAiGenerated = isAiGenerated,
+            timestamp = now
+        )
+        val invoiceId = invoiceDao.insertInvoice(invoice)
+        val savedInvoice = invoice.copy(id = invoiceId)
+        transactionDao.updateInvoiceId(txId, invoiceId)
+
+        val savedLines = resolvedLines.map { it.copy(invoiceId = invoiceId) }
+        invoiceDao.insertLineItems(savedLines)
+
+        for (line in savedLines) {
+            inventoryMovementDao.insert(
+                InventoryMovement(
+                    productId = line.productId,
+                    productName = line.productName,
+                    type = InventoryMovementType.PURCHASE,
+                    quantity = line.quantity,
+                    unitPrice = line.unitPrice,
+                    totalPrice = line.lineTotal,
+                    costPriceAtTime = line.costPriceAtTime,
+                    partyId = party?.id,
+                    partyName = party?.name,
+                    cashBoxId = box?.id,
+                    transactionId = txId,
+                    warehouseId = warehouse.id,
+                    warehouseName = warehouse.name,
+                    invoiceId = invoiceId,
+                    note = desc,
+                    timestamp = now
+                )
+            )
+        }
+
+        val (jEntry, jLines) = com.example.domain.DoubleEntryEngine.createJournalEntryForPurchaseInvoice(
+            transaction = savedTx,
+            invoice = savedInvoice,
+            cashBoxName = box?.name ?: "الصندوق الرئيسي",
+            partyName = party?.name,
+            currencySymbol = defaultCurrency
+        )
+        val jvId = journalEntryDao.insertEntry(jEntry)
+        journalEntryDao.insertLineItems(jLines.map { it.copy(journalEntryId = jvId) })
+
+        InvoiceWithLines(invoice = savedInvoice, lines = savedLines)
+    }
+
     /**
-     * Records a product sale: decreases stock, records InventoryMovement,
-     * and automatically creates a financial transaction + balanced journal entry.
+     * Single-product sale convenience wrapper delegating to multi-item invoice engine.
      */
     suspend fun recordProductSale(
         productId: Long,
@@ -393,71 +979,35 @@ class AccountingRepository(val database: AppDatabase) {
         partyId: Long?,
         cashBoxId: Long?,
         isCash: Boolean,
-        note: String
-    ): Pair<com.example.data.model.Product, TransactionRecord> = database.withTransaction {
+        note: String,
+        warehouseId: Long? = null
+    ): Pair<Product, TransactionRecord> {
         val product = productDao.getProductById(productId)
             ?: throw IllegalArgumentException("المنتج غير موجود")
-
-        val newQuantity = product.quantity - quantity
-        productDao.updateQuantity(productId, newQuantity)
-
-        val totalAmount = quantity * unitPrice
-        val party = partyId?.let { partyDao.getPartyById(it) }
-        val box = cashBoxId?.let { cashBoxDao.getCashBoxById(it) }
-
-        val txType = if (isCash) {
-            if (party != null) TransactionType.CUSTOMER_RECEIPT else TransactionType.INCOME
-        } else {
-            TransactionType.CUSTOMER_NEW_DEBIT
-        }
-
-        val saleDesc = if (note.isNotBlank()) note else "مبيعات: ${quantity} ${product.unit} من [${product.name}]"
-
-        val tx = TransactionRecord(
-            type = txType,
-            amount = totalAmount,
-            cashBoxId = if (isCash) box?.id else null,
-            partyId = party?.id,
-            category = "مبيعات بضاعة",
-            description = saleDesc,
-            timestamp = System.currentTimeMillis()
+        val invoiceResult = recordSaleInvoice(
+            lines = listOf(
+                InvoiceLineDraft(
+                    productId = product.id,
+                    productName = product.name,
+                    unit = product.unit,
+                    quantity = quantity,
+                    unitPrice = unitPrice
+                )
+            ),
+            warehouseId = warehouseId,
+            partyId = partyId,
+            cashBoxId = cashBoxId,
+            isCash = isCash,
+            note = note
         )
-        val txId = transactionDao.insert(tx)
-        val savedTx = tx.copy(id = txId)
-
-        applyBalanceChanges(savedTx, isRevert = false)
-
-        val (journalEntry, lineItems) = com.example.domain.DoubleEntryEngine.createJournalEntryForTransaction(
-            transaction = savedTx,
-            cashBoxName = box?.name ?: "الصندوق الرئيسي",
-            partyName = party?.name,
-            partyType = party?.type,
-            currencySymbol = savedTx.currency
-        )
-        val jvId = journalEntryDao.insertEntry(journalEntry)
-        journalEntryDao.insertLineItems(lineItems.map { it.copy(journalEntryId = jvId) })
-
-        val movement = com.example.data.model.InventoryMovement(
-            productId = productId,
-            productName = product.name,
-            type = com.example.data.model.InventoryMovementType.SALE,
-            quantity = quantity,
-            unitPrice = unitPrice,
-            costPriceAtTime = product.costPrice,
-            partyId = party?.id,
-            partyName = party?.name,
-            cashBoxId = if (isCash) box?.id else null,
-            transactionId = txId,
-            note = saleDesc
-        )
-        inventoryMovementDao.insert(movement)
-
-        Pair(product.copy(quantity = newQuantity), savedTx)
+        val updatedProduct = productDao.getProductById(productId) ?: product.copy(quantity = product.quantity - quantity)
+        val savedTx = invoiceResult.invoice.transactionId?.let { transactionDao.getTransactionById(it) }
+            ?: TransactionRecord(type = TransactionType.PRODUCT_SALE, amount = invoiceResult.invoice.totalAmount)
+        return Pair(updatedProduct, savedTx)
     }
 
     /**
-     * Records a product purchase: increases stock, recalculates weighted average cost,
-     * records InventoryMovement, and creates a financial transaction + balanced journal entry.
+     * Single-product purchase convenience wrapper delegating to multi-item invoice engine.
      */
     suspend fun recordProductPurchase(
         productId: Long,
@@ -466,103 +1016,71 @@ class AccountingRepository(val database: AppDatabase) {
         partyId: Long?,
         cashBoxId: Long?,
         isCash: Boolean,
-        note: String
-    ): Pair<com.example.data.model.Product, TransactionRecord> = database.withTransaction {
+        note: String,
+        warehouseId: Long? = null
+    ): Pair<Product, TransactionRecord> {
         val product = productDao.getProductById(productId)
             ?: throw IllegalArgumentException("المنتج غير موجود")
-
-        val currentVal = product.quantity * product.costPrice
-        val addedVal = quantity * purchaseCost
-        val newQuantity = product.quantity + quantity
-        val newCost = if (newQuantity > 0) (currentVal + addedVal) / newQuantity else purchaseCost
-
-        productDao.updateQuantityAndCost(productId, newQuantity, newCost)
-
-        val totalAmount = quantity * purchaseCost
-        val party = partyId?.let { partyDao.getPartyById(it) }
-        val box = cashBoxId?.let { cashBoxDao.getCashBoxById(it) }
-
-        val txType = if (isCash) {
-            if (party != null) TransactionType.SUPPLIER_PAYMENT else TransactionType.EXPENSE
-        } else {
-            TransactionType.SUPPLIER_NEW_CREDIT
-        }
-
-        val purchaseDesc = if (note.isNotBlank()) note else "مشتريات: ${quantity} ${product.unit} من [${product.name}]"
-
-        val tx = TransactionRecord(
-            type = txType,
-            amount = totalAmount,
-            cashBoxId = if (isCash) box?.id else null,
-            partyId = party?.id,
-            category = "مشتريات وبضاعة",
-            description = purchaseDesc,
-            timestamp = System.currentTimeMillis()
+        val invoiceResult = recordPurchaseInvoice(
+            lines = listOf(
+                InvoiceLineDraft(
+                    productId = product.id,
+                    productName = product.name,
+                    unit = product.unit,
+                    quantity = quantity,
+                    unitPrice = purchaseCost
+                )
+            ),
+            warehouseId = warehouseId,
+            partyId = partyId,
+            cashBoxId = cashBoxId,
+            isCash = isCash,
+            note = note
         )
-        val txId = transactionDao.insert(tx)
-        val savedTx = tx.copy(id = txId)
-
-        applyBalanceChanges(savedTx, isRevert = false)
-
-        val (journalEntry, lineItems) = com.example.domain.DoubleEntryEngine.createJournalEntryForTransaction(
-            transaction = savedTx,
-            cashBoxName = box?.name ?: "الصندوق الرئيسي",
-            partyName = party?.name,
-            partyType = party?.type,
-            currencySymbol = savedTx.currency
-        )
-        val jvId = journalEntryDao.insertEntry(journalEntry)
-        journalEntryDao.insertLineItems(lineItems.map { it.copy(journalEntryId = jvId) })
-
-        val movement = com.example.data.model.InventoryMovement(
-            productId = productId,
-            productName = product.name,
-            type = com.example.data.model.InventoryMovementType.PURCHASE,
-            quantity = quantity,
-            unitPrice = purchaseCost,
-            costPriceAtTime = newCost,
-            partyId = party?.id,
-            partyName = party?.name,
-            cashBoxId = if (isCash) box?.id else null,
-            transactionId = txId,
-            note = purchaseDesc
-        )
-        inventoryMovementDao.insert(movement)
-
-        Pair(product.copy(quantity = newQuantity, costPrice = newCost), savedTx)
+        val updatedProduct = productDao.getProductById(productId) ?: product.copy(quantity = product.quantity + quantity)
+        val savedTx = invoiceResult.invoice.transactionId?.let { transactionDao.getTransactionById(it) }
+            ?: TransactionRecord(type = TransactionType.PRODUCT_PURCHASE, amount = invoiceResult.invoice.totalAmount)
+        return Pair(updatedProduct, savedTx)
     }
 
     /**
-     * Adjusts product stock to actual physical count (جرد وتسوية المخزون).
+     * Adjusts product stock in a specific warehouse (or default warehouse) to actual physical count.
      */
     suspend fun adjustProductStock(
         productId: Long,
         newPhysicalQuantity: Double,
-        note: String
-    ): com.example.data.model.Product? = database.withTransaction {
+        note: String,
+        warehouseId: Long? = null
+    ): Product? = database.withTransaction {
         val product = productDao.getProductById(productId) ?: return@withTransaction null
-        val diff = newPhysicalQuantity - product.quantity
-        if (Math.abs(diff) < 0.001) return@withTransaction product
+        val warehouse = warehouseId?.let { warehouseDao.getWarehouseById(it) } ?: ensureDefaultWarehouseInternal()
+        ensureProductStockMigratedInternal(productId, warehouse.id)
 
-        productDao.updateQuantity(productId, newPhysicalQuantity)
+        val currentInWh = warehouseStockDao.getStock(warehouse.id, productId)?.quantity ?: 0.0
+        val diff = newPhysicalQuantity - currentInWh
+        if (abs(diff) < 0.001) return@withTransaction product
+
+        adjustWarehouseStockInternal(warehouse.id, productId, diff)
 
         val movementType = if (diff > 0) {
-            com.example.data.model.InventoryMovementType.ADJUSTMENT_ADD
+            InventoryMovementType.ADJUSTMENT_ADD
         } else {
-            com.example.data.model.InventoryMovementType.ADJUSTMENT_SUBTRACT
+            InventoryMovementType.ADJUSTMENT_SUBTRACT
         }
 
-        val movement = com.example.data.model.InventoryMovement(
+        val movement = InventoryMovement(
             productId = productId,
             productName = product.name,
             type = movementType,
-            quantity = Math.abs(diff),
+            quantity = abs(diff),
             unitPrice = product.costPrice,
             costPriceAtTime = product.costPrice,
-            note = if (note.isNotBlank()) note else "تسوية جرد فعلي للمخزون"
+            warehouseId = warehouse.id,
+            warehouseName = warehouse.name,
+            note = if (note.isNotBlank()) note else "تسوية جرد فعلي في ${warehouse.name}"
         )
         inventoryMovementDao.insert(movement)
 
-        product.copy(quantity = newPhysicalQuantity)
+        productDao.getProductById(productId) ?: product.copy(quantity = product.quantity + diff)
     }
 }

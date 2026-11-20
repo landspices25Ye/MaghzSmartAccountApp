@@ -196,9 +196,16 @@ fun ProductHistoryDialog(
                                         )
                                     }
 
-                                    if (!mv.partyName.isNullOrBlank() || mv.note.isNotBlank()) {
+                                    if (!mv.partyName.isNullOrBlank() || mv.warehouseName.isNotBlank() || !mv.targetWarehouseName.isNullOrBlank() || mv.note.isNotBlank()) {
                                         Spacer(modifier = Modifier.height(4.dp))
                                         val details = mutableListOf<String>()
+                                        if (mv.warehouseName.isNotBlank()) {
+                                            if (!mv.targetWarehouseName.isNullOrBlank()) {
+                                                details.add("${mv.warehouseName} ← ${mv.targetWarehouseName}")
+                                            } else {
+                                                details.add("المخزن: ${mv.warehouseName}")
+                                            }
+                                        }
                                         if (!mv.partyName.isNullOrBlank()) details.add("الجهة: ${mv.partyName}")
                                         if (mv.note.isNotBlank()) details.add(mv.note)
                                         Text(

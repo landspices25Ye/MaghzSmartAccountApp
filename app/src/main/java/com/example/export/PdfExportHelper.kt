@@ -96,6 +96,8 @@ object PdfExportHelper {
             TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME -> "سند_قبض_${transaction.id}"
             TransactionType.SUPPLIER_PAYMENT, TransactionType.EXPENSE -> "سند_صرف_${transaction.id}"
             TransactionType.TRANSFER -> "إشعار_تحويل_${transaction.id}"
+            TransactionType.PRODUCT_SALE -> "فاتورة_مبيعات_${transaction.id}"
+            TransactionType.PRODUCT_PURCHASE -> "فاتورة_مشتريات_${transaction.id}"
             else -> "سند_قيد_${transaction.id}"
         }
         printHtml(activity, html, title)
@@ -144,7 +146,7 @@ object PdfExportHelper {
             val partyName = tx.partyId?.let { parties[it]?.name } ?: "-"
             val boxName = tx.cashBoxId?.let { cashBoxes[it]?.name } ?: "-"
 
-            val isDebit = tx.type in listOf(TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME, TransactionType.CUSTOMER_NEW_DEBIT)
+            val isDebit = tx.type in listOf(TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME, TransactionType.CUSTOMER_NEW_DEBIT, TransactionType.PRODUCT_SALE)
             val debit = if (isDebit) tx.amount else 0.0
             val credit = if (!isDebit) tx.amount else 0.0
 
@@ -273,9 +275,9 @@ object PdfExportHelper {
             transactions = transactions,
             parties = parties,
             cashBoxes = cashBoxes,
-            totalInflow = transactions.filter { it.type == TransactionType.CUSTOMER_RECEIPT || it.type == TransactionType.INCOME }.sumOf { it.amount },
-            totalOutflow = transactions.filter { it.type == TransactionType.SUPPLIER_PAYMENT || it.type == TransactionType.EXPENSE }.sumOf { it.amount },
-            netBalance = transactions.filter { it.type == TransactionType.CUSTOMER_RECEIPT || it.type == TransactionType.INCOME }.sumOf { it.amount } - transactions.filter { it.type == TransactionType.SUPPLIER_PAYMENT || it.type == TransactionType.EXPENSE }.sumOf { it.amount },
+            totalInflow = transactions.filter { it.type == TransactionType.CUSTOMER_RECEIPT || it.type == TransactionType.INCOME || it.type == TransactionType.PRODUCT_SALE }.sumOf { it.amount },
+            totalOutflow = transactions.filter { it.type == TransactionType.SUPPLIER_PAYMENT || it.type == TransactionType.EXPENSE || it.type == TransactionType.PRODUCT_PURCHASE }.sumOf { it.amount },
+            netBalance = transactions.filter { it.type == TransactionType.CUSTOMER_RECEIPT || it.type == TransactionType.INCOME || it.type == TransactionType.PRODUCT_SALE }.sumOf { it.amount } - transactions.filter { it.type == TransactionType.SUPPLIER_PAYMENT || it.type == TransactionType.EXPENSE || it.type == TransactionType.PRODUCT_PURCHASE }.sumOf { it.amount },
             currencySymbol = currencySymbol
         )
     }
@@ -303,7 +305,7 @@ object PdfExportHelper {
 
             if (isCustomer) {
                 when (tx.type) {
-                    TransactionType.CUSTOMER_NEW_DEBIT, TransactionType.INCOME -> {
+                    TransactionType.CUSTOMER_NEW_DEBIT, TransactionType.INCOME, TransactionType.PRODUCT_SALE -> {
                         debit = tx.amount
                         runningBalance += tx.amount
                     }
@@ -327,7 +329,7 @@ object PdfExportHelper {
                 }
             } else {
                 when (tx.type) {
-                    TransactionType.SUPPLIER_NEW_CREDIT, TransactionType.EXPENSE -> {
+                    TransactionType.SUPPLIER_NEW_CREDIT, TransactionType.EXPENSE, TransactionType.PRODUCT_PURCHASE -> {
                         credit = tx.amount
                         runningBalance += tx.amount
                     }
@@ -495,14 +497,14 @@ object PdfExportHelper {
             partyTx.forEach { tx ->
                 if (isCustomer) {
                     when (tx.type) {
-                        TransactionType.CUSTOMER_NEW_DEBIT, TransactionType.INCOME -> debit += tx.amount
+                        TransactionType.CUSTOMER_NEW_DEBIT, TransactionType.INCOME, TransactionType.PRODUCT_SALE -> debit += tx.amount
                         TransactionType.CUSTOMER_RECEIPT -> credit += tx.amount
                         TransactionType.SETTLEMENT -> if (tx.amount >= 0) debit += tx.amount else credit += -tx.amount
                         else -> debit += tx.amount
                     }
                 } else {
                     when (tx.type) {
-                        TransactionType.SUPPLIER_NEW_CREDIT, TransactionType.EXPENSE -> credit += tx.amount
+                        TransactionType.SUPPLIER_NEW_CREDIT, TransactionType.EXPENSE, TransactionType.PRODUCT_PURCHASE -> credit += tx.amount
                         TransactionType.SUPPLIER_PAYMENT -> debit += tx.amount
                         TransactionType.SETTLEMENT -> if (tx.amount >= 0) credit += tx.amount else debit += -tx.amount
                         else -> credit += tx.amount
@@ -630,6 +632,8 @@ object PdfExportHelper {
             TransactionType.CUSTOMER_NEW_DEBIT -> Triple("سند قيد مبيعات / ذمة مدينة", "#1976D2", "قيد على حساب العميل")
             TransactionType.SUPPLIER_NEW_CREDIT -> Triple("سند قيد مشتريات / ذمة دائنة", "#C2185B", "قيد لصالح المورد")
             TransactionType.SETTLEMENT -> Triple("سند تسوية حساب", "#7B1FA2", "تسوية حساب السيد")
+            TransactionType.PRODUCT_SALE -> Triple("فاتورة / سند مبيعات", "#0D6B42", "العميل / المشتري")
+            TransactionType.PRODUCT_PURCHASE -> Triple("فاتورة / سند مشتريات", "#1565C0", "المورد / البائع")
         }
 
         val formattedDate = dateFormat.format(Date(tx.timestamp))

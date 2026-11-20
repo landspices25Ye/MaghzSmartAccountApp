@@ -9,11 +9,20 @@ import com.example.data.local.AppDatabase
 import com.example.data.model.AppCurrency
 import com.example.data.model.CashBox
 import com.example.data.model.ExpenseCategory
+import com.example.data.model.InventoryMovement
+import com.example.data.model.InventoryMovementType
+import com.example.data.model.Invoice
+import com.example.data.model.InvoiceLineItem
+import com.example.data.model.InvoiceType
 import com.example.data.model.Party
 import com.example.data.model.PartyType
+import com.example.data.model.PaymentStatus
+import com.example.data.model.Product
 import com.example.data.model.ReportTemplate
 import com.example.data.model.TransactionRecord
 import com.example.data.model.TransactionType
+import com.example.data.model.Warehouse
+import com.example.data.model.WarehouseStock
 import com.example.data.repository.AccountingRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -111,9 +120,15 @@ object LocalDatabaseBackupManager {
         val categories = repository.getAllExpenseCategoriesList()
         val memories = repository.getAllAiMemoriesList()
         val chatMessages = repository.getAllAiChatMessagesList()
+        val warehouses = repository.getAllWarehousesList()
+        val warehouseStocks = repository.getAllWarehouseStocksList()
+        val products = repository.getAllProductsList()
+        val invoices = repository.getAllInvoicesList()
+        val invoiceLines = repository.getAllInvoiceLinesList()
+        val inventoryMovements = repository.getAllMovementsList()
 
         val jsonRoot = JSONObject().apply {
-            put("version", 4)
+            put("version", 5)
             put("appName", "SmartAccountant")
             put("timestamp", System.currentTimeMillis())
             put("backupType", if (isAuto) "AUTO" else "MANUAL")
@@ -162,6 +177,7 @@ object LocalDatabaseBackupManager {
                     put("description", tx.description)
                     put("timestamp", tx.timestamp)
                     put("isAiGenerated", tx.isAiGenerated)
+                    put("invoiceId", tx.invoiceId ?: JSONObject.NULL)
                 })
             }
             put("transactions", txArray)
@@ -239,6 +255,124 @@ object LocalDatabaseBackupManager {
                 })
             }
             put("aiChatMessages", chatArray)
+
+            // 9. Warehouses
+            val whArray = JSONArray()
+            warehouses.forEach { w ->
+                whArray.put(JSONObject().apply {
+                    put("id", w.id)
+                    put("name", w.name)
+                    put("location", w.location)
+                    put("managerName", w.managerName)
+                    put("isDefault", w.isDefault)
+                    put("note", w.note)
+                    put("createdAt", w.createdAt)
+                })
+            }
+            put("warehouses", whArray)
+
+            // 10. Products
+            val prodArray = JSONArray()
+            products.forEach { p ->
+                prodArray.put(JSONObject().apply {
+                    put("id", p.id)
+                    put("name", p.name)
+                    put("sku", p.sku)
+                    put("unit", p.unit)
+                    put("costPrice", p.costPrice)
+                    put("sellingPrice", p.sellingPrice)
+                    put("quantity", p.quantity)
+                    put("minAlertQuantity", p.minAlertQuantity)
+                    put("category", p.category)
+                    put("note", p.note)
+                    put("timestamp", p.timestamp)
+                })
+            }
+            put("products", prodArray)
+
+            // 11. Warehouse Stocks
+            val stockArray = JSONArray()
+            warehouseStocks.forEach { s ->
+                stockArray.put(JSONObject().apply {
+                    put("id", s.id)
+                    put("warehouseId", s.warehouseId)
+                    put("productId", s.productId)
+                    put("quantity", s.quantity)
+                    put("updatedAt", s.updatedAt)
+                })
+            }
+            put("warehouseStocks", stockArray)
+
+            // 12. Invoices
+            val invArray = JSONArray()
+            invoices.forEach { inv ->
+                invArray.put(JSONObject().apply {
+                    put("id", inv.id)
+                    put("invoiceNumber", inv.invoiceNumber)
+                    put("type", inv.type.name)
+                    put("partyId", inv.partyId ?: JSONObject.NULL)
+                    put("partyName", inv.partyName ?: JSONObject.NULL)
+                    put("warehouseId", inv.warehouseId)
+                    put("warehouseName", inv.warehouseName)
+                    put("cashBoxId", inv.cashBoxId ?: JSONObject.NULL)
+                    put("subtotal", inv.subtotal)
+                    put("discount", inv.discount)
+                    put("totalAmount", inv.totalAmount)
+                    put("paidAmount", inv.paidAmount)
+                    put("remainingAmount", inv.remainingAmount)
+                    put("paymentStatus", inv.paymentStatus.name)
+                    put("totalCostOfGoods", inv.totalCostOfGoods)
+                    put("transactionId", inv.transactionId ?: JSONObject.NULL)
+                    put("note", inv.note)
+                    put("isAiGenerated", inv.isAiGenerated)
+                    put("timestamp", inv.timestamp)
+                })
+            }
+            put("invoices", invArray)
+
+            // 13. Invoice Line Items
+            val invLinesArray = JSONArray()
+            invoiceLines.forEach { li ->
+                invLinesArray.put(JSONObject().apply {
+                    put("id", li.id)
+                    put("invoiceId", li.invoiceId)
+                    put("productId", li.productId)
+                    put("productName", li.productName)
+                    put("unit", li.unit)
+                    put("quantity", li.quantity)
+                    put("unitPrice", li.unitPrice)
+                    put("costPriceAtTime", li.costPriceAtTime)
+                    put("lineTotal", li.lineTotal)
+                })
+            }
+            put("invoiceLineItems", invLinesArray)
+
+            // 14. Inventory Movements
+            val mvArray = JSONArray()
+            inventoryMovements.forEach { mv ->
+                mvArray.put(JSONObject().apply {
+                    put("id", mv.id)
+                    put("productId", mv.productId)
+                    put("productName", mv.productName)
+                    put("type", mv.type.name)
+                    put("quantity", mv.quantity)
+                    put("unitPrice", mv.unitPrice)
+                    put("totalPrice", mv.totalPrice)
+                    put("costPriceAtTime", mv.costPriceAtTime)
+                    put("partyId", mv.partyId ?: JSONObject.NULL)
+                    put("partyName", mv.partyName ?: JSONObject.NULL)
+                    put("cashBoxId", mv.cashBoxId ?: JSONObject.NULL)
+                    put("transactionId", mv.transactionId ?: JSONObject.NULL)
+                    put("warehouseId", mv.warehouseId ?: JSONObject.NULL)
+                    put("warehouseName", mv.warehouseName)
+                    put("targetWarehouseId", mv.targetWarehouseId ?: JSONObject.NULL)
+                    put("targetWarehouseName", mv.targetWarehouseName ?: JSONObject.NULL)
+                    put("invoiceId", mv.invoiceId ?: JSONObject.NULL)
+                    put("note", mv.note)
+                    put("timestamp", mv.timestamp)
+                })
+            }
+            put("inventoryMovements", mvArray)
         }
 
         val dir = getBackupsDirectory(context)
@@ -418,7 +552,8 @@ object LocalDatabaseBackupManager {
                     currency = t.optString("currency", "ر.س"),
                     description = t.optString("description", ""),
                     timestamp = t.optLong("timestamp", System.currentTimeMillis()),
-                    isAiGenerated = t.optBoolean("isAiGenerated", false)
+                    isAiGenerated = t.optBoolean("isAiGenerated", false),
+                    invoiceId = if (t.isNull("invoiceId")) null else t.optLong("invoiceId")
                 )
             )
         }
@@ -514,10 +649,155 @@ object LocalDatabaseBackupManager {
             )
         }
 
+        // Parse Warehouses
+        val whJson = json.optJSONArray("warehouses") ?: JSONArray()
+        val warehouses = mutableListOf<Warehouse>()
+        for (i in 0 until whJson.length()) {
+            val w = whJson.getJSONObject(i)
+            warehouses.add(
+                Warehouse(
+                    id = w.optLong("id", 0L),
+                    name = w.optString("name", "المخزن الرئيسي"),
+                    location = w.optString("location", ""),
+                    managerName = w.optString("managerName", ""),
+                    isDefault = w.optBoolean("isDefault", false),
+                    note = w.optString("note", ""),
+                    createdAt = w.optLong("createdAt", System.currentTimeMillis())
+                )
+            )
+        }
+
+        // Parse Products
+        val prodJson = json.optJSONArray("products") ?: JSONArray()
+        val products = mutableListOf<Product>()
+        for (i in 0 until prodJson.length()) {
+            val p = prodJson.getJSONObject(i)
+            products.add(
+                Product(
+                    id = p.optLong("id", 0L),
+                    name = p.optString("name", "صنف"),
+                    sku = p.optString("sku", ""),
+                    unit = p.optString("unit", "حبة"),
+                    costPrice = p.optDouble("costPrice", 0.0),
+                    sellingPrice = p.optDouble("sellingPrice", 0.0),
+                    quantity = p.optDouble("quantity", 0.0),
+                    minAlertQuantity = p.optDouble("minAlertQuantity", 5.0),
+                    category = p.optString("category", "عام"),
+                    note = p.optString("note", ""),
+                    timestamp = p.optLong("timestamp", p.optLong("createdAt", System.currentTimeMillis()))
+                )
+            )
+        }
+
+        // Parse Warehouse Stocks
+        val stockJson = json.optJSONArray("warehouseStocks") ?: JSONArray()
+        val warehouseStocks = mutableListOf<WarehouseStock>()
+        for (i in 0 until stockJson.length()) {
+            val s = stockJson.getJSONObject(i)
+            warehouseStocks.add(
+                WarehouseStock(
+                    id = s.optLong("id", 0L),
+                    warehouseId = s.optLong("warehouseId", 1L),
+                    productId = s.optLong("productId", 1L),
+                    quantity = s.optDouble("quantity", 0.0),
+                    updatedAt = s.optLong("updatedAt", System.currentTimeMillis())
+                )
+            )
+        }
+
+        // Parse Invoices
+        val invJson = json.optJSONArray("invoices") ?: JSONArray()
+        val invoices = mutableListOf<Invoice>()
+        for (i in 0 until invJson.length()) {
+            val inv = invJson.getJSONObject(i)
+            val invType = try { InvoiceType.valueOf(inv.optString("type", "SALE")) } catch (_: Exception) { InvoiceType.SALE }
+            val payStatus = try { PaymentStatus.valueOf(inv.optString("paymentStatus", "CASH")) } catch (_: Exception) { PaymentStatus.CASH }
+            invoices.add(
+                Invoice(
+                    id = inv.optLong("id", 0L),
+                    invoiceNumber = inv.optString("invoiceNumber", "INV-${i + 1}"),
+                    type = invType,
+                    partyId = if (inv.isNull("partyId")) null else inv.optLong("partyId"),
+                    partyName = if (inv.isNull("partyName")) null else inv.optString("partyName"),
+                    warehouseId = inv.optLong("warehouseId", 1L),
+                    warehouseName = inv.optString("warehouseName", "المخزن الرئيسي"),
+                    cashBoxId = if (inv.isNull("cashBoxId")) null else inv.optLong("cashBoxId"),
+                    subtotal = inv.optDouble("subtotal", 0.0),
+                    discount = inv.optDouble("discount", 0.0),
+                    totalAmount = inv.optDouble("totalAmount", 0.0),
+                    paidAmount = inv.optDouble("paidAmount", 0.0),
+                    remainingAmount = inv.optDouble("remainingAmount", 0.0),
+                    paymentStatus = payStatus,
+                    totalCostOfGoods = inv.optDouble("totalCostOfGoods", 0.0),
+                    transactionId = if (inv.isNull("transactionId")) null else inv.optLong("transactionId"),
+                    note = inv.optString("note", ""),
+                    isAiGenerated = inv.optBoolean("isAiGenerated", false),
+                    timestamp = inv.optLong("timestamp", System.currentTimeMillis())
+                )
+            )
+        }
+
+        // Parse Invoice Line Items
+        val invLinesJson = json.optJSONArray("invoiceLineItems") ?: JSONArray()
+        val invoiceLines = mutableListOf<InvoiceLineItem>()
+        for (i in 0 until invLinesJson.length()) {
+            val li = invLinesJson.getJSONObject(i)
+            invoiceLines.add(
+                InvoiceLineItem(
+                    id = li.optLong("id", 0L),
+                    invoiceId = li.optLong("invoiceId", 0L),
+                    productId = li.optLong("productId", 0L),
+                    productName = li.optString("productName", "صنف"),
+                    unit = li.optString("unit", "حبة"),
+                    quantity = li.optDouble("quantity", 0.0),
+                    unitPrice = li.optDouble("unitPrice", 0.0),
+                    costPriceAtTime = li.optDouble("costPriceAtTime", 0.0),
+                    lineTotal = li.optDouble("lineTotal", 0.0)
+                )
+            )
+        }
+
+        // Parse Inventory Movements
+        val mvJson = json.optJSONArray("inventoryMovements") ?: JSONArray()
+        val movements = mutableListOf<InventoryMovement>()
+        for (i in 0 until mvJson.length()) {
+            val mv = mvJson.getJSONObject(i)
+            val mvType = try { InventoryMovementType.valueOf(mv.optString("type", "SALE")) } catch (_: Exception) { InventoryMovementType.SALE }
+            movements.add(
+                InventoryMovement(
+                    id = mv.optLong("id", 0L),
+                    productId = mv.optLong("productId", 0L),
+                    productName = mv.optString("productName", "صنف"),
+                    type = mvType,
+                    quantity = mv.optDouble("quantity", 0.0),
+                    unitPrice = mv.optDouble("unitPrice", 0.0),
+                    totalPrice = mv.optDouble("totalPrice", 0.0),
+                    costPriceAtTime = mv.optDouble("costPriceAtTime", 0.0),
+                    partyId = if (mv.isNull("partyId")) null else mv.optLong("partyId"),
+                    partyName = if (mv.isNull("partyName")) null else mv.optString("partyName"),
+                    cashBoxId = if (mv.isNull("cashBoxId")) null else mv.optLong("cashBoxId"),
+                    transactionId = if (mv.isNull("transactionId")) null else mv.optLong("transactionId"),
+                    warehouseId = if (mv.isNull("warehouseId")) null else mv.optLong("warehouseId"),
+                    warehouseName = mv.optString("warehouseName", ""),
+                    targetWarehouseId = if (mv.isNull("targetWarehouseId")) null else mv.optLong("targetWarehouseId"),
+                    targetWarehouseName = if (mv.isNull("targetWarehouseName")) null else mv.optString("targetWarehouseName"),
+                    invoiceId = if (mv.isNull("invoiceId")) null else mv.optLong("invoiceId"),
+                    note = mv.optString("note", ""),
+                    timestamp = mv.optLong("timestamp", System.currentTimeMillis())
+                )
+            )
+        }
+
         // Atomic replace in Room DB
         db.withTransaction {
             db.journalEntryDao().deleteAllLines()
             db.journalEntryDao().deleteAllEntries()
+            db.inventoryMovementDao().deleteAll()
+            db.invoiceDao().deleteAllLines()
+            db.invoiceDao().deleteAllInvoices()
+            db.warehouseStockDao().deleteAll()
+            db.productDao().deleteAll()
+            db.warehouseDao().deleteAll()
             db.transactionDao().deleteAll()
             db.partyDao().deleteAll()
             db.cashBoxDao().deleteAll()
@@ -535,33 +815,76 @@ object LocalDatabaseBackupManager {
             if (categories.isNotEmpty()) db.expenseCategoryDao().insertAll(categories)
             if (memories.isNotEmpty()) db.aiMemoryDao().insertAll(memories)
             if (chatMessages.isNotEmpty()) db.aiChatMessageDao().insertAll(chatMessages)
+            if (warehouses.isNotEmpty()) db.warehouseDao().insertAll(warehouses)
+            if (products.isNotEmpty()) db.productDao().insertAll(products)
+            if (warehouseStocks.isNotEmpty()) db.warehouseStockDao().insertAll(warehouseStocks)
+            if (invoices.isNotEmpty()) db.invoiceDao().insertInvoices(invoices)
+            if (invoiceLines.isNotEmpty()) db.invoiceDao().insertLineItems(invoiceLines)
+            if (movements.isNotEmpty()) db.inventoryMovementDao().insertAll(movements)
+        }
+
+        // Ensure defaults if any were missing (before rebuilding warehouse stocks for legacy backups)
+        repository.ensureDefaultCashBox()
+        val defaultWh = repository.ensureDefaultWarehouse()
+        repository.ensureDefaultCurrencies()
+        repository.ensureDefaultExpenseCategories()
+
+        // If older backup had products without warehouseStocks, link them to default warehouse
+        if (products.isNotEmpty() && warehouseStocks.isEmpty()) {
+            products.forEach { prod ->
+                if (prod.quantity != 0.0) {
+                    db.warehouseStockDao().upsert(
+                        WarehouseStock(warehouseId = defaultWh.id, productId = prod.id, quantity = prod.quantity)
+                    )
+                }
+            }
         }
 
         // Rebuild Double-Entry Journal Vouchers for restored transactions
         val boxMap = boxes.associateBy { it.id }
         val partyMap = parties.associateBy { it.id }
+        val invoiceMap = invoices.associateBy { it.id }
+        val invoiceByTxMap = invoices.filter { it.transactionId != null }.associateBy { it.transactionId!! }
+
         transactions.forEach { tx ->
             val boxName = boxMap[tx.cashBoxId]?.name ?: "الصندوق الرئيسي"
             val targetBoxName = tx.targetCashBoxId?.let { boxMap[it]?.name }
             val party = tx.partyId?.let { partyMap[it] }
-            val pair = com.example.domain.DoubleEntryEngine.createJournalEntryForTransaction(
-                transaction = tx,
-                cashBoxName = boxName,
-                targetCashBoxName = targetBoxName,
-                partyName = party?.name,
-                partyType = party?.type,
-                currencySymbol = tx.currency.ifBlank { "ر.س" }
-            )
+            val linkedInvoice = tx.invoiceId?.let { invoiceMap[it] } ?: invoiceByTxMap[tx.id]
+            val curr = tx.currency.ifBlank { "ر.س" }
+
+            val pair = when {
+                linkedInvoice != null && linkedInvoice.type == InvoiceType.SALE ->
+                    com.example.domain.DoubleEntryEngine.createJournalEntryForSaleInvoice(
+                        transaction = tx,
+                        invoice = linkedInvoice,
+                        cashBoxName = boxName,
+                        partyName = party?.name,
+                        currencySymbol = curr
+                    )
+                linkedInvoice != null && linkedInvoice.type == InvoiceType.PURCHASE ->
+                    com.example.domain.DoubleEntryEngine.createJournalEntryForPurchaseInvoice(
+                        transaction = tx,
+                        invoice = linkedInvoice,
+                        cashBoxName = boxName,
+                        partyName = party?.name,
+                        currencySymbol = curr
+                    )
+                else ->
+                    com.example.domain.DoubleEntryEngine.createJournalEntryForTransaction(
+                        transaction = tx,
+                        cashBoxName = boxName,
+                        targetCashBoxName = targetBoxName,
+                        partyName = party?.name,
+                        partyType = party?.type,
+                        currencySymbol = curr
+                    )
+            }
             val entryId = db.journalEntryDao().insertEntry(pair.first)
             db.journalEntryDao().insertLineItems(pair.second.map { it.copy(journalEntryId = entryId) })
         }
 
-        // Ensure defaults if any were missing
-        repository.ensureDefaultCashBox()
-        repository.ensureDefaultCurrencies()
-        repository.ensureDefaultExpenseCategories()
-
-        return Result.success("تم استعادة البيانات بنجاح (${transactions.size} عملية، ${parties.size} طرف، ${boxes.size} صندوق، مع تحديث دفتر القيود المزدوجة)")
+        return Result.success("تم استعادة البيانات بنجاح (${transactions.size} عملية، ${invoices.size} فاتورة، ${products.size} صنف، ${warehouses.size} مخزن)")
     }
 
     /**

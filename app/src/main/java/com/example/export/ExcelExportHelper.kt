@@ -72,7 +72,7 @@ object ExcelExportHelper {
 
                         if (isCustomer) {
                             when (tx.type) {
-                                TransactionType.CUSTOMER_NEW_DEBIT, TransactionType.INCOME -> {
+                                TransactionType.CUSTOMER_NEW_DEBIT, TransactionType.INCOME, TransactionType.PRODUCT_SALE -> {
                                     debit = tx.amount
                                     runningBalance += tx.amount
                                 }
@@ -96,7 +96,7 @@ object ExcelExportHelper {
                             }
                         } else {
                             when (tx.type) {
-                                TransactionType.SUPPLIER_NEW_CREDIT, TransactionType.EXPENSE -> {
+                                TransactionType.SUPPLIER_NEW_CREDIT, TransactionType.EXPENSE, TransactionType.PRODUCT_PURCHASE -> {
                                     credit = tx.amount
                                     runningBalance += tx.amount
                                 }
@@ -195,7 +195,7 @@ object ExcelExportHelper {
                         val boxName = tx.cashBoxId?.let { cashBoxes[it]?.name } ?: "-"
                         val desc = tx.description.replace("\"", "\"\"")
 
-                        val isDebit = tx.type in listOf(TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME, TransactionType.CUSTOMER_NEW_DEBIT)
+                        val isDebit = tx.type in listOf(TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME, TransactionType.CUSTOMER_NEW_DEBIT, TransactionType.PRODUCT_SALE)
                         val debit = if (isDebit) tx.amount else 0.0
                         val credit = if (!isDebit) tx.amount else 0.0
                         runningCum += (debit - credit)
@@ -289,14 +289,14 @@ object ExcelExportHelper {
                         partyTx.forEach { tx ->
                             if (isCustomer) {
                                 when (tx.type) {
-                                    TransactionType.CUSTOMER_NEW_DEBIT, TransactionType.INCOME -> partyDebit += tx.amount
+                                    TransactionType.CUSTOMER_NEW_DEBIT, TransactionType.INCOME, TransactionType.PRODUCT_SALE -> partyDebit += tx.amount
                                     TransactionType.CUSTOMER_RECEIPT -> partyCredit += tx.amount
                                     TransactionType.SETTLEMENT -> if (tx.amount >= 0) partyDebit += tx.amount else partyCredit += -tx.amount
                                     else -> partyDebit += tx.amount
                                 }
                             } else {
                                 when (tx.type) {
-                                    TransactionType.SUPPLIER_NEW_CREDIT, TransactionType.EXPENSE -> partyCredit += tx.amount
+                                    TransactionType.SUPPLIER_NEW_CREDIT, TransactionType.EXPENSE, TransactionType.PRODUCT_PURCHASE -> partyCredit += tx.amount
                                     TransactionType.SUPPLIER_PAYMENT -> partyDebit += tx.amount
                                     TransactionType.SETTLEMENT -> if (tx.amount >= 0) partyCredit += tx.amount else partyDebit += -tx.amount
                                     else -> partyCredit += tx.amount

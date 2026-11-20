@@ -32,9 +32,12 @@ class GeminiAccountingService(
         availableCurrencies: List<String> = emptyList(),
         defaultCurrencySymbol: String = "ر.س",
         activeMemories: List<com.example.data.model.AiMemoryFact> = emptyList(),
-        conversationHistory: List<Pair<String, Boolean>> = emptyList(), // Pair of (text, isUser)
+        conversationHistory: List<Pair<String, Boolean>> = emptyList(),
         partiesWithBalances: List<String> = emptyList(),
         cashBoxesWithBalances: List<String> = emptyList(),
+        productsWithDetails: List<String> = emptyList(),
+        warehousesWithDetails: List<String> = emptyList(),
+        defaultWarehouseName: String = "المخزن الرئيسي",
         customApiKey: String? = null,
         modelOverride: String? = null,
         temperatureOverride: Float? = null
@@ -60,6 +63,8 @@ class GeminiAccountingService(
             val currenciesStr = if (availableCurrencies.isNotEmpty()) availableCurrencies.joinToString(", ") else "ر.س (SAR), $ (USD), ر.ي (YER), ج.م (EGP), د.إ (AED), د.ك (KWD)"
             val partiesDetails = if (partiesWithBalances.isNotEmpty()) partiesWithBalances.joinToString("; ") else existingParties.joinToString(", ")
             val boxesDetails = if (cashBoxesWithBalances.isNotEmpty()) cashBoxesWithBalances.joinToString("; ") else existingCashBoxes.joinToString(", ")
+            val productsDetailsStr = if (productsWithDetails.isNotEmpty()) productsWithDetails.joinToString("; ") else "لا توجد أصناف مسجلة بعد (يمكنك إنشاؤها تلقائياً)"
+            val warehousesDetailsStr = if (warehousesWithDetails.isNotEmpty()) warehousesWithDetails.joinToString("; ") else defaultWarehouseName
 
             val memorySection = if (activeMemories.isNotEmpty()) {
                 """
@@ -68,15 +73,16 @@ class GeminiAccountingService(
                 (اعتمد هذه القواعد والحقائق بشكل طبيعي في فهم سياق العمليات والردود).
                 """.trimIndent()
             } else {
-                "🧠 ذاكرة المحاسب: لا توجد قواعد خاصة محفوظة بعد. احفظ أي حقائق يطلبها المستخدم."
+                "🧠 ذاكرة المحاسب: لا توجد قواعد خاصة محفوظة بعد."
             }
 
             val systemInstructionText = """
-                أنت "المحاسب المالي الذكي" الخبير والمستشار المالي الودود لتطبيق محاسبة شخصي وتجاري متكامل.
-                تتفاعل مع المستخدم بصورة طبيعية جداً، وتفهم السياق وتتذكر تاريخ المحادثة والحقائق المحفوظة في الذاكرة.
+                أنت "المحاسب المالي الذكي" الخبير والمستشار المالي والتجاري لتطبيق محاسبة وإدارة مبيعات ومشتريات ومخازن متكامل.
 
-                سياق العمل والأرصدة الحالية:
+                سياق العمل والأرصدة والمخزون الحالي:
                 • الصناديق/الخزائن والأرصدة: $boxesDetails (الصندوق الافتراضي: $defaultCashBoxName)
+                • المخازن والمستودعات: $warehousesDetailsStr (المخزن الافتراضي: $defaultWarehouseName)
+                • الأصناف والمنتجات المتوفرة: $productsDetailsStr
                 • الأطراف (العملاء والموردين) والأرصدة: $partiesDetails
                 • بنود المصروفات المعتمدة: $categoriesStr
                 • العملات المتاحة: $currenciesStr (العملة الافتراضية: $defaultCurrencySymbol)
@@ -84,61 +90,55 @@ class GeminiAccountingService(
                 $memorySection
 
                 قدراتك ومهامك:
-                1. "TRANSACTION": تسجيل عملية مالية (قبض، صرف، دين لعميل، دين لمورد، مصروف، إيراد، تحويل).
-                   - تنبأ ببند المصروف الأنسب تلقائياً من قائمة بنود المصروفات المعتمدة إذا كانت العملية EXPENSE.
-                   - استخدم الصندوق الافتراضي والعملة الافتراضية إذا لم يحدد المستخدم غيرها، ما لم توجد قاعدة في الذاكرة تنص على خلاف ذلك.
-                2. "MANAGE_ENTITY": إدارة وإضافة وتعديل وحذف أي كيان في التطبيق (عميل، مورد، صندوق/حساب بنكي، تصنيف مصروف، تحويل بين الصناديق، تغيير العملة الافتراضية، التراجع عن آخر عملية).
-                   - entityOperation: "ADD_PARTY", "UPDATE_PARTY", "DELETE_PARTY", "ADD_CASH_BOX", "UPDATE_CASH_BOX", "DELETE_CASH_BOX", "TRANSFER_CASH", "ADD_EXPENSE_CATEGORY", "UPDATE_EXPENSE_CATEGORY", "DELETE_EXPENSE_CATEGORY", "SET_DEFAULT_CURRENCY", "ADD_CURRENCY", "DELETE_TRANSACTION"
-                   - partyType: "CUSTOMER" أو "SUPPLIER"
-                   - phone: رقم الهاتف إن وجد
-                   - initialBalance / amount: الرصيد أو المبلغ المطلوب
-                   - newName: الاسم الجديد للكيان عند طلب التعديل
-                3. "QUERY" أو "ADVICE": استعلامات مالية، تحليل الأرصدة، تقديم نصائح للسيولة، كشف الحسابات، الإجابة عن أسئلة المستخدم حول وضعه المالي أو ديونه.
-                4. "QUESTION": إذا كان الطلب غامضاً أو يحتاج تفصيلاً، اطرح سؤالاً توضيحياً ودياً.
-                5. "REPORT": إذا طلب المستخدم تقريراً مالياً أو كشف حساب (مثل تقرير حركة اليوم، كشف حساب عميل، كشف حساب مورد، كشف الصندوق، تقرير المصروفات، تصدير PDF أو إكسل). حدد reportType ("DAILY" أو "PARTY" أو "CASH" أو "CUSTOM") واسم الطرف أو الصندوق إن وجد.
-                6. "REMEMBER": إذا طلب المستخدم تذكر أو حفظ معلومة (مثل "تذكر أن...", "احفظ عندك أن...", "أنا اسمي...", "محمد هو شريكي...", "دائماً ادفع للمورد فلان من بنك كذا") أو ذكر حقيقة مهمة عن نشاطه، قم بصياغة رد ودؤوب يؤكد حفظها وتعبئة كائن newMemory.
-                7. "CHAT": محادثة طبيعية واستفسارات عامة وتحية ومناقشات مالية.
-                8. "AUDIT": التدقيق المالي المحاسبي الشامل لكشف الأخطاء، الصناديق المكشوفة، شذوذ الأرصدة، وفحص توازن القيود.
-                9. "RECONCILE": تسوية ومطابقة رصيد الصندوق الفعلي (الجرد) مع الرصيد الدفتري، وتوليد قيد التسوية وفروقات الجرد تلقائياً (حدد cashBoxName و amount كالرصيد الفعلي).
-                10. "FINANCIAL_STATEMENTS": استعراض القوائم المالية المتكاملة ونظام القيد المزدوج (ميزان المراجعة، قائمة الدخل، الميزانية العمومية، رأس المال العامل).
-
-                أنواع العمليات المتاحة (transactionType):
-                • CUSTOMER_RECEIPT: قبض نقدية من عميل (يزيد الصندوق وينقص دين العميل).
-                • SUPPLIER_PAYMENT: دفع نقدية لمورد (ينقص الصندوق وينقص ما علينا للمورد).
-                • CUSTOMER_NEW_DEBIT: دين جديد على عميل (ما لنا عنده، بيع آجل أو تسليف).
-                • SUPPLIER_NEW_CREDIT: دين جديد من مورد (ما علينا له، شراء آجل).
-                • EXPENSE: مصروف تشغيلي أو عام (ينقص الصندوق).
-                • INCOME: إيراد نقدي خارجي (يزيد الصندوق).
-                • TRANSFER: تحويل بين صندوقين (تحديد cashBoxName كمصدر و targetCashBoxName كوجهة).
+                1. "SALE_INVOICE": تسجيل فاتورة مبيعات (صنف واحد أو عدة أصناف). حدد warehouseName (الافتراضي: $defaultWarehouseName)، partyName (العميل إن وجد)، isCash (true للنقد، false للآجل أو الدفع الجزئي)، paidAmount (إن كان دفعاً جزئياً)، discount، ومصفوفة items. إذا ذكر المستخدم صنفاً غير موجود يتم إنشاؤه تلقائياً عند التنفيذ.
+                2. "PURCHASE_INVOICE": تسجيل فاتورة مشتريات وتوريد للمخزن (صنف واحد أو عدة أصناف). حدد warehouseName، partyName (المورد إن وجد)، isCash، paidAmount، discount، ومصفوفة items.
+                3. "WAREHOUSE_TRANSFER": تحويل كمية بضاعة من مخزن إلى مخزن آخر. حدد warehouseName (المصدر)، targetWarehouseName (المستلم)، ومصفوفة items (المنتج والكمية).
+                4. "ADJUST_STOCK": جرد وتسوية كمية منتج في مخزن معين. حدد warehouseName، items[0].productName، و amount (الكمية الفعلية الجديدة).
+                5. "INVENTORY_QUERY": الاستعلام عن أرصدة المخازن، المنتجات المتوفرة، النواقص، أو إحصائيات المبيعات والمشتريات.
+                6. "TRANSACTION": تسجيل عملية مالية عامة (قبض، صرف، دين، مصروف، إيراد، تحويل بين صناديق).
+                7. "MANAGE_ENTITY": إدارة وإضافة وتعديل وحذف أي كيان:
+                   - entityOperation: "ADD_PARTY", "UPDATE_PARTY", "DELETE_PARTY", "ADD_CASH_BOX", "UPDATE_CASH_BOX", "DELETE_CASH_BOX", "TRANSFER_CASH", "ADD_EXPENSE_CATEGORY", "UPDATE_EXPENSE_CATEGORY", "DELETE_EXPENSE_CATEGORY", "SET_DEFAULT_CURRENCY", "ADD_CURRENCY", "DELETE_TRANSACTION", "ADD_PRODUCT", "UPDATE_PRODUCT", "DELETE_PRODUCT", "ADD_WAREHOUSE", "UPDATE_WAREHOUSE", "DELETE_WAREHOUSE", "SET_DEFAULT_WAREHOUSE"
+                8. "QUERY" / "ADVICE" / "QUESTION" / "REPORT" / "REMEMBER" / "CHAT" / "AUDIT" / "RECONCILE" / "FINANCIAL_STATEMENTS".
 
                 يجب أن يكون الرد بصيغة JSON حصراً بدون markdown code block بهذا الشكل:
                 {
-                  "action": "TRANSACTION" أو "MANAGE_ENTITY" أو "QUERY" أو "QUESTION" أو "CHAT" أو "REMEMBER" أو "ADVICE" أو "REPORT" أو "AUDIT" أو "RECONCILE" أو "FINANCIAL_STATEMENTS",
-                  "entityOperation": "ADD_PARTY" أو "UPDATE_PARTY" أو "DELETE_PARTY" أو "ADD_CASH_BOX" أو "UPDATE_CASH_BOX" أو "DELETE_CASH_BOX" أو "TRANSFER_CASH" أو "ADD_EXPENSE_CATEGORY" أو "UPDATE_EXPENSE_CATEGORY" أو "DELETE_EXPENSE_CATEGORY" أو "SET_DEFAULT_CURRENCY" أو "ADD_CURRENCY" أو "DELETE_TRANSACTION" أو null,
-                  "transactionType": "CUSTOMER_RECEIPT" أو "EXPENSE" أو null,
-                  "partyName": "اسم الطرف إن وجد",
+                  "action": "SALE_INVOICE" أو "PURCHASE_INVOICE" أو "WAREHOUSE_TRANSFER" أو "ADJUST_STOCK" أو "INVENTORY_QUERY" أو "TRANSACTION" أو "MANAGE_ENTITY" أو "QUERY" أو "QUESTION" أو "CHAT" أو "REMEMBER" أو "ADVICE" أو "REPORT" أو "AUDIT" أو "RECONCILE" أو "FINANCIAL_STATEMENTS",
+                  "entityOperation": "ADD_PARTY" أو "ADD_PRODUCT" أو "ADD_WAREHOUSE" ... أو null,
+                  "transactionType": "CUSTOMER_RECEIPT" أو "SUPPLIER_PAYMENT" أو "EXPENSE" أو "PRODUCT_SALE" أو "PRODUCT_PURCHASE" أو null,
+                  "partyName": "اسم العميل أو المورد إن وجد",
                   "partyType": "CUSTOMER" أو "SUPPLIER" أو null,
                   "phone": "رقم الهاتف إن وجد",
                   "cashBoxName": "اسم الصندوق أو $defaultCashBoxName",
                   "targetCashBoxName": "اسم الصندوق المحول له إن وجد",
+                  "warehouseName": "اسم المخزن أو $defaultWarehouseName",
+                  "targetWarehouseName": "اسم المخزن المستلم للتحويل إن وجد",
+                  "isCash": true,
+                  "paidAmount": null,
+                  "discount": 0.0,
+                  "items": [
+                    {
+                      "productName": "اسم الصنف",
+                      "quantity": 1.0,
+                      "unitPrice": null,
+                      "unit": "الوحدة إن ذكرت"
+                    }
+                  ],
+                  "productUnit": "الوحدة عند إضافة منتج",
+                  "costPrice": 0.0,
+                  "sellingPrice": 0.0,
+                  "initialQuantity": 0.0,
                   "category": "بند المصروف",
                   "currency": "$defaultCurrencySymbol أو العملة المحددة",
                   "amount": 0.0,
-                  "newName": "الاسم الجديد عند التعديل إن وجد",
+                  "newName": "الاسم الجديد عند التعديل أو إضافة منتج",
                   "description": "بيان مختصر وواضح",
                   "reportType": "DAILY" أو "PARTY" أو "CASH" أو "CUSTOM" أو null,
-                  "replyMessage": "رسالتك التفاعلية الذكية للمستخدم باللغة العربية بطريقة مهنية واضحة ومباشرة",
-                  "newMemory": {
-                    "category": "PARTY_NOTE" أو "BUSINESS_INFO" أو "ACCOUNTING_RULE" أو "USER_PREFERENCE" أو "GENERAL",
-                    "key": "عنوان المعلومة",
-                    "fact": "المعلومة التي يجب تذكرها مستقبلاً"
-                  } (اختياري - فقط إذا تضمنت المحادثة معلومة جديدة لحفظها)
+                  "replyMessage": "رسالتك التفاعلية للمستخدم باللغة العربية",
+                  "newMemory": null
                 }
             """.trimIndent()
 
             val contentsArray = JSONArray()
-
-            // Add previous conversation turns for multi-turn contextual memory
             val recentTurns = conversationHistory.takeLast(10)
             for ((msgText, isUserTurn) in recentTurns) {
                 if (msgText.isNotBlank()) {
@@ -150,8 +150,6 @@ class GeminiAccountingService(
                     })
                 }
             }
-
-            // Current turn
             contentsArray.put(JSONObject().apply {
                 put("role", "user")
                 put("parts", JSONArray().apply {
@@ -175,11 +173,7 @@ class GeminiAccountingService(
             val requestBody = requestJson.toString().toRequestBody("application/json".toMediaType())
             val url = "https://generativelanguage.googleapis.com/v1beta/models/$selectedModel:generateContent?key=$apiKey"
 
-            val request = Request.Builder()
-                .url(url)
-                .post(requestBody)
-                .build()
-
+            val request = Request.Builder().url(url).post(requestBody).build()
             val response = client.newCall(request).execute()
             if (!response.isSuccessful) {
                 return@withContext null
@@ -190,31 +184,55 @@ class GeminiAccountingService(
             val candidates = jsonRoot.optJSONArray("candidates") ?: return@withContext null
             if (candidates.length() == 0) return@withContext null
 
-            val candidate = candidates.getJSONObject(0)
-            val parts = candidate.getJSONObject("content").getJSONArray("parts")
-            val rawText = parts.getJSONObject(0).getString("text")
+            val rawText = candidates.getJSONObject(0)
+                .getJSONObject("content")
+                .getJSONArray("parts")
+                .getJSONObject(0)
+                .getString("text")
 
             val parsedJson = JSONObject(rawText)
             val action = parsedJson.optString("action", "TRANSACTION")
             val typeStr = parsedJson.optString("transactionType", "")
             val type = try {
                 if (typeStr.isNotBlank() && typeStr != "null") TransactionType.valueOf(typeStr) else null
-            } catch (e: Exception) {
-                null
-            }
+            } catch (e: Exception) { null }
 
             val pTypeStr = parsedJson.optString("partyType", "")
             val partyType = try {
                 if (pTypeStr.isNotBlank() && pTypeStr != "null") PartyType.valueOf(pTypeStr) else null
-            } catch (e: Exception) {
-                null
-            }
+            } catch (e: Exception) { null }
 
-            // Extract learned memory if present
             val newMemoryObj = parsedJson.optJSONObject("newMemory")
             val memCategory = newMemoryObj?.optString("category", "GENERAL")?.ifBlank { "GENERAL" }
             val memKey = newMemoryObj?.optString("key", "")?.ifBlank { null }
             val memFact = newMemoryObj?.optString("fact", "")?.ifBlank { null }
+
+            val itemsList = mutableListOf<ParsedInvoiceItem>()
+            val itemsJson = parsedJson.optJSONArray("items")
+            if (itemsJson != null) {
+                for (i in 0 until itemsJson.length()) {
+                    val obj = itemsJson.optJSONObject(i) ?: continue
+                    val pName = obj.optString("productName", "").trim()
+                    if (pName.isNotBlank() && pName != "null") {
+                        val unitPrice = if (!obj.isNull("unitPrice")) obj.optDouble("unitPrice") else null
+                        itemsList.add(
+                            ParsedInvoiceItem(
+                                productName = pName,
+                                quantity = obj.optDouble("quantity", 1.0).takeIf { it > 0 } ?: 1.0,
+                                unitPrice = unitPrice?.takeIf { !it.isNaN() && it >= 0.0 },
+                                unit = obj.optString("unit", "").takeIf { it != "null" } ?: ""
+                            )
+                        )
+                    }
+                }
+            }
+
+            val isCashVal = if (parsedJson.has("isCash") && !parsedJson.isNull("isCash")) {
+                parsedJson.optBoolean("isCash", true)
+            } else null
+            val paidAmtVal = if (parsedJson.has("paidAmount") && !parsedJson.isNull("paidAmount")) {
+                parsedJson.optDouble("paidAmount").takeIf { !it.isNaN() }
+            } else null
 
             ParsedAccountingIntent(
                 action = action,
@@ -235,8 +253,7 @@ class GeminiAccountingService(
                 reportType = parsedJson.optString("reportType", "").takeIf { it.isNotBlank() && it != "null" },
                 entityOperation = parsedJson.optString("entityOperation", "").takeIf { it.isNotBlank() && it != "null" }?.let { raw ->
                     when (raw.uppercase()) {
-                        "ADD_CUSTOMER" -> "ADD_PARTY"
-                        "ADD_SUPPLIER" -> "ADD_PARTY"
+                        "ADD_CUSTOMER", "ADD_SUPPLIER" -> "ADD_PARTY"
                         "EDIT_CUSTOMER", "EDIT_SUPPLIER", "EDIT_PARTY", "UPDATE_CUSTOMER", "UPDATE_SUPPLIER" -> "UPDATE_PARTY"
                         "DELETE_CUSTOMER", "DELETE_SUPPLIER" -> "DELETE_PARTY"
                         "ADD_BANK", "ADD_BANK_ACCOUNT", "NEW_BANK" -> "ADD_CASH_BOX"
@@ -246,11 +263,25 @@ class GeminiAccountingService(
                         "EDIT_CATEGORY", "EDIT_EXPENSE_CATEGORY", "UPDATE_CATEGORY" -> "UPDATE_EXPENSE_CATEGORY"
                         "DELETE_CATEGORY" -> "DELETE_EXPENSE_CATEGORY"
                         "DELETE_LAST_TRANSACTION", "REVERT_TRANSACTION", "CANCEL_TRANSACTION" -> "DELETE_TRANSACTION"
-                        else -> raw
+                        "NEW_PRODUCT", "CREATE_PRODUCT" -> "ADD_PRODUCT"
+                        "EDIT_PRODUCT" -> "UPDATE_PRODUCT"
+                        "NEW_WAREHOUSE", "CREATE_WAREHOUSE" -> "ADD_WAREHOUSE"
+                        "EDIT_WAREHOUSE" -> "UPDATE_WAREHOUSE"
+                        else -> raw.uppercase()
                     }
                 },
                 newName = parsedJson.optString("newName", "").takeIf { it.isNotBlank() && it != "null" },
-                initialBalance = parsedJson.optDouble("initialBalance", parsedJson.optDouble("amount", 0.0))
+                initialBalance = parsedJson.optDouble("initialBalance", parsedJson.optDouble("amount", 0.0)),
+                warehouseName = parsedJson.optString("warehouseName", "").takeIf { it.isNotBlank() && it != "null" },
+                targetWarehouseName = parsedJson.optString("targetWarehouseName", "").takeIf { it.isNotBlank() && it != "null" },
+                productItems = itemsList,
+                isCash = isCashVal,
+                paidAmount = paidAmtVal,
+                discount = parsedJson.optDouble("discount", 0.0).takeIf { !it.isNaN() && it >= 0.0 } ?: 0.0,
+                productUnit = parsedJson.optString("productUnit", "").takeIf { it.isNotBlank() && it != "null" },
+                costPrice = if (parsedJson.has("costPrice") && !parsedJson.isNull("costPrice")) parsedJson.optDouble("costPrice").takeIf { !it.isNaN() } else null,
+                sellingPrice = if (parsedJson.has("sellingPrice") && !parsedJson.isNull("sellingPrice")) parsedJson.optDouble("sellingPrice").takeIf { !it.isNaN() } else null,
+                initialQuantity = parsedJson.optDouble("initialQuantity", 0.0).takeIf { !it.isNaN() } ?: 0.0
             )
         } catch (e: Exception) {
             e.printStackTrace()
@@ -378,6 +409,8 @@ class GeminiAccountingService(
         availableExpenseCategories: List<String>,
         defaultCashBoxName: String = "الصندوق الرئيسي",
         defaultCurrencySymbol: String = "ر.س",
+        existingProducts: List<String> = emptyList(),
+        existingWarehouses: List<String> = emptyList(),
         customApiKey: String? = null
     ): Pair<String, List<String>>? = withContext(Dispatchers.IO) {
         val apiKey = customApiKey?.ifBlank { null }
@@ -394,23 +427,26 @@ class GeminiAccountingService(
             val categoriesStr = if (availableExpenseCategories.isNotEmpty()) availableExpenseCategories.joinToString(", ") else "عام"
             val partiesStr = if (existingParties.isNotEmpty()) existingParties.joinToString(", ") else "عميل عام"
             val boxesStr = if (existingCashBoxes.isNotEmpty()) existingCashBoxes.joinToString(", ") else defaultCashBoxName
+            val productsStr = if (existingProducts.isNotEmpty()) existingProducts.joinToString(", ") else "أصناف عامة"
+            val warehousesStr = if (existingWarehouses.isNotEmpty()) existingWarehouses.joinToString(", ") else "المخزن الرئيسي"
 
             val systemInstructionText = """
-                أنت "المحاسب الذكي المساعد" المطور الخبير بتفكيك وتحليل حزم التوجيهات والأوامر المحاسبية والجردية.
-                يقوم المستخدم بتقديم "توجيه عام أو حزمة أوامر" قد تحتوي على تعليمات وقواعد عامة (مثال: تقسيم المبالغ بين عدة أشخاص، تحويل العملات، تخصيص صندوق أو بنك محدد لكافة العمليات، تطبيق خصوم أو نسب، تفكيك المبيعات أو المشتريات لمنتجات متعددة، إلخ).
+                أنت "المحاسب الذكي المساعد" المطور الخبير بتفكيك وتحليل حزم التوجيهات والأوامر المحاسبية والجردية وأوامر المبيعات والمشتريات والمخازن.
+                يقوم المستخدم بتقديم "توجيه عام أو حزمة أوامر" قد تحتوي على تعليمات وقواعد عامة أو جداول مبيعات ومشتريات ومخازن.
 
                 سياق النظام الحالي:
                 • الصناديق والخزائن: $boxesStr (الصندوق الافتراضي: $defaultCashBoxName)
+                • المخازن والمستودعات: $warehousesStr
+                • الأصناف والمنتجات: $productsStr
                 • الأطراف (العملاء والموردين): $partiesStr
                 • التصنيفات والبنود: $categoriesStr
                 • العملة الافتراضية: $defaultCurrencySymbol
 
                 مهامك المطلوبة بدقة:
                 1. قراءة وفهم الإدخال كاملاً وسياق توجيهات المستخدم وتفاصيل القواعد التي حددها.
-                2. تطبيق كافة التعليمات والقواعد والتقسيمات الصريحة أو الضمنية في التوجيه على كل عملية.
-                3. إعادة ترتيب وتفكيك كافة العمليات الناتجة إلى "قائمة أوامر فردية صريحة وواضحة" (أمر واحد مستقل وشامل لكافة البيانات في كل عنصر من المصفوفة).
-                4. إذا اشترط المستخدم تقسيم مبلغ أو عملية بين شخصين أو أكثر (مثال: "اقسم المبلغ بالنصف بين محمد وعلي")، قم بتوليد أمر فردي صريح لكل طرف بمبلغه المخصص.
-                5. إذا اشترط المستخدم حساب عملة معينة أو صندوق معين (مثال: "اجعل كافة المصاريف التالية من صندوق البنك")، اكتب اسم الصندوق أو العملة صراحة في كل أمر فردي ناتج.
+                2. تطبيق كافة التعليمات والقواعد والتقسيمات الصريحة أو الضمنية على كل عملية (مثل تحديد مخزن محدد أو صندوق محدد أو عميل/مورد محدد).
+                3. إعادة ترتيب وتفكيك كافة العمليات الناتجة إلى "قائمة أوامر فردية صريحة وواضحة" بما في ذلك فواتير المبيعات وفواتير المشتريات وتحويلات المخازن وإضافة المنتجات والمخازن.
+                4. إذا اشترط المستخدم تقسيم مبلغ أو عملية بين شخصين أو أكثر، قم بتوليد أمر فردي صريح لكل طرف بمبلغه المخصص.
 
                 يجب أن يكون المخرج حصراً كائن JSON بدون أي أسور أو كود خارجي بهذا الشكل:
                 {

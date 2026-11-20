@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.model.InvoiceType
 import com.example.data.model.TransactionRecord
 import com.example.data.model.TransactionType
 import com.example.ui.components.AddTransactionDialog
@@ -24,6 +25,7 @@ import com.example.ui.components.ReconcileCashBoxDialog
 import com.example.ui.components.TransactionDetailsDialog
 import com.example.ui.components.TransferCashDialog
 import com.example.ui.components.VoiceTransactionDialog
+import com.example.ui.components.commerce.CreateInvoiceDialog
 import com.example.ui.components.dashboard.BudgetOverviewSection
 import com.example.ui.components.dashboard.DashboardHeroBanner
 import com.example.ui.components.dashboard.DashboardSummaryCards
@@ -31,6 +33,7 @@ import com.example.ui.components.dashboard.FinancialHealthCard
 import com.example.ui.components.dashboard.FinancialInsightsCard
 import com.example.ui.components.dashboard.QuickActionsGrid
 import com.example.ui.components.dashboard.RecentTransactionsSection
+import com.example.ui.components.inventory.WarehouseTransferDialog
 import com.example.ui.viewmodel.AccountingViewModel
 
 @Composable
@@ -39,7 +42,10 @@ fun DashboardScreen(
     onNavigateToAi: () -> Unit,
     onNavigateToParties: () -> Unit,
     onNavigateToCashBoxes: () -> Unit,
-    onNavigateToTransactions: () -> Unit
+    onNavigateToTransactions: () -> Unit,
+    onNavigateToSales: () -> Unit = {},
+    onNavigateToPurchases: () -> Unit = {},
+    onNavigateToWarehouses: () -> Unit = {}
 ) {
     val summary by viewModel.summary.collectAsStateWithLifecycle()
     val financialHealth by viewModel.financialHealth.collectAsStateWithLifecycle()
@@ -52,6 +58,14 @@ fun DashboardScreen(
     val expenseCategories by viewModel.expenseCategories.collectAsStateWithLifecycle()
     val activeMemoriesCount by viewModel.activeMemoriesCount.collectAsStateWithLifecycle()
 
+    val totalSalesRevenue by viewModel.totalSalesRevenue.collectAsStateWithLifecycle()
+    val totalSalesGrossProfit by viewModel.totalSalesGrossProfit.collectAsStateWithLifecycle()
+    val totalPurchasesAmount by viewModel.totalPurchasesAmount.collectAsStateWithLifecycle()
+    val totalInventoryCostValue by viewModel.totalInventoryCostValue.collectAsStateWithLifecycle()
+    val warehouses by viewModel.warehouses.collectAsStateWithLifecycle()
+    val warehouseStocks by viewModel.warehouseStocks.collectAsStateWithLifecycle()
+    val products by viewModel.products.collectAsStateWithLifecycle()
+
     var showAddDialog by remember { mutableStateOf(false) }
     var showVoiceDialog by remember { mutableStateOf(false) }
     var showTransferDialog by remember { mutableStateOf(false) }
@@ -59,6 +73,8 @@ fun DashboardScreen(
     var showBudgetsDialog by remember { mutableStateOf(false) }
     var showReconcileDialog by remember { mutableStateOf(false) }
     var showBatchDialog by remember { mutableStateOf(false) }
+    var invoiceDialogType by remember { mutableStateOf<InvoiceType?>(null) }
+    var showWarehouseTransferDialog by remember { mutableStateOf(false) }
     var dialogInitialType by remember { mutableStateOf(TransactionType.CUSTOMER_RECEIPT) }
     var selectedTxForDetails by remember { mutableStateOf<TransactionRecord?>(null) }
 
@@ -69,7 +85,6 @@ fun DashboardScreen(
         contentPadding = PaddingValues(top = 12.dp, bottom = 84.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // 1. Hero Banner with AI & Mic
         item {
             DashboardHeroBanner(
                 activeMemoriesCount = activeMemoriesCount,
@@ -79,23 +94,27 @@ fun DashboardScreen(
             )
         }
 
-        // 2. Financial Summary Cards (Net Worth, Cash, Receivables, Payables)
         item {
             DashboardSummaryCards(
                 summary = summary,
+                totalSalesRevenue = totalSalesRevenue,
+                totalSalesGrossProfit = totalSalesGrossProfit,
+                totalPurchasesAmount = totalPurchasesAmount,
+                totalInventoryCostValue = totalInventoryCostValue,
+                warehousesCount = warehouses.size,
+                productsCount = products.size,
                 onNavigateToCashBoxes = onNavigateToCashBoxes,
-                onNavigateToParties = onNavigateToParties
+                onNavigateToParties = onNavigateToParties,
+                onNavigateToSales = onNavigateToSales,
+                onNavigateToPurchases = onNavigateToPurchases,
+                onNavigateToWarehouses = onNavigateToWarehouses
             )
         }
 
-        // 3. Financial Health Meter (0-100 Score & Assets/Liabilities)
         item {
-            FinancialHealthCard(
-                financialHealth = financialHealth
-            )
+            FinancialHealthCard(financialHealth = financialHealth)
         }
 
-        // 4. Financial Insights (Runway & Smart AI Advisory Tip)
         item {
             FinancialInsightsCard(
                 cashRunway = cashRunway,
@@ -104,7 +123,6 @@ fun DashboardScreen(
             )
         }
 
-        // 5. Daily Cash Flow Overview & Analytics
         item {
             DailyOverviewSection(
                 transactions = allTransactions,
@@ -112,13 +130,15 @@ fun DashboardScreen(
             )
         }
 
-        // 6. Fast Quick Actions Grid (6 Actions)
         item {
             QuickActionsGrid(
                 onActionClick = { type ->
                     dialogInitialType = type
                     showAddDialog = true
                 },
+                onSaleInvoiceClick = { invoiceDialogType = InvoiceType.SALE },
+                onPurchaseInvoiceClick = { invoiceDialogType = InvoiceType.PURCHASE },
+                onWarehouseTransferClick = { showWarehouseTransferDialog = true },
                 onTransferClick = { showTransferDialog = true },
                 onVoiceClick = { showVoiceDialog = true },
                 onReconcileClick = { showReconcileDialog = true },
@@ -127,7 +147,6 @@ fun DashboardScreen(
             )
         }
 
-        // 7. Monthly Budgets Overview
         item {
             BudgetOverviewSection(
                 expenseCategories = expenseCategories,
@@ -137,7 +156,6 @@ fun DashboardScreen(
             )
         }
 
-        // 8. Recent Transactions with Fast Filters
         item {
             RecentTransactionsSection(
                 recentTransactions = recentTransactions,
@@ -151,7 +169,6 @@ fun DashboardScreen(
         }
     }
 
-    // Dialogs
     selectedTxForDetails?.let { tx ->
         val party = parties.firstOrNull { it.id == tx.partyId }
         val box = cashBoxes.firstOrNull { it.id == tx.cashBoxId }
@@ -162,6 +179,40 @@ fun DashboardScreen(
             currencySymbol = summary.currencySymbol,
             onDelete = { viewModel.deleteTransaction(tx) },
             onDismiss = { selectedTxForDetails = null }
+        )
+    }
+
+    invoiceDialogType?.let { type ->
+        CreateInvoiceDialog(
+            invoiceType = type,
+            products = products,
+            warehouses = warehouses,
+            warehouseStocks = warehouseStocks,
+            parties = parties,
+            cashBoxes = cashBoxes,
+            currencySymbol = summary.currencySymbol,
+            onDismiss = { invoiceDialogType = null },
+            onConfirm = { lines, warehouseId, partyId, cashBoxId, discount, paidAmount, isCash, note ->
+                if (type == InvoiceType.SALE) {
+                    viewModel.createSaleInvoice(lines, warehouseId, partyId, cashBoxId, discount, paidAmount, isCash, note)
+                } else {
+                    viewModel.createPurchaseInvoice(lines, warehouseId, partyId, cashBoxId, discount, paidAmount, isCash, note)
+                }
+                invoiceDialogType = null
+            }
+        )
+    }
+
+    if (showWarehouseTransferDialog) {
+        WarehouseTransferDialog(
+            products = products,
+            warehouses = warehouses,
+            warehouseStocks = warehouseStocks,
+            onDismiss = { showWarehouseTransferDialog = false },
+            onConfirm = { prodId, fromId, toId, qty, note ->
+                viewModel.transferWarehouseStock(prodId, fromId, toId, qty, note)
+                showWarehouseTransferDialog = false
+            }
         )
     }
 

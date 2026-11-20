@@ -11,7 +11,9 @@ enum class TransactionType(val titleAr: String) {
     EXPENSE("مصروف"),
     INCOME("إيراد نقدي"),
     TRANSFER("تحويل بين الصناديق"),
-    SETTLEMENT("تسوية رصيد")
+    SETTLEMENT("تسوية رصيد"),
+    PRODUCT_SALE("فاتورة مبيعات"),
+    PRODUCT_PURCHASE("فاتورة مشتريات")
 }
 
 @Entity(tableName = "transactions")
@@ -26,6 +28,7 @@ data class TransactionRecord(
     val category: String = "",          // e.g. Expense category name (إيجار, وقود...)
     val currency: String = "",          // e.g. "ر.س", "SAR"
     val description: String = "",
+    val invoiceId: Long? = null,
     val timestamp: Long = System.currentTimeMillis(),
     val isAiGenerated: Boolean = false
 )

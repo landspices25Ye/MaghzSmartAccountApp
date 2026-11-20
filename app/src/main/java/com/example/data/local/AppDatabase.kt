@@ -4,26 +4,27 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.data.model.AiChatMessageEntity
 import com.example.data.model.AiMemoryFact
 import com.example.data.model.AppCurrency
 import com.example.data.model.CashBox
 import com.example.data.model.ExpenseCategory
+import com.example.data.model.InventoryMovement
+import com.example.data.model.Invoice
+import com.example.data.model.InvoiceLineItem
+import com.example.data.model.JournalEntry
+import com.example.data.model.JournalLineItem
 import com.example.data.model.Party
+import com.example.data.model.Product
 import com.example.data.model.ReportTemplate
 import com.example.data.model.TransactionRecord
+import com.example.data.model.Warehouse
+import com.example.data.model.WarehouseStock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-
-import com.example.data.model.JournalEntry
-import com.example.data.model.JournalLineItem
-import com.example.data.local.JournalEntryDao
-import com.example.data.model.Product
-import com.example.data.model.InventoryMovement
-import com.example.data.local.ProductDao
-import com.example.data.local.InventoryMovementDao
 
 @Database(
     entities = [
@@ -38,9 +39,13 @@ import com.example.data.local.InventoryMovementDao
         JournalEntry::class,
         JournalLineItem::class,
         Product::class,
-        InventoryMovement::class
+        InventoryMovement::class,
+        Warehouse::class,
+        WarehouseStock::class,
+        Invoice::class,
+        InvoiceLineItem::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -55,10 +60,109 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun journalEntryDao(): JournalEntryDao
     abstract fun productDao(): ProductDao
     abstract fun inventoryMovementDao(): InventoryMovementDao
+    abstract fun warehouseDao(): WarehouseDao
+    abstract fun warehouseStockDao(): WarehouseStockDao
+    abstract fun invoiceDao(): InvoiceDao
 
     companion object {
         @Volatile
         private var INSTANCE: AppDatabase? = null
+
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE transactions ADD COLUMN invoiceId INTEGER")
+                db.execSQL("ALTER TABLE inventory_movements ADD COLUMN warehouseId INTEGER")
+                db.execSQL("ALTER TABLE inventory_movements ADD COLUMN warehouseName TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE inventory_movements ADD COLUMN targetWarehouseId INTEGER")
+                db.execSQL("ALTER TABLE inventory_movements ADD COLUMN targetWarehouseName TEXT")
+                db.execSQL("ALTER TABLE inventory_movements ADD COLUMN invoiceId INTEGER")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `warehouses` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `location` TEXT NOT NULL,
+                        `managerName` TEXT NOT NULL,
+                        `isDefault` INTEGER NOT NULL,
+                        `note` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `warehouse_stocks` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `warehouseId` INTEGER NOT NULL,
+                        `productId` INTEGER NOT NULL,
+                        `quantity` REAL NOT NULL,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_warehouse_stocks_warehouseId_productId` ON `warehouse_stocks` (`warehouseId`, `productId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_warehouse_stocks_productId` ON `warehouse_stocks` (`productId`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `invoices` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `invoiceNumber` TEXT NOT NULL,
+                        `type` TEXT NOT NULL,
+                        `partyId` INTEGER,
+                        `partyName` TEXT,
+                        `warehouseId` INTEGER NOT NULL,
+                        `warehouseName` TEXT NOT NULL,
+                        `cashBoxId` INTEGER,
+                        `subtotal` REAL NOT NULL,
+                        `discount` REAL NOT NULL,
+                        `totalAmount` REAL NOT NULL,
+                        `paidAmount` REAL NOT NULL,
+                        `remainingAmount` REAL NOT NULL,
+                        `paymentStatus` TEXT NOT NULL,
+                        `totalCostOfGoods` REAL NOT NULL,
+                        `transactionId` INTEGER,
+                        `note` TEXT NOT NULL,
+                        `isAiGenerated` INTEGER NOT NULL,
+                        `timestamp` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_invoices_invoiceNumber` ON `invoices` (`invoiceNumber`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_invoices_transactionId` ON `invoices` (`transactionId`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `invoice_line_items` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `invoiceId` INTEGER NOT NULL,
+                        `productId` INTEGER NOT NULL,
+                        `productName` TEXT NOT NULL,
+                        `unit` TEXT NOT NULL,
+                        `quantity` REAL NOT NULL,
+                        `unitPrice` REAL NOT NULL,
+                        `costPriceAtTime` REAL NOT NULL,
+                        `lineTotal` REAL NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_invoice_line_items_invoiceId` ON `invoice_line_items` (`invoiceId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_invoice_line_items_productId` ON `invoice_line_items` (`productId`)")
+
+                val now = System.currentTimeMillis()
+                db.execSQL(
+                    "INSERT INTO warehouses (name, location, managerName, isDefault, note, createdAt) VALUES ('المخزن الرئيسي', 'المقر الرئيسي', '', 1, 'المستودع الافتراضي الأساسي', $now)"
+                )
+                db.execSQL(
+                    """
+                    INSERT OR IGNORE INTO warehouse_stocks (warehouseId, productId, quantity, updatedAt)
+                    SELECT (SELECT id FROM warehouses WHERE isDefault = 1 LIMIT 1), id, quantity, $now FROM products
+                    """.trimIndent()
+                )
+            }
+        }
 
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
@@ -67,11 +171,11 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "smart_accountant.db"
                 )
+                    .addMigrations(MIGRATION_7_8)
                     .fallbackToDestructiveMigration(dropAllTables = false)
                     .addCallback(object : Callback() {
                         override fun onCreate(db: SupportSQLiteDatabase) {
                             super.onCreate(db)
-                            // Seed default cash box, currencies, expense categories, and report templates
                             CoroutineScope(Dispatchers.IO).launch {
                                 val database = getInstance(context)
                                 database.cashBoxDao().insert(
@@ -80,6 +184,15 @@ abstract class AppDatabase : RoomDatabase() {
                                         balance = 0.0,
                                         isDefault = true,
                                         note = "الصندوق النقدي الأساسي"
+                                    )
+                                )
+
+                                val defaultWarehouseId = database.warehouseDao().insert(
+                                    Warehouse(
+                                        name = "المخزن الرئيسي",
+                                        location = "المقر الرئيسي",
+                                        isDefault = true,
+                                        note = "المستودع الافتراضي الأساسي"
                                     )
                                 )
 
@@ -117,7 +230,7 @@ abstract class AppDatabase : RoomDatabase() {
                                         name = "تقرير ديون العملاء (ما لي)",
                                         datePreset = "ALL",
                                         accountScope = "CUSTOMERS_ALL",
-                                        transactionTypes = "CUSTOMER_RECEIPT,CUSTOMER_NEW_DEBIT"
+                                        transactionTypes = "CUSTOMER_RECEIPT,CUSTOMER_NEW_DEBIT,PRODUCT_SALE"
                                     )
                                 )
                                 database.reportTemplateDao().insert(
@@ -125,7 +238,7 @@ abstract class AppDatabase : RoomDatabase() {
                                         name = "تقرير التزامات الموردين (ما علي)",
                                         datePreset = "ALL",
                                         accountScope = "SUPPLIERS_ALL",
-                                        transactionTypes = "SUPPLIER_PAYMENT,SUPPLIER_NEW_CREDIT"
+                                        transactionTypes = "SUPPLIER_PAYMENT,SUPPLIER_NEW_CREDIT,PRODUCT_PURCHASE"
                                     )
                                 )
                                 database.reportTemplateDao().insert(
@@ -141,11 +254,11 @@ abstract class AppDatabase : RoomDatabase() {
                                         name = "حركة المقبوضات النقدية الأسبوعية",
                                         datePreset = "THIS_WEEK",
                                         accountScope = "CASH_ALL",
-                                        transactionTypes = "CUSTOMER_RECEIPT,INCOME"
+                                        transactionTypes = "CUSTOMER_RECEIPT,INCOME,PRODUCT_SALE"
                                     )
                                 )
 
-                                // Seed Initial Sample Products
+                                // Seed Initial Sample Products + Stock in Default Warehouse
                                 val initialProducts = listOf(
                                     Product(
                                         name = "قهوة عربية مختصة",
@@ -181,7 +294,16 @@ abstract class AppDatabase : RoomDatabase() {
                                         note = "زعفران نقي عالي الجودة"
                                     )
                                 )
-                                initialProducts.forEach { database.productDao().insert(it) }
+                                initialProducts.forEach { product ->
+                                    val productId = database.productDao().insert(product)
+                                    database.warehouseStockDao().upsert(
+                                        WarehouseStock(
+                                            warehouseId = defaultWarehouseId,
+                                            productId = productId,
+                                            quantity = product.quantity
+                                        )
+                                    )
+                                }
                             }
                         }
                     }).build()

@@ -153,8 +153,10 @@ fun TransactionsScreen(viewModel: AccountingViewModel) {
         if (selectedCategoryFilter != "الكل") {
             list = list.filter { tx ->
                 when (selectedCategoryFilter) {
-                    "مقبوضات" -> tx.type == TransactionType.CUSTOMER_RECEIPT || tx.type == TransactionType.INCOME
-                    "مدفوعات" -> tx.type == TransactionType.SUPPLIER_PAYMENT || tx.type == TransactionType.EXPENSE
+                    "مبيعات" -> tx.type == TransactionType.PRODUCT_SALE
+                    "مشتريات" -> tx.type == TransactionType.PRODUCT_PURCHASE
+                    "مقبوضات" -> tx.type == TransactionType.CUSTOMER_RECEIPT || tx.type == TransactionType.INCOME || tx.type == TransactionType.PRODUCT_SALE
+                    "مدفوعات" -> tx.type == TransactionType.SUPPLIER_PAYMENT || tx.type == TransactionType.EXPENSE || tx.type == TransactionType.PRODUCT_PURCHASE
                     "ديون" -> tx.type == TransactionType.CUSTOMER_NEW_DEBIT || tx.type == TransactionType.SUPPLIER_NEW_CREDIT
                     "مصروفات" -> tx.type == TransactionType.EXPENSE
                     "تحويلات" -> tx.type == TransactionType.TRANSFER
@@ -177,8 +179,8 @@ fun TransactionsScreen(viewModel: AccountingViewModel) {
         list.forEach { tx ->
             total += tx.amount
             when (tx.type) {
-                TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME -> inflow += tx.amount
-                TransactionType.SUPPLIER_PAYMENT, TransactionType.EXPENSE -> outflow += tx.amount
+                TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME, TransactionType.PRODUCT_SALE -> inflow += tx.amount
+                TransactionType.SUPPLIER_PAYMENT, TransactionType.EXPENSE, TransactionType.PRODUCT_PURCHASE -> outflow += tx.amount
                 else -> {}
             }
         }
@@ -384,7 +386,7 @@ fun TransactionsScreen(viewModel: AccountingViewModel) {
                     .padding(horizontal = 16.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                val filters = listOf("الكل", "مقبوضات", "مدفوعات", "ديون", "مصروفات", "تحويلات")
+                val filters = listOf("الكل", "مبيعات", "مشتريات", "مقبوضات", "مدفوعات", "ديون", "مصروفات", "تحويلات")
                 items(filters) { filter ->
                     FilterChip(
                         selected = selectedCategoryFilter == filter,

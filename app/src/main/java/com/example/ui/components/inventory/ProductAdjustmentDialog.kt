@@ -18,9 +18,14 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -33,7 +38,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -41,24 +45,47 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.data.model.Product
+import com.example.data.model.Warehouse
+import com.example.data.model.WarehouseStock
 import com.example.ui.theme.MoneyExpenseRed
 import com.example.ui.theme.MoneyIncomeGreen
 import com.example.ui.theme.PrimaryGreen
 import java.text.DecimalFormat
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProductAdjustmentDialog(
     product: Product,
+    warehouses: List<Warehouse> = emptyList(),
+    warehouseStocks: List<WarehouseStock> = emptyList(),
     onDismiss: () -> Unit,
-    onConfirm: (newPhysicalQuantity: Double, note: String) -> Unit
+    onConfirm: (newPhysicalQuantity: Double, note: String, warehouseId: Long?) -> Unit
 ) {
     val decimalFormat = remember { DecimalFormat("#,##0.##") }
 
-    var physicalQtyText by remember { mutableStateOf(product.quantity.toString()) }
+    var selectedWarehouseId by remember(warehouses) {
+        mutableStateOf(warehouses.firstOrNull { it.isDefault }?.id ?: warehouses.firstOrNull()?.id)
+    }
+    var warehouseExpanded by remember { mutableStateOf(false) }
+
+    val bookQuantityInSelectedWh by remember(selectedWarehouseId, warehouseStocks, product) {
+        derivedStateOf {
+            val wId = selectedWarehouseId ?: return@derivedStateOf product.quantity
+            val hasRecords = warehouseStocks.any { it.productId == product.id }
+            if (hasRecords) {
+                warehouseStocks.firstOrNull { it.warehouseId == wId && it.productId == product.id }?.quantity ?: 0.0
+            } else {
+                val isDef = warehouses.firstOrNull { it.id == wId }?.isDefault == true
+                if (isDef) product.quantity else 0.0
+            }
+        }
+    }
+
+    var physicalQtyText by remember(selectedWarehouseId) { mutableStateOf(bookQuantityInSelectedWh.toString()) }
     var note by remember { mutableStateOf("تسوية جرد فعلي للمستودع") }
 
-    val physicalQty by remember { derivedStateOf { physicalQtyText.toDoubleOrNull() ?: product.quantity } }
-    val diffQuantity by remember { derivedStateOf { physicalQty - product.quantity } }
+    val physicalQty by remember { derivedStateOf { physicalQtyText.toDoubleOrNull() ?: bookQuantityInSelectedWh } }
+    val diffQuantity by remember { derivedStateOf { physicalQty - bookQuantityInSelectedWh } }
 
     Dialog(onDismissRequest = onDismiss) {
         Card(
@@ -75,7 +102,6 @@ fun ProductAdjustmentDialog(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Header
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -104,7 +130,7 @@ fun ProductAdjustmentDialog(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "الكمية الدفترية المسجلة: ${decimalFormat.format(product.quantity)} ${product.unit}",
+                                text = "الرصيد الدفتري بالمخزن المختار: ${decimalFormat.format(bookQuantityInSelectedWh)} ${product.unit}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.outline
                             )
@@ -116,7 +142,37 @@ fun ProductAdjustmentDialog(
                     }
                 }
 
-                // New Physical Quantity Input
+                if (warehouses.isNotEmpty()) {
+                    ExposedDropdownMenuBox(
+                        expanded = warehouseExpanded,
+                        onExpandedChange = { warehouseExpanded = it }
+                    ) {
+                        val whName = warehouses.firstOrNull { it.id == selectedWarehouseId }?.name ?: "المخزن الرئيسي"
+                        OutlinedTextField(
+                            value = whName,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("المخزن المراد جرده") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = warehouseExpanded) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        ExposedDropdownMenu(expanded = warehouseExpanded, onDismissRequest = { warehouseExpanded = false }) {
+                            warehouses.forEach { wh ->
+                                DropdownMenuItem(
+                                    text = { Text(wh.name) },
+                                    onClick = {
+                                        selectedWarehouseId = wh.id
+                                        warehouseExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
                 OutlinedTextField(
                     value = physicalQtyText,
                     onValueChange = { physicalQtyText = it },
@@ -129,7 +185,6 @@ fun ProductAdjustmentDialog(
                     shape = RoundedCornerShape(12.dp)
                 )
 
-                // Variance Card
                 val diffColor = if (Math.abs(diffQuantity) < 0.001) PrimaryGreen else if (diffQuantity > 0) MoneyIncomeGreen else MoneyExpenseRed
                 Surface(
                     color = diffColor.copy(alpha = 0.12f),
@@ -155,7 +210,6 @@ fun ProductAdjustmentDialog(
                     }
                 }
 
-                // Note
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
@@ -167,7 +221,6 @@ fun ProductAdjustmentDialog(
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                // Actions
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -182,7 +235,7 @@ fun ProductAdjustmentDialog(
 
                     Button(
                         onClick = {
-                            onConfirm(physicalQty, note.trim())
+                            onConfirm(physicalQty, note.trim(), selectedWarehouseId)
                             onDismiss()
                         },
                         modifier = Modifier

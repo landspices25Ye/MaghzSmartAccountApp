@@ -46,6 +46,9 @@ interface TransactionDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(list: List<TransactionRecord>)
 
+    @Query("UPDATE transactions SET invoiceId = :invoiceId WHERE id = :transactionId")
+    suspend fun updateInvoiceId(transactionId: Long, invoiceId: Long)
+
     @Delete
     suspend fun delete(transaction: TransactionRecord)
 

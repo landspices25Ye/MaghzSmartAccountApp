@@ -90,6 +90,8 @@ fun TransactionDetailsDialog(
         TransactionType.CUSTOMER_NEW_DEBIT -> "سند قيد مبيعات (ذمة مدينة)" to MoneyDebtBlue
         TransactionType.SUPPLIER_NEW_CREDIT -> "سند قيد مشتريات (ذمة دائنة)" to Color(0xFFC2185B)
         TransactionType.SETTLEMENT -> "سند تسوية حساب" to Color(0xFF7B1FA2)
+        TransactionType.PRODUCT_SALE -> "فاتورة مبيعات مخزنية" to MoneyIncomeGreen
+        TransactionType.PRODUCT_PURCHASE -> "فاتورة مشتريات وتوريد" to Color(0xFF0284C7)
     }
 
     if (showDeleteConfirmation) {
@@ -334,6 +336,8 @@ private fun shareVoucherViaWhatsApp(
         TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME -> "سند قبض مالي رسمي"
         TransactionType.SUPPLIER_PAYMENT, TransactionType.EXPENSE -> "سند صرف مالي رسمي"
         TransactionType.TRANSFER -> "إشعار تحويل نقدية"
+        TransactionType.PRODUCT_SALE -> "فاتورة مبيعات رسمية"
+        TransactionType.PRODUCT_PURCHASE -> "فاتورة مشتريات وتوريد"
         else -> "إشعار قيد مالي"
     }
 

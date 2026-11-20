@@ -10,11 +10,16 @@ import com.example.data.model.AiMemoryFact
 import com.example.data.model.AppCurrency
 import com.example.data.model.CashBox
 import com.example.data.model.ExpenseCategory
+import com.example.data.model.InvoiceLineDraft
+import com.example.data.model.InvoiceType
+import com.example.data.model.InvoiceWithLines
 import com.example.data.model.MemoryCategory
 import com.example.data.model.Party
 import com.example.data.model.PartyType
 import com.example.data.model.TransactionRecord
 import com.example.data.model.TransactionType
+import com.example.data.model.Warehouse
+import com.example.data.model.WarehouseStock
 import com.example.data.repository.AccountingRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -134,12 +139,21 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
     val journalEntries: StateFlow<List<com.example.data.model.JournalEntry>>
     val products: StateFlow<List<com.example.data.model.Product>>
     val inventoryMovements: StateFlow<List<com.example.data.model.InventoryMovement>>
+    val warehouses: StateFlow<List<Warehouse>>
+    val warehouseStocks: StateFlow<List<WarehouseStock>>
+    val invoicesWithLines: StateFlow<List<InvoiceWithLines>>
+    val salesInvoices: StateFlow<List<InvoiceWithLines>>
+    val purchaseInvoices: StateFlow<List<InvoiceWithLines>>
+    val totalSalesRevenue: StateFlow<Double>
+    val totalPurchasesAmount: StateFlow<Double>
+    val totalSalesGrossProfit: StateFlow<Double>
     val totalInventoryCostValue: StateFlow<Double>
     val totalInventorySellingValue: StateFlow<Double>
     val lowStockCount: StateFlow<Int>
 
     val defaultCurrency: StateFlow<AppCurrency?>
     val defaultCashBox: StateFlow<CashBox?>
+    val defaultWarehouse: StateFlow<Warehouse?>
 
     val chatMessages: StateFlow<List<ChatMessage>>
 
@@ -264,6 +278,44 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
             emptyList()
         )
 
+        warehouses = repository.allWarehouses.stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000),
+            emptyList()
+        )
+
+        warehouseStocks = repository.allWarehouseStocks.stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000),
+            emptyList()
+        )
+
+        invoicesWithLines = repository.allInvoicesWithLines.stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000),
+            emptyList()
+        )
+
+        salesInvoices = invoicesWithLines.map { list ->
+            list.filter { it.invoice.type == InvoiceType.SALE || it.invoice.type == InvoiceType.SALE_RETURN }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+        purchaseInvoices = invoicesWithLines.map { list ->
+            list.filter { it.invoice.type == InvoiceType.PURCHASE || it.invoice.type == InvoiceType.PURCHASE_RETURN }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+        totalSalesRevenue = salesInvoices.map { list ->
+            list.filter { it.invoice.type == InvoiceType.SALE }.sumOf { it.invoice.totalAmount }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
+
+        totalPurchasesAmount = purchaseInvoices.map { list ->
+            list.filter { it.invoice.type == InvoiceType.PURCHASE }.sumOf { it.invoice.totalAmount }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
+
+        totalSalesGrossProfit = salesInvoices.map { list ->
+            list.filter { it.invoice.type == InvoiceType.SALE }.sumOf { it.invoice.estimatedProfit }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
+
         totalInventoryCostValue = products.map { list ->
             list.sumOf { it.totalCostValue }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
@@ -280,7 +332,7 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
             if (list.isEmpty()) {
                 listOf(
                     ChatMessage(
-                        text = "مرحباً بك! أنا محاسبك المالي ومستشارك الذكي 🤖\nأفهم حديثك المالي بالنص أو الصوت، وأتذكر تفاصيل نشاطك وقواعدك بدقة:\n• 'استلمت 500 من العميل محمد'\n• 'صرفت 60 بنزين' (سأحدد البند والصندوق تلقائياً)\n• 'تذكر أن خالد شريكي في الأرباح'\n• 'ماذا تتذكر عني؟' أو 'كم رصيدي وصافي مالي؟'\nوسأتولى قيدها وحفظها في الذاكرة!",
+                        text = "مرحباً بك! أنا محاسبك المالي ومستشارك الذكي 🤖\nأفهم حديثك المالي بالنص أو الصوت وأسجل المبيعات والمشتريات والمخازن تلقائياً:\n• 'بعت 5 قهوة عربية للعميل خالد نقداً'\n• 'اشتريت 10 هيل بسعر 80 للمخزن الرئيسي'\n• 'حول 4 قهوة من المخزن الرئيسي إلى مخزن جدة'\n• 'استلمت 500 من العميل محمد'\nوسأتولى الفوترة وتحديث المخزون والقيود المزدوجة!",
                         isUser = false
                     )
                 )
@@ -297,8 +349,13 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
             list.firstOrNull { it.isDefault } ?: list.firstOrNull()
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
+        defaultWarehouse = warehouses.map { list ->
+            list.firstOrNull { it.isDefault } ?: list.firstOrNull()
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
         viewModelScope.launch {
             repository.ensureDefaultCashBox()
+            repository.ensureDefaultWarehouse()
             repository.ensureDefaultCurrencies()
             repository.ensureDefaultExpenseCategories()
 
@@ -307,7 +364,7 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
             if (existingMsgs.isEmpty()) {
                 repository.saveAiChatMessage(
                     AiChatMessageEntity(
-                        text = "مرحباً بك! أنا محاسبك المالي ومستشارك الذكي 🤖\nأفهم حديثك المالي بالنص أو الصوت، وأتذكر تفاصيل نشاطك وقواعدك بدقة:\n• 'استلمت 500 من العميل محمد'\n• 'صرفت 60 بنزين' (سأحدد البند والصندوق تلقائياً)\n• 'تذكر أن خالد شريكي في الأرباح'\n• 'ماذا تتذكر عني؟' أو 'كم رصيدي وصافي مالي؟'\nوسأتولى قيدها وحفظها في الذاكرة!",
+                        text = "مرحباً بك! أنا محاسبك المالي ومستشارك الذكي 🤖\nأفهم حديثك المالي بالنص أو الصوت وأسجل المبيعات والمشتريات والمخازن تلقائياً:\n• 'بعت 5 قهوة عربية للعميل خالد نقداً'\n• 'اشتريت 10 هيل بسعر 80 للمخزن الرئيسي'\n• 'حول 4 قهوة من المخزن الرئيسي إلى مخزن جدة'\n• 'استلمت 500 من العميل محمد'\nوسأتولى الفوترة وتحديث المخزون والقيود المزدوجة!",
                         isUser = false
                     )
                 )
@@ -484,7 +541,10 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
             existingCategories = expenseCategories.value,
             existingCurrencies = currencies.value,
             activeMemories = activeMems,
-            conversationHistory = historyTurns
+            conversationHistory = historyTurns,
+            existingProducts = products.value,
+            existingWarehouses = warehouses.value,
+            existingWarehouseStocks = warehouseStocks.value
         )
 
         val aiEntity = AiChatMessageEntity(
@@ -497,9 +557,14 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         )
         repository.saveAiChatMessage(aiEntity)
 
-        if (result.executedTransaction != null) {
-            _operationFeedback.value = "تم تسجيل العملية صوتياً وتحديث الرصيد"
-            com.example.data.backup.LocalDatabaseBackupManager.checkAndTriggerAutoBackup(getApplication(), repository)
+        if (result.executedTransaction != null || result.actionType in listOf("WAREHOUSE_TRANSFER", "ADJUST_STOCK", "SALE_INVOICE", "PURCHASE_INVOICE", "MANAGE_ENTITY", "BATCH_SUMMARY")) {
+            refreshFinancialStatements()
+            if (result.executedTransaction != null) {
+                _operationFeedback.value = "تم تسجيل العملية صوتياً وتحديث الأرصدة والمخزون"
+                com.example.data.backup.LocalDatabaseBackupManager.checkAndTriggerAutoBackup(getApplication(), repository)
+            } else if (result.isSuccess && result.actionType != "CHAT") {
+                _operationFeedback.value = "تم تنفيذ الأمر الصوتي بنجاح"
+            }
         }
         return result
     }
@@ -527,7 +592,10 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                     existingCategories = expenseCategories.value,
                     existingCurrencies = currencies.value,
                     activeMemories = activeMems,
-                    conversationHistory = historyTurns
+                    conversationHistory = historyTurns,
+                    existingProducts = products.value,
+                    existingWarehouses = warehouses.value,
+                    existingWarehouseStocks = warehouseStocks.value
                 )
 
                 val aiEntity = AiChatMessageEntity(
@@ -541,9 +609,11 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                 repository.saveAiChatMessage(aiEntity)
 
                 if (result.executedTransaction != null) {
-                    _operationFeedback.value = "تم تسجيل العملية صوتياً وتحديث الرصيد"
+                    refreshFinancialStatements()
+                    _operationFeedback.value = "تم تسجيل العملية صوتياً وتحديث الأرصدة والمخزون"
                     com.example.data.backup.LocalDatabaseBackupManager.checkAndTriggerAutoBackup(getApplication(), repository)
-                } else if (result.actionType == "MANAGE_ENTITY") {
+                } else if (result.isSuccess && result.actionType in listOf("MANAGE_ENTITY", "WAREHOUSE_TRANSFER", "ADJUST_STOCK", "BATCH_SUMMARY")) {
+                    refreshFinancialStatements()
                     _operationFeedback.value = "تم تنفيذ الأمر الصوتي بنجاح"
                 }
             } catch (e: Exception) {
@@ -590,7 +660,10 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                     existingCategories = expenseCategories.value,
                     existingCurrencies = currencies.value,
                     activeMemories = activeMems,
-                    conversationHistory = historyTurns
+                    conversationHistory = historyTurns,
+                    existingProducts = products.value,
+                    existingWarehouses = warehouses.value,
+                    existingWarehouseStocks = warehouseStocks.value
                 )
 
                 val aiEntity = AiChatMessageEntity(
@@ -604,8 +677,11 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                 repository.saveAiChatMessage(aiEntity)
 
                 if (result.executedTransaction != null) {
-                    _operationFeedback.value = "تم تسجيل العملية وتحديث الرصيد بنجاح"
+                    refreshFinancialStatements()
+                    _operationFeedback.value = "تم تسجيل العملية وتحديث الرصيد والمخزون بنجاح"
                     com.example.data.backup.LocalDatabaseBackupManager.checkAndTriggerAutoBackup(getApplication(), repository)
+                } else if (result.isSuccess && result.actionType in listOf("MANAGE_ENTITY", "WAREHOUSE_TRANSFER", "ADJUST_STOCK", "BATCH_SUMMARY")) {
+                    refreshFinancialStatements()
                 }
             } catch (e: Exception) {
                 repository.saveAiChatMessage(
@@ -992,6 +1068,8 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                 val categories = expenseCategories.value.map { it.name }
                 val partyNames = parties.value.map { it.name }
                 val boxNames = cashBoxes.value.map { it.name }
+                val productNames = products.value.map { it.name }
+                val warehouseNames = warehouses.value.map { it.name }
 
                 // 1. CommandPreprocessor AI Processing & Prompt Understanding
                 val preprocessed = commandPreprocessor.processPrompt(
@@ -1000,7 +1078,9 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                     existingCashBoxes = boxNames,
                     availableExpenseCategories = categories,
                     defaultCashBoxName = defaultBox,
-                    defaultCurrencySymbol = defaultCurr
+                    defaultCurrencySymbol = defaultCurr,
+                    existingProducts = productNames,
+                    existingWarehouses = warehouseNames
                 )
 
                 _batchDirectivesSummary.value = preprocessed.userIntentSummary
@@ -1011,7 +1091,9 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                     commands = commandsList,
                     defaultCurrencySymbol = defaultCurr,
                     defaultCashBoxName = defaultBox,
-                    availableCategories = categories
+                    availableCategories = categories,
+                    availableProducts = productNames,
+                    availableWarehouses = warehouseNames
                 )
                 _batchItems.value = parsed
                 _batchSummary.value = null
@@ -1022,7 +1104,9 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                     commands = fallbackLines,
                     defaultCurrencySymbol = defaultCurrency.value?.symbol?.ifBlank { "ر.س" } ?: "ر.س",
                     defaultCashBoxName = defaultCashBox.value?.name ?: "الصندوق الرئيسي",
-                    availableCategories = expenseCategories.value.map { it.name }
+                    availableCategories = expenseCategories.value.map { it.name },
+                    availableProducts = products.value.map { it.name },
+                    availableWarehouses = warehouses.value.map { it.name }
                 )
                 _batchItems.value = parsed
             } finally {
@@ -1088,7 +1172,166 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         _batchDirectivesSummary.value = null
     }
 
-    // ==================== INVENTORY ACTIONS ====================
+    // ==================== WAREHOUSES, INVOICES & INVENTORY ACTIONS ====================
+    fun addWarehouse(
+        name: String,
+        location: String = "",
+        managerName: String = "",
+        note: String = "",
+        isDefault: Boolean = false
+    ) {
+        if (name.isBlank()) return
+        viewModelScope.launch {
+            val warehouse = Warehouse(
+                name = name.trim(),
+                location = location.trim(),
+                managerName = managerName.trim(),
+                isDefault = isDefault,
+                note = note.trim()
+            )
+            repository.addWarehouse(warehouse)
+            _operationFeedback.value = "🏪 تم إضافة المخزن [${warehouse.name}] بنجاح"
+        }
+    }
+
+    fun updateWarehouse(
+        warehouse: Warehouse,
+        name: String,
+        location: String,
+        managerName: String,
+        note: String,
+        isDefault: Boolean
+    ) {
+        if (name.isBlank()) return
+        viewModelScope.launch {
+            val updated = warehouse.copy(
+                name = name.trim(),
+                location = location.trim(),
+                managerName = managerName.trim(),
+                note = note.trim(),
+                isDefault = isDefault
+            )
+            repository.updateWarehouse(updated)
+            _operationFeedback.value = "✏️ تم تحديث بيانات المخزن [${updated.name}]"
+        }
+    }
+
+    fun setDefaultWarehouse(warehouseId: Long) {
+        viewModelScope.launch {
+            repository.setDefaultWarehouse(warehouseId)
+            _operationFeedback.value = "⭐ تم تعيين المخزن الافتراضي بنجاح"
+        }
+    }
+
+    fun deleteWarehouse(warehouse: Warehouse) {
+        viewModelScope.launch {
+            if (warehouse.isDefault) {
+                _operationFeedback.value = "⚠️ لا يمكن حذف المخزن الافتراضي الرئيسي"
+                return@launch
+            }
+            repository.deleteWarehouse(warehouse)
+            _operationFeedback.value = "🗑️ تم حذف المخزن [${warehouse.name}]"
+        }
+    }
+
+    fun transferWarehouseStock(
+        productId: Long,
+        fromWarehouseId: Long,
+        toWarehouseId: Long,
+        quantity: Double,
+        note: String = ""
+    ) {
+        viewModelScope.launch {
+            try {
+                repository.transferStockBetweenWarehouses(
+                    productId = productId,
+                    fromWarehouseId = fromWarehouseId,
+                    toWarehouseId = toWarehouseId,
+                    quantity = quantity,
+                    note = note
+                )
+                _operationFeedback.value = "🔄 تم تحويل الكمية بين المخزنين وتسجيل حركة التحويل"
+            } catch (e: Exception) {
+                _operationFeedback.value = "⚠️ تعذر التحويل المخزني: ${e.localizedMessage}"
+            }
+        }
+    }
+
+    fun createSaleInvoice(
+        lines: List<InvoiceLineDraft>,
+        warehouseId: Long?,
+        partyId: Long?,
+        cashBoxId: Long?,
+        discount: Double = 0.0,
+        paidAmount: Double? = null,
+        isCash: Boolean = true,
+        note: String = ""
+    ) {
+        viewModelScope.launch {
+            try {
+                val created = repository.recordSaleInvoice(
+                    lines = lines,
+                    warehouseId = warehouseId,
+                    partyId = partyId,
+                    cashBoxId = cashBoxId,
+                    discount = discount,
+                    paidAmount = paidAmount,
+                    isCash = isCash,
+                    note = note
+                )
+                refreshFinancialStatements()
+                com.example.data.backup.LocalDatabaseBackupManager.checkAndTriggerAutoBackup(getApplication(), repository)
+                _operationFeedback.value = "🧾 تم إصدار فاتورة المبيعات رقم ${created.invoice.invoiceNumber} وتحديث المخزون والقيود"
+            } catch (e: Exception) {
+                _operationFeedback.value = "⚠️ تعذر إصدار فاتورة المبيعات: ${e.localizedMessage}"
+            }
+        }
+    }
+
+    fun createPurchaseInvoice(
+        lines: List<InvoiceLineDraft>,
+        warehouseId: Long?,
+        partyId: Long?,
+        cashBoxId: Long?,
+        discount: Double = 0.0,
+        paidAmount: Double? = null,
+        isCash: Boolean = true,
+        note: String = ""
+    ) {
+        viewModelScope.launch {
+            try {
+                val created = repository.recordPurchaseInvoice(
+                    lines = lines,
+                    warehouseId = warehouseId,
+                    partyId = partyId,
+                    cashBoxId = cashBoxId,
+                    discount = discount,
+                    paidAmount = paidAmount,
+                    isCash = isCash,
+                    note = note
+                )
+                refreshFinancialStatements()
+                com.example.data.backup.LocalDatabaseBackupManager.checkAndTriggerAutoBackup(getApplication(), repository)
+                _operationFeedback.value = "📦 تم اعتماد فاتورة المشتريات رقم ${created.invoice.invoiceNumber} وتوريد البضاعة للمخزن"
+            } catch (e: Exception) {
+                _operationFeedback.value = "⚠️ تعذر اعتماد فاتورة المشتريات: ${e.localizedMessage}"
+            }
+        }
+    }
+
+    fun deleteInvoice(invoiceId: Long) {
+        viewModelScope.launch {
+            try {
+                repository.deleteInvoice(invoiceId)
+                refreshFinancialStatements()
+                com.example.data.backup.LocalDatabaseBackupManager.checkAndTriggerAutoBackup(getApplication(), repository)
+                _operationFeedback.value = "🗑️ تم حذف الفاتورة وإرجاع المخزون والأرصدة والقيود لسابقها"
+            } catch (e: Exception) {
+                _operationFeedback.value = "⚠️ تعذر حذف الفاتورة: ${e.localizedMessage}"
+            }
+        }
+    }
+
     fun addProduct(
         name: String,
         sku: String,
@@ -1098,7 +1341,8 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         quantity: Double,
         minAlertQuantity: Double,
         category: String,
-        note: String
+        note: String,
+        warehouseId: Long? = null
     ) {
         viewModelScope.launch {
             val product = com.example.data.model.Product(
@@ -1112,7 +1356,7 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                 category = category.trim().ifBlank { "عام" },
                 note = note.trim()
             )
-            repository.addProduct(product)
+            repository.addProduct(product, warehouseId = warehouseId)
             _operationFeedback.value = "📦 تم إضافة المنتج [${product.name}] بنجاح إلى المخزون"
         }
     }
@@ -1158,21 +1402,24 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         partyId: Long?,
         cashBoxId: Long?,
         isCash: Boolean,
-        note: String
+        note: String,
+        warehouseId: Long? = null
     ) {
         viewModelScope.launch {
             try {
-                val (product, tx) = repository.recordProductSale(
+                val (product, _) = repository.recordProductSale(
                     productId = productId,
                     quantity = quantity,
                     unitPrice = unitPrice,
                     partyId = partyId,
                     cashBoxId = cashBoxId,
                     isCash = isCash,
-                    note = note
+                    note = note,
+                    warehouseId = warehouseId
                 )
                 refreshFinancialStatements()
-                _operationFeedback.value = "🛒 تم تسجيل عملية بيع ${quantity} ${product.unit} من [${product.name}] وتحديث المخزون والخزينة"
+                com.example.data.backup.LocalDatabaseBackupManager.checkAndTriggerAutoBackup(getApplication(), repository)
+                _operationFeedback.value = "🛒 تم إصدار فاتورة بيع ${quantity} ${product.unit} من [${product.name}] وتحديث المخزن والخزينة"
             } catch (e: Exception) {
                 _operationFeedback.value = "⚠️ فشل تسجيل المبيعات: ${e.localizedMessage}"
             }
@@ -1186,20 +1433,23 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         partyId: Long?,
         cashBoxId: Long?,
         isCash: Boolean,
-        note: String
+        note: String,
+        warehouseId: Long? = null
     ) {
         viewModelScope.launch {
             try {
-                val (product, tx) = repository.recordProductPurchase(
+                val (product, _) = repository.recordProductPurchase(
                     productId = productId,
                     quantity = quantity,
                     purchaseCost = purchaseCost,
                     partyId = partyId,
                     cashBoxId = cashBoxId,
                     isCash = isCash,
-                    note = note
+                    note = note,
+                    warehouseId = warehouseId
                 )
                 refreshFinancialStatements()
+                com.example.data.backup.LocalDatabaseBackupManager.checkAndTriggerAutoBackup(getApplication(), repository)
                 _operationFeedback.value = "📦 تم توريد وشراء ${quantity} ${product.unit} من [${product.name}] وإعادة احتساب متوسط التكلفة"
             } catch (e: Exception) {
                 _operationFeedback.value = "⚠️ فشل تسجيل المشتريات: ${e.localizedMessage}"
@@ -1210,13 +1460,14 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
     fun adjustProductStock(
         productId: Long,
         newPhysicalQuantity: Double,
-        note: String
+        note: String,
+        warehouseId: Long? = null
     ) {
         viewModelScope.launch {
             try {
-                val updated = repository.adjustProductStock(productId, newPhysicalQuantity, note)
+                val updated = repository.adjustProductStock(productId, newPhysicalQuantity, note, warehouseId)
                 if (updated != null) {
-                    _operationFeedback.value = "⚖️ تم اعتماد الجرد الفعلي للمنتج [${updated.name}] بكمية جديدة: ${updated.quantity} ${updated.unit}"
+                    _operationFeedback.value = "⚖️ تم اعتماد الجرد الفعلي للمنتج [${updated.name}] (إجمالي المخزون: ${updated.quantity} ${updated.unit})"
                 }
             } catch (e: Exception) {
                 _operationFeedback.value = "⚠️ فشل تسوية المخزون: ${e.localizedMessage}"

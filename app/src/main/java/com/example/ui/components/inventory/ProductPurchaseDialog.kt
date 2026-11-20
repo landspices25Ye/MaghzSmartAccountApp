@@ -52,6 +52,7 @@ import com.example.data.model.CashBox
 import com.example.data.model.Party
 import com.example.data.model.PartyType
 import com.example.data.model.Product
+import com.example.data.model.Warehouse
 import com.example.ui.theme.MoneyExpenseRed
 import com.example.ui.theme.PrimaryGreen
 import java.text.DecimalFormat
@@ -62,6 +63,7 @@ fun ProductPurchaseDialog(
     product: Product,
     parties: List<Party>,
     cashBoxes: List<CashBox>,
+    warehouses: List<Warehouse> = emptyList(),
     currencySymbol: String = "ر.س",
     onDismiss: () -> Unit,
     onConfirm: (
@@ -70,7 +72,8 @@ fun ProductPurchaseDialog(
         partyId: Long?,
         cashBoxId: Long?,
         isCash: Boolean,
-        note: String
+        note: String,
+        warehouseId: Long?
     ) -> Unit
 ) {
     val decimalFormat = remember { DecimalFormat("#,##0.##") }
@@ -82,10 +85,14 @@ fun ProductPurchaseDialog(
     val suppliers = remember(parties) { parties.filter { it.type == PartyType.SUPPLIER } }
     var selectedPartyId by remember { mutableStateOf<Long?>(suppliers.firstOrNull()?.id) }
     var selectedBoxId by remember { mutableStateOf<Long?>(cashBoxes.firstOrNull { it.isDefault }?.id ?: cashBoxes.firstOrNull()?.id) }
+    var selectedWarehouseId by remember(warehouses) {
+        mutableStateOf(warehouses.firstOrNull { it.isDefault }?.id ?: warehouses.firstOrNull()?.id)
+    }
     var note by remember { mutableStateOf("توريد شحنة ${product.name}") }
 
     var partyMenuExpanded by remember { mutableStateOf(false) }
     var boxMenuExpanded by remember { mutableStateOf(false) }
+    var warehouseMenuExpanded by remember { mutableStateOf(false) }
 
     val quantity by remember { derivedStateOf { quantityText.toDoubleOrNull() ?: 0.0 } }
     val purchaseCost by remember { derivedStateOf { costText.toDoubleOrNull() ?: 0.0 } }
@@ -154,6 +161,40 @@ fun ProductPurchaseDialog(
 
                     IconButton(onClick = onDismiss) {
                         Icon(Icons.Default.Close, contentDescription = "إغلاق")
+                    }
+                }
+
+                if (warehouses.isNotEmpty()) {
+                    ExposedDropdownMenuBox(
+                        expanded = warehouseMenuExpanded,
+                        onExpandedChange = { warehouseMenuExpanded = it }
+                    ) {
+                        val whName = warehouses.firstOrNull { it.id == selectedWarehouseId }?.name ?: "المخزن الرئيسي"
+                        OutlinedTextField(
+                            value = whName,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("التوريد إلى مخزن") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = warehouseMenuExpanded) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        ExposedDropdownMenu(
+                            expanded = warehouseMenuExpanded,
+                            onDismissRequest = { warehouseMenuExpanded = false }
+                        ) {
+                            warehouses.forEach { wh ->
+                                DropdownMenuItem(
+                                    text = { Text(wh.name) },
+                                    onClick = {
+                                        selectedWarehouseId = wh.id
+                                        warehouseMenuExpanded = false
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -348,7 +389,7 @@ fun ProductPurchaseDialog(
                     Button(
                         onClick = {
                             if (quantity > 0 && purchaseCost > 0) {
-                                onConfirm(quantity, purchaseCost, selectedPartyId, if (isCash) selectedBoxId else null, isCash, note.trim())
+                                onConfirm(quantity, purchaseCost, selectedPartyId, if (isCash) selectedBoxId else null, isCash, note.trim(), selectedWarehouseId)
                                 onDismiss()
                             }
                         },

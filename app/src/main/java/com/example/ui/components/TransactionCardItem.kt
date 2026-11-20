@@ -65,11 +65,13 @@ fun TransactionCardItem(
 ) {
     val isPositive = tx.type in listOf(
         TransactionType.CUSTOMER_RECEIPT,
-        TransactionType.INCOME
+        TransactionType.INCOME,
+        TransactionType.PRODUCT_SALE
     )
     val color = when (tx.type) {
-        TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME -> MoneyIncomeGreen
+        TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME, TransactionType.PRODUCT_SALE -> MoneyIncomeGreen
         TransactionType.SUPPLIER_PAYMENT, TransactionType.EXPENSE -> MoneyExpenseRed
+        TransactionType.PRODUCT_PURCHASE -> Color(0xFF0284C7)
         TransactionType.CUSTOMER_NEW_DEBIT -> MoneyDebtBlue
         TransactionType.SUPPLIER_NEW_CREDIT -> Color(0xFFC2185B)
         TransactionType.TRANSFER -> Color(0xFF00897B)
@@ -203,8 +205,8 @@ private fun getCategoryIcon(category: String, type: TransactionType): ImageVecto
         lower.contains("صيانة") || lower.contains("تصليح") || lower.contains("قطع") -> Icons.Default.Build
         lower.contains("بضاعة") || lower.contains("مشتريات") || lower.contains("مخزون") -> Icons.Default.ShoppingBag
         lower.contains("تسويق") || lower.contains("إعلان") || lower.contains("دعاية") -> Icons.Default.Campaign
-        type == TransactionType.CUSTOMER_RECEIPT || type == TransactionType.INCOME -> Icons.Default.ArrowDownward
-        type == TransactionType.SUPPLIER_PAYMENT || type == TransactionType.EXPENSE -> Icons.Default.ArrowUpward
+        type == TransactionType.CUSTOMER_RECEIPT || type == TransactionType.INCOME || type == TransactionType.PRODUCT_SALE -> Icons.Default.ArrowDownward
+        type == TransactionType.SUPPLIER_PAYMENT || type == TransactionType.EXPENSE || type == TransactionType.PRODUCT_PURCHASE -> Icons.Default.ArrowUpward
         type == TransactionType.TRANSFER -> Icons.Default.AccountBalanceWallet
         else -> Icons.AutoMirrored.Filled.ReceiptLong
     }

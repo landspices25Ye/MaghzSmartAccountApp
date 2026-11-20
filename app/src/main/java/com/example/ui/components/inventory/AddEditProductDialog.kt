@@ -25,11 +25,16 @@ import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -51,14 +56,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.data.model.Product
+import com.example.data.model.Warehouse
 import com.example.ui.theme.MoneyIncomeGreen
 import com.example.ui.theme.PrimaryGreen
 import java.text.DecimalFormat
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun AddEditProductDialog(
     productToEdit: Product? = null,
+    warehouses: List<Warehouse> = emptyList(),
     currencySymbol: String = "ر.س",
     onDismiss: () -> Unit,
     onConfirm: (
@@ -70,7 +77,8 @@ fun AddEditProductDialog(
         quantity: Double,
         minAlertQuantity: Double,
         category: String,
-        note: String
+        note: String,
+        warehouseId: Long?
     ) -> Unit
 ) {
     val decimalFormat = remember { DecimalFormat("#,##0.##") }
@@ -84,6 +92,10 @@ fun AddEditProductDialog(
     var minAlertText by remember { mutableStateOf(productToEdit?.minAlertQuantity?.toString() ?: "5") }
     var category by remember { mutableStateOf(productToEdit?.category ?: "عام") }
     var note by remember { mutableStateOf(productToEdit?.note ?: "") }
+    var selectedWarehouseId by remember(warehouses) {
+        mutableStateOf(warehouses.firstOrNull { it.isDefault }?.id ?: warehouses.firstOrNull()?.id)
+    }
+    var warehouseExpanded by remember { mutableStateOf(false) }
 
     val costPrice by remember { derivedStateOf { costPriceText.toDoubleOrNull() ?: 0.0 } }
     val sellingPrice by remember { derivedStateOf { sellingPriceText.toDoubleOrNull() ?: 0.0 } }
@@ -296,6 +308,40 @@ fun AddEditProductDialog(
                     )
                 }
 
+                if (productToEdit == null && warehouses.isNotEmpty()) {
+                    ExposedDropdownMenuBox(
+                        expanded = warehouseExpanded,
+                        onExpandedChange = { warehouseExpanded = it }
+                    ) {
+                        val whName = warehouses.firstOrNull { it.id == selectedWarehouseId }?.name ?: "المخزن الرئيسي"
+                        OutlinedTextField(
+                            value = whName,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("المخزن المستلم للرصيد الافتتاحي") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = warehouseExpanded) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        ExposedDropdownMenu(
+                            expanded = warehouseExpanded,
+                            onDismissRequest = { warehouseExpanded = false }
+                        ) {
+                            warehouses.forEach { wh ->
+                                DropdownMenuItem(
+                                    text = { Text("${wh.name}${if (wh.isDefault) " (الافتراضي)" else ""}") },
+                                    onClick = {
+                                        selectedWarehouseId = wh.id
+                                        warehouseExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // Category Selection
                 OutlinedTextField(
                     value = category,
@@ -355,7 +401,8 @@ fun AddEditProductDialog(
                                     quantity,
                                     minAlertQty,
                                     category.trim().ifBlank { "عام" },
-                                    note.trim()
+                                    note.trim(),
+                                    selectedWarehouseId
                                 )
                                 onDismiss()
                             }
