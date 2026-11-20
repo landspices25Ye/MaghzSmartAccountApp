@@ -18,10 +18,48 @@ class GeminiAccountingService(
 ) {
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(25, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
-        .writeTimeout(25, TimeUnit.SECONDS)
+        .connectTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
         .build()
+
+    private fun sanitizeJsonString(raw: String): String {
+        return raw.trim()
+            .removePrefix("```json")
+            .removePrefix("```JSON")
+            .removePrefix("```")
+            .removeSuffix("```")
+            .trim()
+    }
+
+    private fun executeRequestWithRetry(request: Request, maxRetries: Int = 2): String? {
+        var attempt = 0
+        var backoffMs = 600L
+        while (attempt <= maxRetries) {
+            try {
+                client.newCall(request).execute().use { response ->
+                    if (response.isSuccessful) {
+                        return response.body?.string()
+                    }
+                    val code = response.code
+                    val shouldRetry = (code == 429 || code in 500..599) && attempt < maxRetries
+                    if (!shouldRetry) {
+                        return null
+                    }
+                }
+            } catch (e: java.io.IOException) {
+                if (attempt >= maxRetries) return null
+            }
+            attempt++
+            try {
+                Thread.sleep(backoffMs)
+            } catch (_: InterruptedException) {
+                return null
+            }
+            backoffMs *= 2
+        }
+        return null
+    }
 
     suspend fun analyzeAccountingMessage(
         userInput: String,
@@ -38,6 +76,7 @@ class GeminiAccountingService(
         productsWithDetails: List<String> = emptyList(),
         warehousesWithDetails: List<String> = emptyList(),
         defaultWarehouseName: String = "المخزن الرئيسي",
+        sessionContextSummary: String = "",
         customApiKey: String? = null,
         modelOverride: String? = null,
         temperatureOverride: Float? = null
@@ -86,6 +125,7 @@ class GeminiAccountingService(
                 • الأطراف (العملاء والموردين) والأرصدة: $partiesDetails
                 • بنود المصروفات المعتمدة: $categoriesStr
                 • العملات المتاحة: $currenciesStr (العملة الافتراضية: $defaultCurrencySymbol)
+                ${if (sessionContextSummary.isNotBlank()) "• $sessionContextSummary (استفد منه لفهم الضمائر مثل: نفس العميل، نفس المخزن، عليه/له، واكمل المعنى بسلاسة)." else ""}
 
                 $memorySection
 
@@ -174,12 +214,7 @@ class GeminiAccountingService(
             val url = "https://generativelanguage.googleapis.com/v1beta/models/$selectedModel:generateContent?key=$apiKey"
 
             val request = Request.Builder().url(url).post(requestBody).build()
-            val response = client.newCall(request).execute()
-            if (!response.isSuccessful) {
-                return@withContext null
-            }
-
-            val respBody = response.body?.string() ?: return@withContext null
+            val respBody = executeRequestWithRetry(request) ?: return@withContext null
             val jsonRoot = JSONObject(respBody)
             val candidates = jsonRoot.optJSONArray("candidates") ?: return@withContext null
             if (candidates.length() == 0) return@withContext null
@@ -190,7 +225,7 @@ class GeminiAccountingService(
                 .getJSONObject(0)
                 .getString("text")
 
-            val parsedJson = JSONObject(rawText)
+            val parsedJson = JSONObject(sanitizeJsonString(rawText))
             val action = parsedJson.optString("action", "TRANSACTION")
             val typeStr = parsedJson.optString("transactionType", "")
             val type = try {

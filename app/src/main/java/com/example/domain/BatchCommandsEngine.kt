@@ -3,11 +3,15 @@ package com.example.domain
 import com.example.ai.AccountingAssistant
 import com.example.ai.LocalAccountingNLP
 import com.example.ai.ParsedAccountingIntent
+import com.example.ai.PreprocessedCommandsResult
 import com.example.data.model.AppCurrency
 import com.example.data.model.CashBox
 import com.example.data.model.ExpenseCategory
 import com.example.data.model.Party
+import com.example.data.model.Product
 import com.example.data.model.TransactionType
+import com.example.data.model.Warehouse
+import com.example.data.model.WarehouseStock
 import com.example.data.repository.AccountingRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -220,6 +224,53 @@ object BatchCommandsEngine {
         return Pair(summary, if (finalCommands.isNotEmpty()) finalCommands else rawCommands)
     }
 
+    suspend fun buildBatchItemsFromPreprocessed(
+        preprocessed: PreprocessedCommandsResult,
+        defaultCurrencySymbol: String,
+        defaultCashBoxName: String,
+        availableCategories: List<String>,
+        products: List<Product> = emptyList(),
+        warehouses: List<Warehouse> = emptyList(),
+        warehouseStocks: List<WarehouseStock> = emptyList(),
+        cashBoxes: List<CashBox> = emptyList(),
+        parties: List<Party> = emptyList()
+    ): List<BatchCommandItem> = withContext(Dispatchers.Default) {
+        val prodNames = products.map { it.name }
+        val whNames = warehouses.map { it.name }
+        val defaultWhName = warehouses.firstOrNull { it.isDefault }?.name ?: "المخزن الرئيسي"
+
+        val rawItems = preprocessed.atomizedCommands.map { atom ->
+            val resolvedIntent = atom.parsedIntent ?: LocalAccountingNLP.parse(
+                input = atom.commandText,
+                defaultCurrencySymbol = defaultCurrencySymbol,
+                defaultCashBoxName = defaultCashBoxName,
+                availableCategories = availableCategories,
+                availableProducts = prodNames,
+                availableWarehouses = whNames,
+                defaultWarehouseName = defaultWhName
+            )
+            BatchCommandItem(
+                id = atom.id,
+                rawText = atom.commandText,
+                parsedIntent = resolvedIntent,
+                sourceLineIndices = atom.sourceLineIndices,
+                wasCompiledByAi = atom.wasCompiledByAi,
+                isSelected = true,
+                status = BatchCommandStatus.PENDING
+            )
+        }
+
+        BatchConflictAnalyzer.analyze(
+            items = rawItems,
+            products = products,
+            warehouses = warehouses,
+            warehouseStocks = warehouseStocks,
+            cashBoxes = cashBoxes,
+            parties = parties,
+            defaultCurrencySymbol = defaultCurrencySymbol
+        )
+    }
+
     suspend fun parseBatchItems(
         commands: List<String>,
         defaultCurrencySymbol: String,
@@ -234,22 +285,26 @@ object BatchCommandsEngine {
         availableProducts: List<String> = emptyList(),
         availableWarehouses: List<String> = emptyList()
     ): List<BatchCommandItem> = withContext(Dispatchers.Default) {
+        val defaultWhName = availableWarehouses.firstOrNull() ?: "المخزن الرئيسي"
         val result = mutableListOf<BatchCommandItem>()
 
-        for (cmd in commands) {
+        for ((index, cmd) in commands.withIndex()) {
             val intent = LocalAccountingNLP.parse(
                 input = cmd,
                 defaultCurrencySymbol = defaultCurrencySymbol,
                 defaultCashBoxName = defaultCashBoxName,
                 availableCategories = availableCategories,
                 availableProducts = availableProducts,
-                availableWarehouses = availableWarehouses
+                availableWarehouses = availableWarehouses,
+                defaultWarehouseName = defaultWhName
             )
 
             result.add(
                 BatchCommandItem(
                     rawText = cmd,
                     parsedIntent = intent,
+                    sourceLineIndices = listOf(index + 1),
+                    wasCompiledByAi = false,
                     isSelected = true,
                     status = BatchCommandStatus.PENDING
                 )
@@ -268,21 +323,25 @@ object BatchCommandsEngine {
         expenseCategories: List<ExpenseCategory>,
         currencies: List<AppCurrency>,
         currencySymbol: String = "ر.س",
+        retryFailedOnly: Boolean = false,
         onProgress: (currentIndex: Int, totalCount: Int, currentItem: BatchCommandItem) -> Unit
     ): BatchExecutionSummary = withContext(Dispatchers.IO) {
-        val selectedItems = items.filter { it.isSelected }
-        val executedResults = mutableListOf<BatchCommandItem>()
+        val resultById = items.associateBy { it.id }.toMutableMap()
 
-        var successCount = 0
-        var failedCount = 0
-        var totalInflow = 0.0
-        var totalOutflow = 0.0
+        val targetItems = items.filter { item ->
+            item.isSelected && (
+                !retryFailedOnly ||
+                    item.status == BatchCommandStatus.FAILED ||
+                    item.status == BatchCommandStatus.PENDING
+                )
+        }
+
+        val totalToProcess = targetItems.size
         val reportBuilder = StringBuilder()
 
-        val totalSelected = selectedItems.size
-
-        for ((index, item) in selectedItems.withIndex()) {
-            onProgress(index + 1, totalSelected, item.copy(status = BatchCommandStatus.PROCESSING))
+        for ((index, item) in targetItems.withIndex()) {
+            val processingCopy = item.copy(status = BatchCommandStatus.PROCESSING)
+            onProgress(index + 1, totalToProcess, processingCopy)
 
             try {
                 val currentParties = repository.getAllPartiesList()
@@ -294,87 +353,142 @@ object BatchCommandsEngine {
                 val currentWarehouses = repository.getAllWarehousesList()
                 val currentStocks = repository.getAllWarehouseStocksList()
 
-                val assistantResult = assistant.processUserSpeechOrText(
-                    input = item.rawText,
-                    repository = repository,
-                    existingParties = currentParties,
-                    existingBoxes = currentBoxes,
-                    existingCategories = currentCategories,
-                    existingCurrencies = currentCurrencies,
-                    activeMemories = activeMemories,
-                    existingProducts = currentProducts,
-                    existingWarehouses = currentWarehouses,
-                    existingWarehouseStocks = currentStocks
-                )
+                val assistantResult = if (item.parsedIntent != null && !item.isEdited) {
+                    assistant.executePreResolvedIntent(
+                        intent = item.parsedIntent,
+                        rawInput = item.rawText,
+                        repository = repository,
+                        existingParties = currentParties,
+                        existingBoxes = currentBoxes,
+                        existingCategories = currentCategories,
+                        existingCurrencies = currentCurrencies,
+                        activeMemories = activeMemories,
+                        existingProducts = currentProducts,
+                        existingWarehouses = currentWarehouses,
+                        existingWarehouseStocks = currentStocks
+                    )
+                } else {
+                    assistant.processUserSpeechOrText(
+                        input = item.rawText,
+                        repository = repository,
+                        existingParties = currentParties,
+                        existingBoxes = currentBoxes,
+                        existingCategories = currentCategories,
+                        existingCurrencies = currentCurrencies,
+                        activeMemories = activeMemories,
+                        isSubCommand = true,
+                        existingProducts = currentProducts,
+                        existingWarehouses = currentWarehouses,
+                        existingWarehouseStocks = currentStocks
+                    )
+                }
 
-                if (assistantResult.isSuccess) {
-                    successCount++
+                val updatedItem = if (assistantResult.isSuccess) {
                     val tx = assistantResult.executedTransaction
-
-                    if (tx != null) {
-                        when (tx.type) {
-                            TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME, TransactionType.PRODUCT_SALE -> {
-                                totalInflow += tx.amount
-                            }
-                            TransactionType.SUPPLIER_PAYMENT, TransactionType.EXPENSE, TransactionType.PRODUCT_PURCHASE -> {
-                                totalOutflow += tx.amount
-                            }
-                            else -> {}
-                        }
-                    }
-
-                    val updatedItem = item.copy(
+                    reportBuilder.append("✔ ${index + 1}. [${item.rawText}]: ${assistantResult.reply}\n\n")
+                    item.copy(
+                        parsedIntent = if (tx != null && tx.amount > 0) item.parsedIntent?.copy(amount = tx.amount) else item.parsedIntent,
                         status = BatchCommandStatus.SUCCESS,
                         executionMessage = assistantResult.reply,
                         createdTransactionId = tx?.id
                     )
-                    executedResults.add(updatedItem)
-                    reportBuilder.append("✔ ${index + 1}. [${item.rawText}]: ${assistantResult.reply}\n\n")
                 } else {
-                    failedCount++
-                    val updatedItem = item.copy(
+                    reportBuilder.append("✖ ${index + 1}. [${item.rawText}]: ${assistantResult.reply}\n\n")
+                    item.copy(
                         status = BatchCommandStatus.FAILED,
                         executionMessage = assistantResult.reply
                     )
-                    executedResults.add(updatedItem)
-                    reportBuilder.append("✖ ${index + 1}. [${item.rawText}]: ${assistantResult.reply}\n\n")
                 }
+
+                resultById[item.id] = updatedItem
+                onProgress(index + 1, totalToProcess, updatedItem)
             } catch (e: Exception) {
-                failedCount++
-                val errorMsg = e.localizedMessage ?: "خطأ أثناء تنفيذ العملية"
-                val updatedItem = item.copy(
+                val errorMsg = e.localizedMessage ?: "خطأ غير متوقع أثناء تنفيذ العملية"
+                val failedItem = item.copy(
                     status = BatchCommandStatus.FAILED,
                     executionMessage = errorMsg
                 )
-                executedResults.add(updatedItem)
+                resultById[item.id] = failedItem
+                onProgress(index + 1, totalToProcess, failedItem)
                 reportBuilder.append("✖ ${index + 1}. [${item.rawText}]: $errorMsg\n\n")
             }
         }
 
+        // Preserve skipped status for unselected items
         items.filter { !it.isSelected }.forEach { unselected ->
-            executedResults.add(unselected.copy(status = BatchCommandStatus.SKIPPED, executionMessage = "تم استبعادها من الحزمة"))
+            resultById[unselected.id] = unselected.copy(
+                status = BatchCommandStatus.SKIPPED,
+                executionMessage = "تم استبعادها من الحزمة"
+            )
         }
 
-        val summaryReport = """
-            ⚡ تقرير تنفيذ حزمة العمليات:
-            • إجمالي العمليات المعالجة: $totalSelected
-            • العمليات الناجحة: $successCount
-            • العمليات المتعثرة: $failedCount
-            • إجمالي المقبوضات والمبيعات: ${decimalFormat.format(totalInflow)} $currencySymbol
-            • إجمالي المدفوعات والمشتريات: ${decimalFormat.format(totalOutflow)} $currencySymbol
-            
-            التفاصيل:
-            $reportBuilder
-        """.trimIndent()
+        val orderedResults = items.map { resultById[it.id] ?: it }
+        val selectedResults = orderedResults.filter { it.isSelected }
+        val successCount = selectedResults.count { it.status == BatchCommandStatus.SUCCESS }
+        val failedCount = selectedResults.count { it.status == BatchCommandStatus.FAILED }
+        val skippedCount = orderedResults.count { it.status == BatchCommandStatus.SKIPPED || !it.isSelected }
+
+        var totalInflow = 0.0
+        var totalOutflow = 0.0
+        var salesTotal = 0.0
+        var purchasesTotal = 0.0
+        var transfersCount = 0
+
+        for (resItem in selectedResults) {
+            if (resItem.status != BatchCommandStatus.SUCCESS) continue
+            val intent = resItem.parsedIntent
+            val amt = intent?.amount ?: 0.0
+            when {
+                intent?.action == "SALE_INVOICE" || intent?.transactionType == TransactionType.PRODUCT_SALE -> {
+                    salesTotal += amt
+                    totalInflow += amt
+                }
+                intent?.action == "PURCHASE_INVOICE" || intent?.transactionType == TransactionType.PRODUCT_PURCHASE -> {
+                    purchasesTotal += amt
+                    totalOutflow += amt
+                }
+                intent?.action == "WAREHOUSE_TRANSFER" -> {
+                    transfersCount++
+                }
+                intent?.transactionType == TransactionType.CUSTOMER_RECEIPT ||
+                    intent?.transactionType == TransactionType.INCOME -> {
+                    totalInflow += amt
+                }
+                intent?.transactionType == TransactionType.SUPPLIER_PAYMENT ||
+                    intent?.transactionType == TransactionType.EXPENSE -> {
+                    totalOutflow += amt
+                }
+            }
+        }
+
+        val summaryReport = buildString {
+            appendLine("⚡ تقرير تنفيذ حزمة العمليات:")
+            appendLine("• إجمالي العمليات في الحزمة: ${selectedResults.size} (معالجة الآن: $totalToProcess)")
+            appendLine("• العمليات الناجحة: $successCount")
+            appendLine("• العمليات المتعثرة: $failedCount")
+            if (skippedCount > 0) appendLine("• العمليات المستبعدة: $skippedCount")
+            if (salesTotal > 0) appendLine("• إجمالي فواتير المبيعات: ${decimalFormat.format(salesTotal)} $currencySymbol")
+            if (purchasesTotal > 0) appendLine("• إجمالي فواتير المشتريات: ${decimalFormat.format(purchasesTotal)} $currencySymbol")
+            if (transfersCount > 0) appendLine("• عدد التحويلات المخزنية: $transfersCount")
+            appendLine("• إجمالي المقبوضات والمبيعات: ${decimalFormat.format(totalInflow)} $currencySymbol")
+            appendLine("• إجمالي المدفوعات والمشتريات: ${decimalFormat.format(totalOutflow)} $currencySymbol")
+            appendLine()
+            appendLine("التفاصيل:")
+            append(reportBuilder.toString())
+        }.trimIndent()
 
         BatchExecutionSummary(
-            totalCommands = totalSelected,
+            totalCommands = selectedResults.size,
             successfulCount = successCount,
             failedCount = failedCount,
             totalInflow = totalInflow,
             totalOutflow = totalOutflow,
             executionReport = summaryReport,
-            executedItemResults = executedResults
+            executedItemResults = orderedResults,
+            skippedCount = skippedCount,
+            salesTotal = salesTotal,
+            purchasesTotal = purchasesTotal,
+            warehouseTransfersCount = transfersCount
         )
     }
 }

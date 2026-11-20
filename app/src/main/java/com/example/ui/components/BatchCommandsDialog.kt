@@ -1,8 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,25 +19,18 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ElectricBolt
-import androidx.compose.material.icons.filled.Error
-import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.ListAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistAddCheck
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -72,20 +62,17 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.data.model.TransactionType
 import com.example.domain.BatchCommandItem
 import com.example.domain.BatchCommandStatus
 import com.example.domain.BatchCommandsEngine
-import com.example.domain.BatchExecutionSummary
-import com.example.ui.theme.MoneyExpenseRed
-import com.example.ui.theme.MoneyIncomeGreen
+import com.example.ui.components.batch.BatchItemInspectorCard
+import com.example.ui.components.batch.BatchPreviewFilter
+import com.example.ui.components.batch.BatchPreviewSummaryHeader
+import com.example.ui.components.batch.BatchReportSummaryTab
 import com.example.ui.theme.PrimaryGreen
 import com.example.ui.viewmodel.AccountingViewModel
 import java.text.DecimalFormat
 
-import androidx.compose.material.icons.filled.AutoAwesome
-
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BatchCommandsDialog(
     viewModel: AccountingViewModel,
@@ -94,6 +81,8 @@ fun BatchCommandsDialog(
     val batchItems by viewModel.batchItems.collectAsStateWithLifecycle()
     val isExecuting by viewModel.isBatchExecuting.collectAsStateWithLifecycle()
     val isAnalyzing by viewModel.isBatchAnalyzing.collectAsStateWithLifecycle()
+    val analysisProgress by viewModel.batchAnalysisProgress.collectAsStateWithLifecycle()
+    val coverageInfo by viewModel.batchCoverageInfo.collectAsStateWithLifecycle()
     val directivesSummary by viewModel.batchDirectivesSummary.collectAsStateWithLifecycle()
     val progress by viewModel.batchProgress.collectAsStateWithLifecycle()
     val batchSummary by viewModel.batchSummary.collectAsStateWithLifecycle()
@@ -106,32 +95,32 @@ fun BatchCommandsDialog(
     var rawInputText by remember {
         mutableStateOf(
             """
-            قبضت 500 ريال من العميل محمد علي
+            في المخزن الرئيسي بالآجل:
+            اشتريت 10 قهوة عربية مختصة بسعر 50 من المورد شركة البن
+            بعت 4 قهوة عربية مختصة للعميل خالد بسعر 85
             صرفت 85 ريال بنزين للسيارة من الصندوق الرئيسي
-            سددت للمورد مؤسسة الأمل 1200 ريال دفعة
-            حول 400 ريال من الصندوق الرئيسي إلى العهدة
             """.trimIndent()
         )
     }
 
     var selectedTabIndex by remember { mutableIntStateOf(0) }
+    var activeFilter by remember { mutableStateOf(BatchPreviewFilter.ALL) }
 
-    // Auto-switch tabs when items are parsed or summary arrives
     LaunchedEffect(batchItems.size) {
         if (batchItems.isNotEmpty() && selectedTabIndex == 0) {
             selectedTabIndex = 1
         }
     }
 
-    LaunchedEffect(batchSummary) {
-        if (batchSummary != null) {
+    LaunchedEffect(batchSummary, isExecuting) {
+        if (batchSummary != null && !isExecuting) {
             selectedTabIndex = 2
         }
     }
 
     Dialog(
         onDismissRequest = {
-            if (!isExecuting) {
+            if (!isExecuting && !isAnalyzing) {
                 viewModel.clearBatchState()
                 onDismiss()
             }
@@ -175,12 +164,12 @@ fun BatchCommandsDialog(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = "تنفيذ حزمة أوامر دفعة واحدة (Batch Execution)",
+                                text = "معالج الدفعات الذكي والسياقي",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "أضف قائمة بالعمليات وسيقوم الوكيل بتحليلها وتنفيذها آلياً",
+                                text = "تقسيم ذكي للحزم الكبيرة، كشف نواقص المخزون، وعزل وتصحيح الأسطر",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.outline
                             )
@@ -189,12 +178,12 @@ fun BatchCommandsDialog(
 
                     IconButton(
                         onClick = {
-                            if (!isExecuting) {
+                            if (!isExecuting && !isAnalyzing) {
                                 viewModel.clearBatchState()
                                 onDismiss()
                             }
                         },
-                        enabled = !isExecuting
+                        enabled = !isExecuting && !isAnalyzing
                     ) {
                         Icon(Icons.Default.Close, contentDescription = "إغلاق")
                     }
@@ -210,38 +199,35 @@ fun BatchCommandsDialog(
                 ) {
                     Tab(
                         selected = selectedTabIndex == 0,
-                        onClick = { selectedTabIndex = 0 },
-                        text = { Text("1. كتابة الأوامر", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                        onClick = { if (!isExecuting) selectedTabIndex = 0 },
+                        text = { Text("1. الإدخال", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                     )
                     Tab(
                         selected = selectedTabIndex == 1,
                         onClick = { selectedTabIndex = 1 },
-                        text = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("2. المعاينة (${batchItems.size})", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
+                        text = { Text("2. المعاينة (${batchItems.size})", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                     )
                     Tab(
                         selected = selectedTabIndex == 2,
                         onClick = { selectedTabIndex = 2 },
                         enabled = batchSummary != null,
-                        text = { Text("3. التقرير النهائي", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                        text = { Text("3. التقرير", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                     )
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Tab Contents
                 when (selectedTabIndex) {
                     0 -> BatchInputTab(
                         rawInputText = rawInputText,
                         isAnalyzing = isAnalyzing,
+                        analysisProgress = analysisProgress,
                         onInputChanged = { rawInputText = it },
                         onPresetSelected = { preset ->
                             rawInputText = preset.commands.joinToString("\n")
                         },
                         onAnalyzeClick = {
+                            activeFilter = BatchPreviewFilter.ALL
                             viewModel.parseBatchCommands(rawInputText)
                         }
                     )
@@ -249,20 +235,35 @@ fun BatchCommandsDialog(
                     1 -> BatchPreviewTab(
                         items = batchItems,
                         directivesSummary = directivesSummary,
+                        coverageInfo = coverageInfo,
+                        activeFilter = activeFilter,
                         isExecuting = isExecuting,
                         progress = progress,
                         currencySymbol = currencySymbol,
                         decimalFormat = decimalFormat,
+                        onFilterChanged = { activeFilter = it },
+                        onSelectAll = { viewModel.selectAllBatchItems(it) },
                         onToggleItem = { viewModel.toggleBatchCommandItem(it) },
                         onDeleteItem = { viewModel.removeBatchCommandItem(it) },
-                        onExecuteBatch = {
-                            viewModel.executeBatchCommands()
-                        },
+                        onSaveItemEdit = { id, newText -> viewModel.updateBatchItemText(id, newText) },
+                        onExecuteBatch = { viewModel.executeBatchCommands(retryFailedOnly = false) },
+                        onRetryFailed = { viewModel.retryFailedBatchCommands() },
                         onBackToInput = { selectedTabIndex = 0 }
                     )
 
-                    2 -> BatchReportTab(
+                    2 -> BatchReportSummaryTab(
                         summary = batchSummary,
+                        isExecuting = isExecuting,
+                        currencySymbol = currencySymbol,
+                        decimalFormat = decimalFormat,
+                        onRetryFailed = {
+                            selectedTabIndex = 1
+                            viewModel.retryFailedBatchCommands()
+                        },
+                        onEditFailedInPreview = {
+                            activeFilter = BatchPreviewFilter.FAILED
+                            selectedTabIndex = 1
+                        },
                         onDone = {
                             viewModel.clearBatchState()
                             onDismiss()
@@ -283,11 +284,16 @@ fun BatchCommandsDialog(
 @Composable
 private fun BatchInputTab(
     rawInputText: String,
-    isAnalyzing: Boolean = false,
+    isAnalyzing: Boolean,
+    analysisProgress: String?,
     onInputChanged: (String) -> Unit,
     onPresetSelected: (com.example.domain.BatchPresetTemplate) -> Unit,
     onAnalyzeClick: () -> Unit
 ) {
+    val lineCount = remember(rawInputText) {
+        BatchCommandsEngine.splitBatchText(rawInputText).size
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -295,12 +301,30 @@ private fun BatchInputTab(
         verticalArrangement = Arrangement.SpaceBetween
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "قوالب أوامر وتوجيهات سريعة:",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "قوالب أوامر وتوجيهات سريعة:",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Surface(
+                    color = if (lineCount >= 12) PrimaryGreen.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant,
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Text(
+                        text = if (lineCount >= 12) "$lineCount سطر • تقسيم ذكي مؤمّن" else "$lineCount سطر",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (lineCount >= 12) PrimaryGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
 
             Spacer(modifier = Modifier.height(6.dp))
 
@@ -316,21 +340,41 @@ private fun BatchInputTab(
                         leadingIcon = {
                             Icon(Icons.Default.ListAlt, contentDescription = null, modifier = Modifier.size(14.dp))
                         },
-                        colors = AssistChipDefaults.assistChipColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+                        colors = AssistChipDefaults.assistChipColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                        ),
                         enabled = !isAnalyzing
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-            Text(
-                text = "اكتب النص أو التوجيه الخاص بالحزمة (يشمل القواعد مثل: اقسم بالنصف بين...، اجعل الصندوق هو البنك...):",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold
-            )
+            // Quick context directive insertion helpers
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                val quickDirectives = listOf(
+                    "في المخزن الرئيسي:" to "في مخزن ...",
+                    "اجعل جميع العمليات من صندوق العهدة:" to "تحديد صندوق",
+                    "للعميل خالد بالآجل:" to "عميل + آجل",
+                    "اقسم المبالغ مناصفة بين محمد وعلي" to "تقسيم مناصفة"
+                )
+                quickDirectives.forEach { (directiveText, chipLabel) ->
+                    AssistChip(
+                        onClick = {
+                            val updated = if (rawInputText.isBlank()) directiveText else "$directiveText\n$rawInputText"
+                            onInputChanged(updated)
+                        },
+                        label = { Text("+ $chipLabel", fontSize = 10.sp) },
+                        enabled = !isAnalyzing
+                    )
+                }
+            }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             OutlinedTextField(
                 value = rawInputText,
@@ -342,7 +386,7 @@ private fun BatchInputTab(
                     .testTag("batch_commands_input_field"),
                 placeholder = {
                     Text(
-                        "مثال:\nسجل المبيعات التالية واقسم المبالغ مناصفة بين محمد وعلي، واجعل جميع العمليات من صندوق العهدة:\n1. قبضت 1000 ريال أجهزة\n2. استلمت 500 ريال صيانة",
+                        "مثال للدفعات الكبيرة والسياقية:\nفي مخزن جدة للعميل خالد بالآجل:\nبعت 5 قهوة عربية بسعر 85\nبعت 3 هيل فاخر بسعر 60\nواخصم له 50 ريال...",
                         color = MaterialTheme.colorScheme.outline
                     )
                 },
@@ -363,8 +407,17 @@ private fun BatchInputTab(
                         CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = PrimaryGreen)
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
-                            Text("جاري قراءة وتحليل التوجيه وتفكيك الأوامر بالذكاء الاصطناعي... 🧠", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = PrimaryGreen)
-                            Text("تطبيق القواعد وإعادة ترتيب الأوامر في خطوط صريحة وشاملة...", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                text = analysisProgress ?: "جاري التحليل الذكي وتوريث السياق...",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = PrimaryGreen
+                            )
+                            Text(
+                                text = "التحقق من تغطية كافة الأسطر وفحص المخزون والأرصدة قبل الاعتماد",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
@@ -385,11 +438,11 @@ private fun BatchInputTab(
             if (isAnalyzing) {
                 CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("جاري معالجة التوجيه...", fontWeight = FontWeight.Bold)
+                Text("جاري المعالجة الذكية...", fontWeight = FontWeight.Bold)
             } else {
                 Icon(Icons.Default.PlaylistAddCheck, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("معالجة وتحليل التوجيه ثم المعاينة 🧠🔍", fontWeight = FontWeight.Bold)
+                Text("تحليل وفحص الحزمة ثم المعاينة 🧠🔍", fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -398,28 +451,31 @@ private fun BatchInputTab(
 @Composable
 private fun BatchPreviewTab(
     items: List<BatchCommandItem>,
-    directivesSummary: String? = null,
+    directivesSummary: String?,
+    coverageInfo: String?,
+    activeFilter: BatchPreviewFilter,
     isExecuting: Boolean,
     progress: Pair<Int, Int>,
     currencySymbol: String,
     decimalFormat: DecimalFormat,
+    onFilterChanged: (BatchPreviewFilter) -> Unit,
+    onSelectAll: (Boolean) -> Unit,
     onToggleItem: (String) -> Unit,
     onDeleteItem: (String) -> Unit,
+    onSaveItemEdit: (String, String) -> Unit,
     onExecuteBatch: () -> Unit,
+    onRetryFailed: () -> Unit,
     onBackToInput: () -> Unit
 ) {
     val selectedCount = items.count { it.isSelected }
-    val totalInflow = items.filter { it.isSelected }.sumOf {
-        val txType = it.parsedIntent?.transactionType
-        if (txType == TransactionType.CUSTOMER_RECEIPT || txType == TransactionType.INCOME || txType == TransactionType.PRODUCT_SALE) {
-            it.parsedIntent.amount
-        } else 0.0
-    }
-    val totalOutflow = items.filter { it.isSelected }.sumOf {
-        val txType = it.parsedIntent?.transactionType
-        if (txType == TransactionType.SUPPLIER_PAYMENT || txType == TransactionType.EXPENSE || txType == TransactionType.PRODUCT_PURCHASE) {
-            it.parsedIntent.amount
-        } else 0.0
+    val failedSelectedCount = items.count { it.isSelected && it.status == BatchCommandStatus.FAILED }
+
+    val displayedItems = remember(items, activeFilter) {
+        when (activeFilter) {
+            BatchPreviewFilter.ALL -> items
+            BatchPreviewFilter.WARNINGS -> items.filter { it.hasAnyWarning }
+            BatchPreviewFilter.FAILED -> items.filter { it.status == BatchCommandStatus.FAILED }
+        }
     }
 
     Column(
@@ -429,85 +485,21 @@ private fun BatchPreviewTab(
         verticalArrangement = Arrangement.SpaceBetween
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            // Summary KPI Bar
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "المحدد: $selectedCount من أصل ${items.size}",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (totalInflow > 0) {
-                            Text(
-                                text = "مقبوضات: +${decimalFormat.format(totalInflow)} $currencySymbol",
-                                color = MoneyIncomeGreen,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        if (totalOutflow > 0) {
-                            Text(
-                                text = "مدفوعات: -${decimalFormat.format(totalOutflow)} $currencySymbol",
-                                color = MoneyExpenseRed,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
-            }
+            BatchPreviewSummaryHeader(
+                items = items,
+                coverageInfo = coverageInfo,
+                directivesSummary = directivesSummary,
+                activeFilter = activeFilter,
+                isExecuting = isExecuting,
+                currencySymbol = currencySymbol,
+                decimalFormat = decimalFormat,
+                onFilterChanged = onFilterChanged,
+                onSelectAll = onSelectAll
+            )
 
-            Spacer(modifier = Modifier.height(10.dp))
-
-            if (!directivesSummary.isNullOrBlank()) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.AutoAwesome,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column {
-                            Text(
-                                text = "تفسير الذكاء الاصطناعي للتوجيه (Prompt Preprocessing):",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Text(
-                                text = directivesSummary,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-            }
+            Spacer(modifier = Modifier.height(8.dp))
 
             if (isExecuting) {
-                // Execution Progress Card
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
@@ -520,7 +512,7 @@ private fun BatchPreviewTab(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "جاري تنفيذ الحزمة بالوكيل المحاسبي...",
+                                text = "جاري تنفيذ وترحيل العمليات بالوكيل المحاسبي...",
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Bold,
                                 color = PrimaryGreen
@@ -544,11 +536,9 @@ private fun BatchPreviewTab(
                         )
                     }
                 }
-
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
             }
 
-            // List of Command Cards
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -556,14 +546,15 @@ private fun BatchPreviewTab(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(bottom = 8.dp)
             ) {
-                items(items, key = { it.id }) { item ->
-                    BatchItemCard(
+                items(displayedItems, key = { it.id }) { item ->
+                    BatchItemInspectorCard(
                         item = item,
                         currencySymbol = currencySymbol,
                         decimalFormat = decimalFormat,
                         isExecuting = isExecuting,
                         onToggle = { onToggleItem(item.id) },
-                        onDelete = { onDeleteItem(item.id) }
+                        onDelete = { onDeleteItem(item.id) },
+                        onSaveEdit = { newText -> onSaveItemEdit(item.id, newText) }
                     )
                 }
             }
@@ -571,310 +562,54 @@ private fun BatchPreviewTab(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Action Buttons Row
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             OutlinedButton(
                 onClick = onBackToInput,
-                modifier = Modifier.weight(0.8f),
+                modifier = Modifier.height(48.dp),
                 shape = RoundedCornerShape(12.dp),
                 enabled = !isExecuting
             ) {
                 Text("تعديل النص")
             }
 
-            Button(
-                onClick = onExecuteBatch,
-                modifier = Modifier
-                    .weight(1.2f)
-                    .height(46.dp)
-                    .testTag("execute_batch_button"),
-                shape = RoundedCornerShape(12.dp),
-                enabled = !isExecuting && selectedCount > 0
-            ) {
-                if (isExecuting) {
-                    CircularProgressIndicator(color = Color.White, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("جاري التنفيذ...")
-                } else {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("تنفيذ ($selectedCount) عمليات ⚡", fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun BatchItemCard(
-    item: BatchCommandItem,
-    currencySymbol: String,
-    decimalFormat: DecimalFormat,
-    isExecuting: Boolean,
-    onToggle: () -> Unit,
-    onDelete: () -> Unit
-) {
-    val intent = item.parsedIntent
-
-    val badgeColor = when {
-        intent?.transactionType == TransactionType.CUSTOMER_RECEIPT ||
-            intent?.transactionType == TransactionType.INCOME ||
-            intent?.transactionType == TransactionType.PRODUCT_SALE -> MoneyIncomeGreen
-        intent?.transactionType == TransactionType.SUPPLIER_PAYMENT ||
-            intent?.transactionType == TransactionType.EXPENSE -> MoneyExpenseRed
-        intent?.transactionType == TransactionType.PRODUCT_PURCHASE -> Color(0xFF0284C7)
-        intent?.transactionType == TransactionType.CUSTOMER_NEW_DEBIT -> Color(0xFF1E40AF)
-        intent?.transactionType == TransactionType.SUPPLIER_NEW_CREDIT -> Color(0xFFB45309)
-        intent?.transactionType == TransactionType.TRANSFER || intent?.action == "WAREHOUSE_TRANSFER" -> Color(0xFF0D9488)
-        else -> MaterialTheme.colorScheme.primary
-    }
-
-    val actionLabel = when {
-        intent?.transactionType == TransactionType.PRODUCT_SALE || intent?.action == "SALE_INVOICE" -> "فاتورة مبيعات"
-        intent?.transactionType == TransactionType.PRODUCT_PURCHASE || intent?.action == "PURCHASE_INVOICE" -> "فاتورة مشتريات"
-        intent?.action == "WAREHOUSE_TRANSFER" -> "تحويل مخزني"
-        intent?.action == "ADJUST_STOCK" -> "جرد وتسوية مخزن"
-        intent?.action == "MANAGE_ENTITY" && intent.entityType == "WAREHOUSE" -> "إدارة مخزن"
-        intent?.action == "MANAGE_ENTITY" && intent.entityType == "PRODUCT" -> "إدارة صنف مخزني"
-        intent?.transactionType == TransactionType.CUSTOMER_RECEIPT -> "سند قبض عميل"
-        intent?.transactionType == TransactionType.SUPPLIER_PAYMENT -> "سند دفع مورد"
-        intent?.transactionType == TransactionType.EXPENSE -> "سند صرف مصروفات"
-        intent?.transactionType == TransactionType.INCOME -> "إيراد نقدي"
-        intent?.transactionType == TransactionType.CUSTOMER_NEW_DEBIT -> "قيد دين على عميل"
-        intent?.transactionType == TransactionType.SUPPLIER_NEW_CREDIT -> "التزام مالي لمورد"
-        intent?.transactionType == TransactionType.TRANSFER -> "تحويل بين الصناديق"
-        else -> intent?.action ?: "أمر مالي"
-    }
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (item.isSelected) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
-        ),
-        border = if (item.status == BatchCommandStatus.PROCESSING) androidx.compose.foundation.BorderStroke(1.5.dp, PrimaryGreen) else null
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Checkbox(
-                checked = item.isSelected,
-                onCheckedChange = { onToggle() },
-                enabled = !isExecuting
-            )
-
-            Spacer(modifier = Modifier.width(6.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Surface(
-                        color = badgeColor.copy(alpha = 0.15f),
-                        shape = RoundedCornerShape(6.dp)
-                    ) {
-                        Text(
-                            text = actionLabel,
-                            color = badgeColor,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
-
-                    // Status Indicator
-                    when (item.status) {
-                        BatchCommandStatus.PENDING -> {
-                            Text(
-                                text = if (intent != null && intent.amount > 0) "${decimalFormat.format(intent.amount)} $currencySymbol" else "",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
-                                color = badgeColor
-                            )
-                        }
-                        BatchCommandStatus.PROCESSING -> {
-                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                        }
-                        BatchCommandStatus.SUCCESS -> {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MoneyIncomeGreen, modifier = Modifier.size(14.dp))
-                                Spacer(modifier = Modifier.width(2.dp))
-                                Text("تم بنجاح", fontSize = 10.sp, color = MoneyIncomeGreen, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                        BatchCommandStatus.FAILED -> {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Error, contentDescription = null, tint = Color.Red, modifier = Modifier.size(14.dp))
-                                Spacer(modifier = Modifier.width(2.dp))
-                                Text("تعثر", fontSize = 10.sp, color = Color.Red, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                        BatchCommandStatus.SKIPPED -> {
-                            Text("مستبعد", fontSize = 10.sp, color = Color.Gray)
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                Text(
-                    text = item.rawText,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.SemiBold
-                )
-
-                // Sub details if parsed
-                if (intent != null) {
-                    val details = mutableListOf<String>()
-                    if (intent.productItems.isNotEmpty()) {
-                        details.add("الأصناف: ${intent.productItems.joinToString("، ") { "${it.productName} (${it.quantity})" }}")
-                    } else if (!intent.newName.isNullOrBlank()) {
-                        details.add("الاسم: ${intent.newName}")
-                    }
-                    if (!intent.warehouseName.isNullOrBlank()) details.add("المخزن: ${intent.warehouseName}")
-                    if (!intent.targetWarehouseName.isNullOrBlank()) details.add("إلى مخزن: ${intent.targetWarehouseName}")
-                    if (!intent.partyName.isNullOrBlank()) details.add("الطرف: ${intent.partyName}")
-                    if (!intent.category.isNullOrBlank()) details.add("التصنيف: ${intent.category}")
-                    if (!intent.cashBoxName.isNullOrBlank()) details.add("الصندوق: ${intent.cashBoxName}")
-                    if (!intent.targetCashBoxName.isNullOrBlank()) details.add("إلى: ${intent.targetCashBoxName}")
-
-                    if (details.isNotEmpty()) {
-                        Text(
-                            text = details.joinToString(" • "),
-                            fontSize = 10.sp,
-                            color = MaterialTheme.colorScheme.outline
-                        )
-                    }
-                }
-
-                if (!item.executionMessage.isNullOrBlank() && item.status == BatchCommandStatus.FAILED) {
-                    Text(
-                        text = "⚠️ ${item.executionMessage}",
-                        fontSize = 10.sp,
-                        color = Color.Red
-                    )
-                }
-            }
-
-            if (!isExecuting && item.status == BatchCommandStatus.PENDING) {
-                IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "حذف",
-                        tint = MaterialTheme.colorScheme.outline,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun BatchReportTab(
-    summary: BatchExecutionSummary?,
-    onDone: () -> Unit,
-    onCopyReport: (String) -> Unit
-) {
-    if (summary == null) return
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .fillMaxHeight(),
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            // Success Hero Card
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = if (summary.failedCount == 0) MoneyIncomeGreen.copy(alpha = 0.12f) else Color(0xFFFEF3C7)
-                )
-            ) {
-                Column(
+            if (failedSelectedCount > 0) {
+                Button(
+                    onClick = onRetryFailed,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("retry_failed_preview_button"),
+                    shape = RoundedCornerShape(12.dp),
+                    enabled = !isExecuting,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD97706))
                 ) {
-                    Icon(
-                        imageVector = if (summary.failedCount == 0) Icons.Default.CheckCircle else Icons.Default.ElectricBolt,
-                        contentDescription = null,
-                        tint = if (summary.failedCount == 0) MoneyIncomeGreen else Color(0xFFD97706),
-                        modifier = Modifier.size(36.dp)
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "اكتمل تنفيذ الحزمة المحاسبية!",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "تم تنفيذ (${summary.successfulCount} من ${summary.totalCommands}) عملية وتوليد قيود اليومية المتوازنة لها بنجاح.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("إعادة محاولة الفاشل ($failedSelectedCount)", fontWeight = FontWeight.Bold)
                 }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Text Report View
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
-            ) {
-                LazyColumn(
+            } else {
+                Button(
+                    onClick = onExecuteBatch,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp)
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("execute_batch_button"),
+                    shape = RoundedCornerShape(12.dp),
+                    enabled = !isExecuting && selectedCount > 0
                 ) {
-                    item {
-                        Text(
-                            text = summary.executionReport,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
-                        )
+                    if (isExecuting) {
+                        CircularProgressIndicator(color = Color.White, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("جاري التنفيذ...")
+                    } else {
+                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("اعتماد وتنفيذ ($selectedCount) ⚡", fontWeight = FontWeight.Bold)
                     }
                 }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            OutlinedButton(
-                onClick = { onCopyReport(summary.executionReport) },
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("نسخ التقرير")
-            }
-
-            Button(
-                onClick = onDone,
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text("تم وإغلاق", fontWeight = FontWeight.Bold)
             }
         }
     }

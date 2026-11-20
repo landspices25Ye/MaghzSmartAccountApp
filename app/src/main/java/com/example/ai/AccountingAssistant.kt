@@ -25,9 +25,17 @@ data class AssistantResult(
 )
 
 class AccountingAssistant(
-    private val geminiService: GeminiAccountingService = GeminiAccountingService()
+    private val geminiService: GeminiAccountingService = GeminiAccountingService(),
+    private val commandPreprocessor: CommandPreprocessor = CommandPreprocessor()
 ) {
     private val currencyFormat = DecimalFormat("#,##0.##")
+
+    var sessionContext: AgentSessionContext = AgentSessionContext()
+        private set
+
+    fun resetSessionContext() {
+        sessionContext = AgentSessionContext()
+    }
 
     suspend fun processUserSpeechOrText(
         input: String,
@@ -55,11 +63,16 @@ class AccountingAssistant(
         if (!isSubCommand) {
             val detectedCommands = com.example.domain.BatchCommandsEngine.splitBatchText(trimmed)
             if (detectedCommands.size > 1) {
-                val defaultCurr = existingCurrencies.firstOrNull { it.isDefault }?.symbol?.ifBlank { "ر.س" } ?: "ر.س"
                 return processBatchInternal(
-                    commands = detectedCommands,
+                    fullPrompt = trimmed,
                     repository = repository,
-                    defaultCurrencySymbol = defaultCurr
+                    existingParties = existingParties,
+                    existingBoxes = existingBoxes,
+                    existingCategories = existingCategories,
+                    existingCurrencies = existingCurrencies,
+                    activeMemories = activeMemories,
+                    existingProducts = existingProducts,
+                    existingWarehouses = existingWarehouses
                 )
             }
         }
@@ -72,6 +85,8 @@ class AccountingAssistant(
         val defaultWarehouse = resolvedWarehouses.firstOrNull { it.isDefault } ?: repository.ensureDefaultWarehouse()
         val defaultCurrency = existingCurrencies.firstOrNull { it.isDefault } ?: repository.ensureDefaultCurrencies()
         val defaultCurrencySymbol = defaultCurrency.symbol.ifBlank { "ر.س" }
+
+        val expandedInput = SessionContextResolver.expandContextualReferences(trimmed, sessionContext)
 
         val partyNames = existingParties.map { it.name }
         val boxNames = existingBoxes.map { it.name }
@@ -100,7 +115,7 @@ class AccountingAssistant(
         }
 
         var intent = geminiService.analyzeAccountingMessage(
-            userInput = trimmed,
+            userInput = expandedInput,
             existingParties = partyNames,
             existingCashBoxes = boxNames,
             defaultCashBoxName = defaultBox.name,
@@ -113,12 +128,13 @@ class AccountingAssistant(
             cashBoxesWithBalances = boxesWithBalances,
             productsWithDetails = productsWithDetails,
             warehousesWithDetails = warehousesWithDetails,
-            defaultWarehouseName = defaultWarehouse.name
+            defaultWarehouseName = defaultWarehouse.name,
+            sessionContextSummary = sessionContext.toPromptSummary()
         )
 
         if (intent == null) {
             intent = LocalAccountingNLP.parse(
-                input = trimmed,
+                input = expandedInput,
                 defaultCurrencySymbol = defaultCurrencySymbol,
                 defaultCashBoxName = defaultBox.name,
                 availableCategories = categoryNames,
@@ -128,6 +144,78 @@ class AccountingAssistant(
                 defaultWarehouseName = defaultWarehouse.name
             )
         }
+
+        val resolvedIntent = SessionContextResolver.applyContextFallback(intent, expandedInput, sessionContext)
+
+        return executePreResolvedIntent(
+            intent = resolvedIntent,
+            rawInput = expandedInput,
+            repository = repository,
+            existingParties = existingParties,
+            existingBoxes = existingBoxes,
+            existingCategories = existingCategories,
+            existingCurrencies = existingCurrencies,
+            activeMemories = activeMemories,
+            existingProducts = resolvedProducts,
+            existingWarehouses = resolvedWarehouses,
+            existingWarehouseStocks = resolvedStocks
+        )
+    }
+
+    suspend fun executePreResolvedIntent(
+        intent: ParsedAccountingIntent,
+        rawInput: String,
+        repository: AccountingRepository,
+        existingParties: List<Party>,
+        existingBoxes: List<CashBox>,
+        existingCategories: List<ExpenseCategory> = emptyList(),
+        existingCurrencies: List<AppCurrency> = emptyList(),
+        activeMemories: List<AiMemoryFact> = emptyList(),
+        existingProducts: List<Product> = emptyList(),
+        existingWarehouses: List<Warehouse> = emptyList(),
+        existingWarehouseStocks: List<WarehouseStock> = emptyList()
+    ): AssistantResult {
+        val result = executePreResolvedIntentInternal(
+            intent = intent,
+            rawInput = rawInput,
+            repository = repository,
+            existingParties = existingParties,
+            existingBoxes = existingBoxes,
+            existingCategories = existingCategories,
+            existingCurrencies = existingCurrencies,
+            activeMemories = activeMemories,
+            existingProducts = existingProducts,
+            existingWarehouses = existingWarehouses,
+            existingWarehouseStocks = existingWarehouseStocks
+        )
+        if (result.isSuccess && result.actionType !in listOf("CHAT", "QUESTION", "ERROR")) {
+            sessionContext = SessionContextResolver.updateContext(sessionContext, intent, result.partyName)
+        }
+        return result
+    }
+
+    private suspend fun executePreResolvedIntentInternal(
+        intent: ParsedAccountingIntent,
+        rawInput: String,
+        repository: AccountingRepository,
+        existingParties: List<Party>,
+        existingBoxes: List<CashBox>,
+        existingCategories: List<ExpenseCategory>,
+        existingCurrencies: List<AppCurrency>,
+        activeMemories: List<AiMemoryFact>,
+        existingProducts: List<Product>,
+        existingWarehouses: List<Warehouse>,
+        existingWarehouseStocks: List<WarehouseStock>
+    ): AssistantResult {
+        val trimmed = rawInput.trim()
+        val resolvedProducts = existingProducts.ifEmpty { repository.getAllProductsList() }
+        val resolvedWarehouses = existingWarehouses.ifEmpty { repository.getAllWarehousesList() }
+        val resolvedStocks = existingWarehouseStocks.ifEmpty { repository.getAllWarehouseStocksList() }
+        val defaultBox = existingBoxes.firstOrNull { it.isDefault } ?: repository.ensureDefaultCashBox()
+        val defaultWarehouse = resolvedWarehouses.firstOrNull { it.isDefault } ?: repository.ensureDefaultWarehouse()
+        val defaultCurrency = existingCurrencies.firstOrNull { it.isDefault } ?: repository.ensureDefaultCurrencies()
+        val defaultCurrencySymbol = defaultCurrency.symbol.ifBlank { "ر.س" }
+        val categoryNames = existingCategories.map { it.name }
 
         // Handle auto-learning / memory recording if present
         var savedMemoryFact: AiMemoryFact? = null
@@ -1013,64 +1101,139 @@ class AccountingAssistant(
     }
 
     private suspend fun processBatchInternal(
-        commands: List<String>,
+        fullPrompt: String,
         repository: AccountingRepository,
-        defaultCurrencySymbol: String
+        existingParties: List<Party>,
+        existingBoxes: List<CashBox>,
+        existingCategories: List<ExpenseCategory>,
+        existingCurrencies: List<AppCurrency>,
+        activeMemories: List<AiMemoryFact>,
+        existingProducts: List<Product>,
+        existingWarehouses: List<Warehouse>
     ): AssistantResult {
+        val resolvedProducts = existingProducts.ifEmpty { repository.getAllProductsList() }
+        val resolvedWarehouses = existingWarehouses.ifEmpty { repository.getAllWarehousesList() }
+        val defaultBox = existingBoxes.firstOrNull { it.isDefault } ?: repository.ensureDefaultCashBox()
+        val defaultWarehouse = resolvedWarehouses.firstOrNull { it.isDefault } ?: repository.ensureDefaultWarehouse()
+        val defaultCurrency = existingCurrencies.firstOrNull { it.isDefault } ?: repository.ensureDefaultCurrencies()
+        val defaultCurrencySymbol = defaultCurrency.symbol.ifBlank { "ر.س" }
+
+        val preprocessed = commandPreprocessor.processPrompt(
+            userPrompt = fullPrompt,
+            existingParties = existingParties.map { it.name },
+            existingCashBoxes = existingBoxes.map { it.name },
+            availableExpenseCategories = existingCategories.map { it.name },
+            defaultCashBoxName = defaultBox.name,
+            defaultCurrencySymbol = defaultCurrencySymbol,
+            existingProducts = resolvedProducts.map { it.name },
+            existingWarehouses = resolvedWarehouses.map { it.name },
+            defaultWarehouseName = defaultWarehouse.name,
+            initialSessionContext = sessionContext
+        )
+
+        val atomizedList = preprocessed.atomizedCommands
+        if (atomizedList.isEmpty()) {
+            return AssistantResult(
+                reply = "⚠️ لم يتم استخراج أي عمليات واضحة من النص.",
+                isSuccess = false,
+                actionType = "CHAT"
+            )
+        }
+
         val results = mutableListOf<Pair<String, AssistantResult>>()
         var lastTx: TransactionRecord? = null
         var successCount = 0
+        var failedCount = 0
         var totalInflow = 0.0
         var totalOutflow = 0.0
 
-        for (cmd in commands) {
-            val currentParties = repository.getAllPartiesList()
-            val currentBoxes = repository.getAllCashBoxesList()
-            val currentCategories = repository.getAllExpenseCategoriesList()
-            val currentCurrencies = repository.getAllCurrenciesList()
-            val currentMemories = repository.getActiveAiMemoriesList()
-            val currentProducts = repository.getAllProductsList()
-            val currentWarehouses = repository.getAllWarehousesList()
-            val currentStocks = repository.getAllWarehouseStocksList()
+        for (atom in atomizedList) {
+            try {
+                val currentParties = repository.getAllPartiesList()
+                val currentBoxes = repository.getAllCashBoxesList()
+                val currentCategories = repository.getAllExpenseCategoriesList()
+                val currentCurrencies = repository.getAllCurrenciesList()
+                val currentMemories = repository.getActiveAiMemoriesList()
+                val currentProducts = repository.getAllProductsList()
+                val currentWarehouses = repository.getAllWarehousesList()
+                val currentStocks = repository.getAllWarehouseStocksList()
 
-            val res = processUserSpeechOrText(
-                input = cmd,
-                repository = repository,
-                existingParties = currentParties,
-                existingBoxes = currentBoxes,
-                existingCategories = currentCategories,
-                existingCurrencies = currentCurrencies,
-                activeMemories = currentMemories,
-                isSubCommand = true,
-                existingProducts = currentProducts,
-                existingWarehouses = currentWarehouses,
-                existingWarehouseStocks = currentStocks
-            )
-            results.add(cmd to res)
-            if (res.isSuccess) {
-                successCount++
-                res.executedTransaction?.let { tx ->
-                    lastTx = tx
-                    when (tx.type) {
-                        TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME, TransactionType.PRODUCT_SALE -> totalInflow += tx.amount
-                        TransactionType.SUPPLIER_PAYMENT, TransactionType.EXPENSE, TransactionType.PRODUCT_PURCHASE -> totalOutflow += tx.amount
-                        else -> {}
-                    }
+                val res = if (atom.parsedIntent != null) {
+                    val contextualIntent = SessionContextResolver.applyContextFallback(
+                        atom.parsedIntent,
+                        atom.commandText,
+                        sessionContext
+                    )
+                    executePreResolvedIntent(
+                        intent = contextualIntent,
+                        rawInput = atom.commandText,
+                        repository = repository,
+                        existingParties = currentParties,
+                        existingBoxes = currentBoxes,
+                        existingCategories = currentCategories,
+                        existingCurrencies = currentCurrencies,
+                        activeMemories = currentMemories,
+                        existingProducts = currentProducts,
+                        existingWarehouses = currentWarehouses,
+                        existingWarehouseStocks = currentStocks
+                    )
+                } else {
+                    processUserSpeechOrText(
+                        input = atom.commandText,
+                        repository = repository,
+                        existingParties = currentParties,
+                        existingBoxes = currentBoxes,
+                        existingCategories = currentCategories,
+                        existingCurrencies = currentCurrencies,
+                        activeMemories = currentMemories,
+                        isSubCommand = true,
+                        existingProducts = currentProducts,
+                        existingWarehouses = currentWarehouses,
+                        existingWarehouseStocks = currentStocks
+                    )
                 }
+                results.add(atom.commandText to res)
+                if (res.isSuccess) {
+                    successCount++
+                    res.executedTransaction?.let { tx ->
+                        lastTx = tx
+                        when (tx.type) {
+                            TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME, TransactionType.PRODUCT_SALE -> totalInflow += tx.amount
+                            TransactionType.SUPPLIER_PAYMENT, TransactionType.EXPENSE, TransactionType.PRODUCT_PURCHASE -> totalOutflow += tx.amount
+                            else -> {}
+                        }
+                    }
+                } else {
+                    failedCount++
+                }
+            } catch (e: Exception) {
+                failedCount++
+                results.add(
+                    atom.commandText to AssistantResult(
+                        reply = e.localizedMessage ?: "خطأ أثناء تنفيذ الأمر",
+                        isSuccess = false,
+                        actionType = "ERROR"
+                    )
+                )
             }
         }
 
         val sb = StringBuilder()
-        sb.append("⚡ **تم تنفيذ حزمة العمليات (${commands.size} عمليات) بنجاح:**\n\n")
+        sb.append("⚡ **تم معالجة حزمة العمليات (${atomizedList.size} أوامر | ناجح: $successCount | متعثر: $failedCount):**\n")
+        if (preprocessed.globalDirectives.isNotEmpty()) {
+            sb.append("🧠 السياق المطبق: ${preprocessed.globalDirectives.joinToString(" • ")}\n")
+        }
+        sb.append("\n")
+
         results.forEachIndexed { index, (cmd, res) ->
             val icon = if (res.isSuccess) "✔" else "✖"
-            sb.append("$icon ${index + 1}. **$cmd**\n   └ ${res.reply.replace("\n", " ").take(100)}\n\n")
+            sb.append("$icon ${index + 1}. **$cmd**\n   └ ${res.reply.replace("\n", " ").take(110)}\n\n")
         }
 
         if (totalInflow > 0 || totalOutflow > 0) {
             sb.append("📊 **الموجز المالي للحزمة:** ")
-            if (totalInflow > 0) sb.append("مقبوضات: +${currencyFormat.format(totalInflow)} $defaultCurrencySymbol  ")
-            if (totalOutflow > 0) sb.append("مدفوعات: -${currencyFormat.format(totalOutflow)} $defaultCurrencySymbol")
+            if (totalInflow > 0) sb.append("مقبوضات/مبيعات: +${currencyFormat.format(totalInflow)} $defaultCurrencySymbol  ")
+            if (totalOutflow > 0) sb.append("مدفوعات/مشتريات: -${currencyFormat.format(totalOutflow)} $defaultCurrencySymbol")
             sb.append("\nتم إنشاء وترحيل كافة قيود اليومية المزدوجة المتوازنة آلياً.")
         }
 
