@@ -120,6 +120,7 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
     val themeMode: StateFlow<com.example.ui.theme.AppThemeMode>
     private val geminiService: com.example.ai.GeminiAccountingService
     private val assistant: AccountingAssistant
+    val commandPreprocessor: com.example.ai.CommandPreprocessor
 
     val cashBoxes: StateFlow<List<CashBox>>
     val parties: StateFlow<List<Party>>
@@ -131,6 +132,11 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
     val aiMemories: StateFlow<List<AiMemoryFact>>
     val activeMemoriesCount: StateFlow<Int>
     val journalEntries: StateFlow<List<com.example.data.model.JournalEntry>>
+    val products: StateFlow<List<com.example.data.model.Product>>
+    val inventoryMovements: StateFlow<List<com.example.data.model.InventoryMovement>>
+    val totalInventoryCostValue: StateFlow<Double>
+    val totalInventorySellingValue: StateFlow<Double>
+    val lowStockCount: StateFlow<Int>
 
     val defaultCurrency: StateFlow<AppCurrency?>
     val defaultCashBox: StateFlow<CashBox?>
@@ -161,6 +167,12 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
     private val _batchItems = MutableStateFlow<List<com.example.domain.BatchCommandItem>>(emptyList())
     val batchItems: StateFlow<List<com.example.domain.BatchCommandItem>> = _batchItems.asStateFlow()
 
+    private val _isBatchAnalyzing = MutableStateFlow(false)
+    val isBatchAnalyzing: StateFlow<Boolean> = _isBatchAnalyzing.asStateFlow()
+
+    private val _batchDirectivesSummary = MutableStateFlow<String?>(null)
+    val batchDirectivesSummary: StateFlow<String?> = _batchDirectivesSummary.asStateFlow()
+
     private val _isBatchExecuting = MutableStateFlow(false)
     val isBatchExecuting: StateFlow<Boolean> = _isBatchExecuting.asStateFlow()
 
@@ -178,6 +190,7 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         themeMode = themePreferences.themeMode
         geminiService = com.example.ai.GeminiAccountingService(aiPreferences)
         assistant = AccountingAssistant(geminiService)
+        commandPreprocessor = com.example.ai.CommandPreprocessor(aiPreferences)
 
         cashBoxes = repository.allCashBoxes.stateIn(
             viewModelScope,
@@ -238,6 +251,30 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
             SharingStarted.WhileSubscribed(5000),
             emptyList()
         )
+
+        products = repository.allProducts.stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000),
+            emptyList()
+        )
+
+        inventoryMovements = repository.allInventoryMovements.stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000),
+            emptyList()
+        )
+
+        totalInventoryCostValue = products.map { list ->
+            list.sumOf { it.totalCostValue }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
+
+        totalInventorySellingValue = products.map { list ->
+            list.sumOf { it.totalSellingValue }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
+
+        lowStockCount = products.map { list ->
+            list.count { it.isLowStock || it.isOutOfStock }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
         chatMessages = repository.allAiChatMessages.map { list ->
             if (list.isEmpty()) {
@@ -945,19 +982,52 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
 
     // ==================== BATCH COMMANDS PIPELINE ====================
     fun parseBatchCommands(rawText: String) {
+        if (rawText.isBlank()) return
         viewModelScope.launch {
-            val lines = com.example.domain.BatchCommandsEngine.splitBatchText(rawText)
-            val defaultCurr = defaultCurrency.value?.symbol?.ifBlank { "ر.س" } ?: "ر.س"
-            val defaultBox = defaultCashBox.value?.name ?: "الصندوق الرئيسي"
-            val categories = expenseCategories.value.map { it.name }
-            val parsed = com.example.domain.BatchCommandsEngine.parseBatchItems(
-                commands = lines,
-                defaultCurrencySymbol = defaultCurr,
-                defaultCashBoxName = defaultBox,
-                availableCategories = categories
-            )
-            _batchItems.value = parsed
-            _batchSummary.value = null
+            _isBatchAnalyzing.value = true
+            _batchDirectivesSummary.value = null
+            try {
+                val defaultCurr = defaultCurrency.value?.symbol?.ifBlank { "ر.س" } ?: "ر.س"
+                val defaultBox = defaultCashBox.value?.name ?: "الصندوق الرئيسي"
+                val categories = expenseCategories.value.map { it.name }
+                val partyNames = parties.value.map { it.name }
+                val boxNames = cashBoxes.value.map { it.name }
+
+                // 1. CommandPreprocessor AI Processing & Prompt Understanding
+                val preprocessed = commandPreprocessor.processPrompt(
+                    userPrompt = rawText,
+                    existingParties = partyNames,
+                    existingCashBoxes = boxNames,
+                    availableExpenseCategories = categories,
+                    defaultCashBoxName = defaultBox,
+                    defaultCurrencySymbol = defaultCurr
+                )
+
+                _batchDirectivesSummary.value = preprocessed.userIntentSummary
+
+                val commandsList = preprocessed.atomizedCommands.map { it.commandText }
+
+                val parsed = com.example.domain.BatchCommandsEngine.parseBatchItems(
+                    commands = commandsList,
+                    defaultCurrencySymbol = defaultCurr,
+                    defaultCashBoxName = defaultBox,
+                    availableCategories = categories
+                )
+                _batchItems.value = parsed
+                _batchSummary.value = null
+            } catch (e: Exception) {
+                e.printStackTrace()
+                val fallbackLines = com.example.domain.BatchCommandsEngine.splitBatchText(rawText)
+                val parsed = com.example.domain.BatchCommandsEngine.parseBatchItems(
+                    commands = fallbackLines,
+                    defaultCurrencySymbol = defaultCurrency.value?.symbol?.ifBlank { "ر.س" } ?: "ر.س",
+                    defaultCashBoxName = defaultCashBox.value?.name ?: "الصندوق الرئيسي",
+                    availableCategories = expenseCategories.value.map { it.name }
+                )
+                _batchItems.value = parsed
+            } finally {
+                _isBatchAnalyzing.value = false
+            }
         }
     }
 
@@ -1014,5 +1084,143 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         _batchSummary.value = null
         _batchProgress.value = Pair(0, 0)
         _isBatchExecuting.value = false
+        _isBatchAnalyzing.value = false
+        _batchDirectivesSummary.value = null
+    }
+
+    // ==================== INVENTORY ACTIONS ====================
+    fun addProduct(
+        name: String,
+        sku: String,
+        unit: String,
+        costPrice: Double,
+        sellingPrice: Double,
+        quantity: Double,
+        minAlertQuantity: Double,
+        category: String,
+        note: String
+    ) {
+        viewModelScope.launch {
+            val product = com.example.data.model.Product(
+                name = name.trim(),
+                sku = sku.trim(),
+                unit = unit.trim().ifBlank { "حبة" },
+                costPrice = costPrice,
+                sellingPrice = sellingPrice,
+                quantity = quantity,
+                minAlertQuantity = minAlertQuantity,
+                category = category.trim().ifBlank { "عام" },
+                note = note.trim()
+            )
+            repository.addProduct(product)
+            _operationFeedback.value = "📦 تم إضافة المنتج [${product.name}] بنجاح إلى المخزون"
+        }
+    }
+
+    fun updateProduct(
+        product: com.example.data.model.Product,
+        name: String,
+        sku: String,
+        unit: String,
+        costPrice: Double,
+        sellingPrice: Double,
+        minAlertQuantity: Double,
+        category: String,
+        note: String
+    ) {
+        viewModelScope.launch {
+            val updated = product.copy(
+                name = name.trim(),
+                sku = sku.trim(),
+                unit = unit.trim().ifBlank { "حبة" },
+                costPrice = costPrice,
+                sellingPrice = sellingPrice,
+                minAlertQuantity = minAlertQuantity,
+                category = category.trim().ifBlank { "عام" },
+                note = note.trim()
+            )
+            repository.updateProduct(updated)
+            _operationFeedback.value = "✏️ تم تحديث بيانات المنتج [${updated.name}]"
+        }
+    }
+
+    fun deleteProduct(product: com.example.data.model.Product) {
+        viewModelScope.launch {
+            repository.deleteProduct(product)
+            _operationFeedback.value = "🗑️ تم حذف المنتج [${product.name}] وسجل حركاته"
+        }
+    }
+
+    fun recordProductSale(
+        productId: Long,
+        quantity: Double,
+        unitPrice: Double,
+        partyId: Long?,
+        cashBoxId: Long?,
+        isCash: Boolean,
+        note: String
+    ) {
+        viewModelScope.launch {
+            try {
+                val (product, tx) = repository.recordProductSale(
+                    productId = productId,
+                    quantity = quantity,
+                    unitPrice = unitPrice,
+                    partyId = partyId,
+                    cashBoxId = cashBoxId,
+                    isCash = isCash,
+                    note = note
+                )
+                refreshFinancialStatements()
+                _operationFeedback.value = "🛒 تم تسجيل عملية بيع ${quantity} ${product.unit} من [${product.name}] وتحديث المخزون والخزينة"
+            } catch (e: Exception) {
+                _operationFeedback.value = "⚠️ فشل تسجيل المبيعات: ${e.localizedMessage}"
+            }
+        }
+    }
+
+    fun recordProductPurchase(
+        productId: Long,
+        quantity: Double,
+        purchaseCost: Double,
+        partyId: Long?,
+        cashBoxId: Long?,
+        isCash: Boolean,
+        note: String
+    ) {
+        viewModelScope.launch {
+            try {
+                val (product, tx) = repository.recordProductPurchase(
+                    productId = productId,
+                    quantity = quantity,
+                    purchaseCost = purchaseCost,
+                    partyId = partyId,
+                    cashBoxId = cashBoxId,
+                    isCash = isCash,
+                    note = note
+                )
+                refreshFinancialStatements()
+                _operationFeedback.value = "📦 تم توريد وشراء ${quantity} ${product.unit} من [${product.name}] وإعادة احتساب متوسط التكلفة"
+            } catch (e: Exception) {
+                _operationFeedback.value = "⚠️ فشل تسجيل المشتريات: ${e.localizedMessage}"
+            }
+        }
+    }
+
+    fun adjustProductStock(
+        productId: Long,
+        newPhysicalQuantity: Double,
+        note: String
+    ) {
+        viewModelScope.launch {
+            try {
+                val updated = repository.adjustProductStock(productId, newPhysicalQuantity, note)
+                if (updated != null) {
+                    _operationFeedback.value = "⚖️ تم اعتماد الجرد الفعلي للمنتج [${updated.name}] بكمية جديدة: ${updated.quantity} ${updated.unit}"
+                }
+            } catch (e: Exception) {
+                _operationFeedback.value = "⚠️ فشل تسوية المخزون: ${e.localizedMessage}"
+            }
+        }
     }
 }

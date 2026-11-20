@@ -49,6 +49,19 @@ object BatchCommandsEngine {
             )
         ),
         BatchPresetTemplate(
+            id = "tabular_customers",
+            title = "جدول إضافة عملاء 📊",
+            description = "إضافة قائمة عملاء مع أرصدتهم وتواريخهم من جدول أو نص متعدد الأسطر",
+            commands = listOf(
+                "ضيف العملاء التاليين مع أرصدتهم وتاريخ الرصيد كما في الجدول التالي:",
+                "",
+                "اسم العميل   الرصيد   تاريخ الرصيد",
+                "العميل 1    56644    27-8-2026",
+                "العميل 2    2300     27-8-2026",
+                "العميل 3    5543     27-8-2026"
+            )
+        ),
+        BatchPresetTemplate(
             id = "audit_and_reconcile",
             title = "تدقيق وجرد مالي",
             description = "إجراء جرد للصندوق مع تدقيق مالي شامل وميزان المراجعة",
@@ -114,6 +127,105 @@ object BatchCommandsEngine {
         val regex = Regex("""(?<=\b)\s+(?:و\s+|ثم\s+)(?=(?:قبض|استلمت|صرفت|صرف|سددت|سداد|دين على|التزام|تحويل|حول|قيد)\b)""")
         val parts = text.split(regex).map { it.trim() }.filter { it.isNotBlank() }
         return if (parts.isNotEmpty()) parts else listOf(text)
+    }
+
+    /**
+     * Preprocesses local prompt text directives (e.g. split between parties, box overrides, tabular inputs)
+     */
+    fun preprocessLocalPromptDirectives(
+        input: String,
+        defaultCashBoxName: String = "الصندوق الرئيسي"
+    ): Pair<String, List<String>> {
+        val rawCommands = splitBatchText(input)
+        if (rawCommands.isEmpty()) return Pair("لم يتم العثور على أوامر", emptyList())
+
+        val directivesApplied = mutableListOf<String>()
+        val lowerInput = input.lowercase()
+
+        // Check for batch Add Customers / Suppliers directive
+        val isBatchAddCustomer = lowerInput.contains("ضيف العملاء") || lowerInput.contains("أضف العملاء") ||
+                lowerInput.contains("اضف العملاء") || lowerInput.contains("إضافة عملاء") || lowerInput.contains("سجل العملاء")
+        val isBatchAddSupplier = lowerInput.contains("ضيف الموردين") || lowerInput.contains("أضف الموردين") ||
+                lowerInput.contains("اضف الموردين") || lowerInput.contains("إضافة موردين") || lowerInput.contains("سجل الموردين")
+
+        val finalCommands = mutableListOf<String>()
+
+        if (isBatchAddCustomer || isBatchAddSupplier) {
+            val entityTypeLabel = if (isBatchAddCustomer) "عميل" else "مورد"
+            directivesApplied.add("استخراج وتفكيك جدول إضافة الـ ${entityTypeLabel}ين")
+
+            for (cmd in rawCommands) {
+                // Skip header lines or prompt headers
+                if (cmd.contains("العملاء") || cmd.contains("الموردين") || cmd.contains("الرصيد") || cmd.contains("تاريخ")) {
+                    if (!cmd.contains(Regex("""\d+"""))) continue // If no numbers, it's a prompt header or table column header
+                }
+
+                // Try extracting name and number from row, e.g. "العميل 1  56644  27-8-2026"
+                val numbers = Regex("""\d+(\.\d+)?""").findAll(cmd).map { it.value }.toList()
+                if (numbers.isNotEmpty()) {
+                    val amount = numbers.first() // balance amount
+                    val namePart = cmd.replace(Regex("""\d+[\.\-\/]?\d*[\.\-\/]?\d*"""), "")
+                        .replace("ريال", "").replace("SAR", "").replace("$", "").trim()
+                    val cleanName = if (namePart.isNotBlank()) namePart else "طرف جديد"
+
+                    val explicitCmd = "أضف $entityTypeLabel جديد باسم $cleanName برصيد $amount"
+                    finalCommands.add(explicitCmd)
+                } else {
+                    finalCommands.add(cmd)
+                }
+            }
+        } else {
+            // Check for global box directive, e.g. "من صندوق البنك"
+            val boxMatch = Regex("""(من صندوق|من خزينة|من حساب بنك|من بنك)\s+([^\n؛,]+)""", RegexOption.IGNORE_CASE).find(input)
+            val boxOverride = boxMatch?.groupValues?.get(2)?.trim()
+
+            // Check for split directive e.g. "اقسم بين X و Y"
+            val splitMatch = Regex("""(اقسم|قسم|مناصفة|بالنصف)\s+(?:المبلغ|المبالغ|بين)?\s+([^\n؛,و]+)\s+و\s+([^\n؛,]+)""", RegexOption.IGNORE_CASE).find(input)
+
+            if (splitMatch != null) {
+                val partyA = splitMatch.groupValues[2].trim()
+                val partyB = splitMatch.groupValues[3].trim()
+                directivesApplied.add("تقسيم المبالغ مناصفة بين $partyA و $partyB")
+
+                for (cmd in rawCommands) {
+                    if (cmd.contains("اقسم") || cmd.contains("قسم")) continue
+
+                    val amountMatch = Regex("""\d+(\.\d+)?""").find(cmd)
+                    if (amountMatch != null) {
+                        val fullAmount = amountMatch.value.toDoubleOrNull() ?: 0.0
+                        val halfAmount = fullAmount / 2.0
+                        val formattedHalf = if (halfAmount % 1.0 == 0.0) halfAmount.toLong().toString() else String.format("%.2f", halfAmount)
+
+                        val cmdForA = cmd.replace(amountMatch.value, formattedHalf) + " للعميل $partyA"
+                        val cmdForB = cmd.replace(amountMatch.value, formattedHalf) + " للعميل $partyB"
+
+                        finalCommands.add(cmdForA)
+                        finalCommands.add(cmdForB)
+                    } else {
+                        finalCommands.add(cmd)
+                    }
+                }
+            } else {
+                for (cmd in rawCommands) {
+                    var processedCmd = cmd
+                    if (boxOverride != null && !cmd.contains("صندوق") && !cmd.contains("بنك")) {
+                        processedCmd = "$cmd من صندوق $boxOverride"
+                    }
+                    finalCommands.add(processedCmd)
+                }
+                if (boxOverride != null) {
+                    directivesApplied.add("تطبيق المورد على صندوق $boxOverride")
+                }
+            }
+        }
+
+        val summary = if (directivesApplied.isNotEmpty()) {
+            "🧠 تم تحليل التوجيهات وتطبيق: " + directivesApplied.joinToString(" • ")
+        } else {
+            "تم تفكيك النص إلى ${finalCommands.size} أمر فردي صريح جاهز للتنفيذ"
+        }
+
+        return Pair(summary, if (finalCommands.isNotEmpty()) finalCommands else rawCommands)
     }
 
     /**

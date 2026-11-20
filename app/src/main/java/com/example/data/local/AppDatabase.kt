@@ -20,6 +20,10 @@ import kotlinx.coroutines.launch
 import com.example.data.model.JournalEntry
 import com.example.data.model.JournalLineItem
 import com.example.data.local.JournalEntryDao
+import com.example.data.model.Product
+import com.example.data.model.InventoryMovement
+import com.example.data.local.ProductDao
+import com.example.data.local.InventoryMovementDao
 
 @Database(
     entities = [
@@ -32,9 +36,11 @@ import com.example.data.local.JournalEntryDao
         AiMemoryFact::class,
         AiChatMessageEntity::class,
         JournalEntry::class,
-        JournalLineItem::class
+        JournalLineItem::class,
+        Product::class,
+        InventoryMovement::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -47,6 +53,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun aiMemoryDao(): AiMemoryDao
     abstract fun aiChatMessageDao(): AiChatMessageDao
     abstract fun journalEntryDao(): JournalEntryDao
+    abstract fun productDao(): ProductDao
+    abstract fun inventoryMovementDao(): InventoryMovementDao
 
     companion object {
         @Volatile
@@ -136,6 +144,44 @@ abstract class AppDatabase : RoomDatabase() {
                                         transactionTypes = "CUSTOMER_RECEIPT,INCOME"
                                     )
                                 )
+
+                                // Seed Initial Sample Products
+                                val initialProducts = listOf(
+                                    Product(
+                                        name = "قهوة عربية مختصة",
+                                        sku = "PRD-101",
+                                        unit = "كرتون",
+                                        costPrice = 50.0,
+                                        sellingPrice = 85.0,
+                                        quantity = 24.0,
+                                        minAlertQuantity = 5.0,
+                                        category = "مواد غذائية",
+                                        note = "بُن يمني خولاني محمص درجة أولى"
+                                    ),
+                                    Product(
+                                        name = "هيل أخضر جامبو فاخر",
+                                        sku = "PRD-102",
+                                        unit = "كيلو",
+                                        costPrice = 85.0,
+                                        sellingPrice = 130.0,
+                                        quantity = 15.0,
+                                        minAlertQuantity = 3.0,
+                                        category = "توابل وبهارات",
+                                        note = "هيل حب جامبو رقم 1"
+                                    ),
+                                    Product(
+                                        name = "زعفران إيراني سوبر نقيل",
+                                        sku = "PRD-103",
+                                        unit = "علبة",
+                                        costPrice = 28.0,
+                                        sellingPrice = 45.0,
+                                        quantity = 30.0,
+                                        minAlertQuantity = 5.0,
+                                        category = "توابل وبهارات",
+                                        note = "زعفران نقي عالي الجودة"
+                                    )
+                                )
+                                initialProducts.forEach { database.productDao().insert(it) }
                             }
                         }
                     }).build()

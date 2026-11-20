@@ -73,8 +73,12 @@ import com.example.ui.screens.ReportsScreen
 import com.example.ui.screens.TransactionsScreen
 import com.example.ui.viewmodel.AccountingViewModel
 
+import androidx.compose.material.icons.filled.Inventory2
+import com.example.ui.screens.InventoryScreen
+
 enum class Screen(val title: String, val icon: ImageVector) {
     DASHBOARD("الرئيسية", Icons.Default.Dashboard),
+    INVENTORY("المخزون", Icons.Default.Inventory2),
     PARTIES("الديون والجهات", Icons.Default.People),
     CASH_BOXES("الصناديق", Icons.Default.AccountBalanceWallet),
     TRANSACTIONS("الحركات", Icons.AutoMirrored.Filled.ReceiptLong),
@@ -125,6 +129,7 @@ fun MainAppScreen(viewModel: AccountingViewModel) {
                         Text(
                             text = when (currentScreen) {
                                 Screen.DASHBOARD -> "محاسبي الذكي"
+                                Screen.INVENTORY -> "إدارة المخزون والمنتجات"
                                 Screen.PARTIES -> "العملاء والموردين"
                                 Screen.CASH_BOXES -> "الصناديق والخزائن"
                                 Screen.TRANSACTIONS -> "كشف العمليات"
@@ -307,6 +312,7 @@ fun MainAppScreen(viewModel: AccountingViewModel) {
                 ) {
                     val screens = listOf(
                         Screen.DASHBOARD,
+                        Screen.INVENTORY,
                         Screen.TRANSACTIONS,
                         Screen.PARTIES,
                         Screen.CASH_BOXES,
@@ -349,6 +355,7 @@ fun MainAppScreen(viewModel: AccountingViewModel) {
                         onNavigateToCashBoxes = { currentScreen = Screen.CASH_BOXES },
                         onNavigateToTransactions = { currentScreen = Screen.TRANSACTIONS }
                     )
+                    Screen.INVENTORY -> InventoryScreen(viewModel = viewModel)
                     Screen.PARTIES -> PartiesScreen(
                         viewModel = viewModel,
                         onOpenStatement = { party ->

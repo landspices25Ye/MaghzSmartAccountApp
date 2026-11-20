@@ -21,6 +21,8 @@ class AccountingRepository(val database: AppDatabase) {
     private val aiMemoryDao = database.aiMemoryDao()
     private val aiChatMessageDao = database.aiChatMessageDao()
     private val journalEntryDao = database.journalEntryDao()
+    private val productDao = database.productDao()
+    private val inventoryMovementDao = database.inventoryMovementDao()
 
     // Flows
     val allCashBoxes: Flow<List<CashBox>> = cashBoxDao.getAllCashBoxesFlow()
@@ -34,6 +36,8 @@ class AccountingRepository(val database: AppDatabase) {
     val allAiChatMessages: Flow<List<com.example.data.model.AiChatMessageEntity>> = aiChatMessageDao.getAllMessagesFlow()
     val activeAiMemoriesCount: Flow<Int> = aiMemoryDao.getActiveCountFlow()
     val allJournalEntries: Flow<List<com.example.data.model.JournalEntry>> = journalEntryDao.getAllJournalEntriesFlow()
+    val allProducts: Flow<List<com.example.data.model.Product>> = productDao.getAllProductsFlow()
+    val allInventoryMovements: Flow<List<com.example.data.model.InventoryMovement>> = inventoryMovementDao.getAllMovementsFlow()
 
     // AI Memories
     suspend fun getAllAiMemoriesList(): List<com.example.data.model.AiMemoryFact> = aiMemoryDao.getAllMemories()
@@ -359,5 +363,206 @@ class AccountingRepository(val database: AppDatabase) {
                 tx.cashBoxId?.let { cashBoxDao.updateBalance(it, amount) }
             }
         }
+    }
+
+    // ==================== INVENTORY METHODS ====================
+    suspend fun getAllProductsList(): List<com.example.data.model.Product> = productDao.getAllProducts()
+
+    suspend fun getProductById(id: Long): com.example.data.model.Product? = productDao.getProductById(id)
+
+    suspend fun addProduct(product: com.example.data.model.Product): Long = productDao.insert(product)
+
+    suspend fun updateProduct(product: com.example.data.model.Product) = productDao.update(product)
+
+    suspend fun deleteProduct(product: com.example.data.model.Product) = database.withTransaction {
+        inventoryMovementDao.deleteForProduct(product.id)
+        productDao.delete(product)
+    }
+
+    suspend fun getMovementsForProductList(productId: Long): List<com.example.data.model.InventoryMovement> =
+        inventoryMovementDao.getAllMovements().filter { it.productId == productId }
+
+    /**
+     * Records a product sale: decreases stock, records InventoryMovement,
+     * and automatically creates a financial transaction + balanced journal entry.
+     */
+    suspend fun recordProductSale(
+        productId: Long,
+        quantity: Double,
+        unitPrice: Double,
+        partyId: Long?,
+        cashBoxId: Long?,
+        isCash: Boolean,
+        note: String
+    ): Pair<com.example.data.model.Product, TransactionRecord> = database.withTransaction {
+        val product = productDao.getProductById(productId)
+            ?: throw IllegalArgumentException("المنتج غير موجود")
+
+        val newQuantity = product.quantity - quantity
+        productDao.updateQuantity(productId, newQuantity)
+
+        val totalAmount = quantity * unitPrice
+        val party = partyId?.let { partyDao.getPartyById(it) }
+        val box = cashBoxId?.let { cashBoxDao.getCashBoxById(it) }
+
+        val txType = if (isCash) {
+            if (party != null) TransactionType.CUSTOMER_RECEIPT else TransactionType.INCOME
+        } else {
+            TransactionType.CUSTOMER_NEW_DEBIT
+        }
+
+        val saleDesc = if (note.isNotBlank()) note else "مبيعات: ${quantity} ${product.unit} من [${product.name}]"
+
+        val tx = TransactionRecord(
+            type = txType,
+            amount = totalAmount,
+            cashBoxId = if (isCash) box?.id else null,
+            partyId = party?.id,
+            category = "مبيعات بضاعة",
+            description = saleDesc,
+            timestamp = System.currentTimeMillis()
+        )
+        val txId = transactionDao.insert(tx)
+        val savedTx = tx.copy(id = txId)
+
+        applyBalanceChanges(savedTx, isRevert = false)
+
+        val (journalEntry, lineItems) = com.example.domain.DoubleEntryEngine.createJournalEntryForTransaction(
+            transaction = savedTx,
+            cashBoxName = box?.name ?: "الصندوق الرئيسي",
+            partyName = party?.name,
+            partyType = party?.type,
+            currencySymbol = savedTx.currency
+        )
+        val jvId = journalEntryDao.insertEntry(journalEntry)
+        journalEntryDao.insertLineItems(lineItems.map { it.copy(journalEntryId = jvId) })
+
+        val movement = com.example.data.model.InventoryMovement(
+            productId = productId,
+            productName = product.name,
+            type = com.example.data.model.InventoryMovementType.SALE,
+            quantity = quantity,
+            unitPrice = unitPrice,
+            costPriceAtTime = product.costPrice,
+            partyId = party?.id,
+            partyName = party?.name,
+            cashBoxId = if (isCash) box?.id else null,
+            transactionId = txId,
+            note = saleDesc
+        )
+        inventoryMovementDao.insert(movement)
+
+        Pair(product.copy(quantity = newQuantity), savedTx)
+    }
+
+    /**
+     * Records a product purchase: increases stock, recalculates weighted average cost,
+     * records InventoryMovement, and creates a financial transaction + balanced journal entry.
+     */
+    suspend fun recordProductPurchase(
+        productId: Long,
+        quantity: Double,
+        purchaseCost: Double,
+        partyId: Long?,
+        cashBoxId: Long?,
+        isCash: Boolean,
+        note: String
+    ): Pair<com.example.data.model.Product, TransactionRecord> = database.withTransaction {
+        val product = productDao.getProductById(productId)
+            ?: throw IllegalArgumentException("المنتج غير موجود")
+
+        val currentVal = product.quantity * product.costPrice
+        val addedVal = quantity * purchaseCost
+        val newQuantity = product.quantity + quantity
+        val newCost = if (newQuantity > 0) (currentVal + addedVal) / newQuantity else purchaseCost
+
+        productDao.updateQuantityAndCost(productId, newQuantity, newCost)
+
+        val totalAmount = quantity * purchaseCost
+        val party = partyId?.let { partyDao.getPartyById(it) }
+        val box = cashBoxId?.let { cashBoxDao.getCashBoxById(it) }
+
+        val txType = if (isCash) {
+            if (party != null) TransactionType.SUPPLIER_PAYMENT else TransactionType.EXPENSE
+        } else {
+            TransactionType.SUPPLIER_NEW_CREDIT
+        }
+
+        val purchaseDesc = if (note.isNotBlank()) note else "مشتريات: ${quantity} ${product.unit} من [${product.name}]"
+
+        val tx = TransactionRecord(
+            type = txType,
+            amount = totalAmount,
+            cashBoxId = if (isCash) box?.id else null,
+            partyId = party?.id,
+            category = "مشتريات وبضاعة",
+            description = purchaseDesc,
+            timestamp = System.currentTimeMillis()
+        )
+        val txId = transactionDao.insert(tx)
+        val savedTx = tx.copy(id = txId)
+
+        applyBalanceChanges(savedTx, isRevert = false)
+
+        val (journalEntry, lineItems) = com.example.domain.DoubleEntryEngine.createJournalEntryForTransaction(
+            transaction = savedTx,
+            cashBoxName = box?.name ?: "الصندوق الرئيسي",
+            partyName = party?.name,
+            partyType = party?.type,
+            currencySymbol = savedTx.currency
+        )
+        val jvId = journalEntryDao.insertEntry(journalEntry)
+        journalEntryDao.insertLineItems(lineItems.map { it.copy(journalEntryId = jvId) })
+
+        val movement = com.example.data.model.InventoryMovement(
+            productId = productId,
+            productName = product.name,
+            type = com.example.data.model.InventoryMovementType.PURCHASE,
+            quantity = quantity,
+            unitPrice = purchaseCost,
+            costPriceAtTime = newCost,
+            partyId = party?.id,
+            partyName = party?.name,
+            cashBoxId = if (isCash) box?.id else null,
+            transactionId = txId,
+            note = purchaseDesc
+        )
+        inventoryMovementDao.insert(movement)
+
+        Pair(product.copy(quantity = newQuantity, costPrice = newCost), savedTx)
+    }
+
+    /**
+     * Adjusts product stock to actual physical count (جرد وتسوية المخزون).
+     */
+    suspend fun adjustProductStock(
+        productId: Long,
+        newPhysicalQuantity: Double,
+        note: String
+    ): com.example.data.model.Product? = database.withTransaction {
+        val product = productDao.getProductById(productId) ?: return@withTransaction null
+        val diff = newPhysicalQuantity - product.quantity
+        if (Math.abs(diff) < 0.001) return@withTransaction product
+
+        productDao.updateQuantity(productId, newPhysicalQuantity)
+
+        val movementType = if (diff > 0) {
+            com.example.data.model.InventoryMovementType.ADJUSTMENT_ADD
+        } else {
+            com.example.data.model.InventoryMovementType.ADJUSTMENT_SUBTRACT
+        }
+
+        val movement = com.example.data.model.InventoryMovement(
+            productId = productId,
+            productName = product.name,
+            type = movementType,
+            quantity = Math.abs(diff),
+            unitPrice = product.costPrice,
+            costPriceAtTime = product.costPrice,
+            note = if (note.isNotBlank()) note else "تسوية جرد فعلي للمخزون"
+        )
+        inventoryMovementDao.insert(movement)
+
+        product.copy(quantity = newPhysicalQuantity)
     }
 }

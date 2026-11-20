@@ -83,6 +83,8 @@ import com.example.ui.theme.PrimaryGreen
 import com.example.ui.viewmodel.AccountingViewModel
 import java.text.DecimalFormat
 
+import androidx.compose.material.icons.filled.AutoAwesome
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BatchCommandsDialog(
@@ -91,6 +93,8 @@ fun BatchCommandsDialog(
 ) {
     val batchItems by viewModel.batchItems.collectAsStateWithLifecycle()
     val isExecuting by viewModel.isBatchExecuting.collectAsStateWithLifecycle()
+    val isAnalyzing by viewModel.isBatchAnalyzing.collectAsStateWithLifecycle()
+    val directivesSummary by viewModel.batchDirectivesSummary.collectAsStateWithLifecycle()
     val progress by viewModel.batchProgress.collectAsStateWithLifecycle()
     val batchSummary by viewModel.batchSummary.collectAsStateWithLifecycle()
     val defaultCurrency by viewModel.defaultCurrency.collectAsStateWithLifecycle()
@@ -232,6 +236,7 @@ fun BatchCommandsDialog(
                 when (selectedTabIndex) {
                     0 -> BatchInputTab(
                         rawInputText = rawInputText,
+                        isAnalyzing = isAnalyzing,
                         onInputChanged = { rawInputText = it },
                         onPresetSelected = { preset ->
                             rawInputText = preset.commands.joinToString("\n")
@@ -243,6 +248,7 @@ fun BatchCommandsDialog(
 
                     1 -> BatchPreviewTab(
                         items = batchItems,
+                        directivesSummary = directivesSummary,
                         isExecuting = isExecuting,
                         progress = progress,
                         currencySymbol = currencySymbol,
@@ -277,6 +283,7 @@ fun BatchCommandsDialog(
 @Composable
 private fun BatchInputTab(
     rawInputText: String,
+    isAnalyzing: Boolean = false,
     onInputChanged: (String) -> Unit,
     onPresetSelected: (com.example.domain.BatchPresetTemplate) -> Unit,
     onAnalyzeClick: () -> Unit
@@ -289,7 +296,7 @@ private fun BatchInputTab(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "قوالب أوامر جاهزة وسريعة:",
+                text = "قوالب أوامر وتوجيهات سريعة:",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -309,7 +316,8 @@ private fun BatchInputTab(
                         leadingIcon = {
                             Icon(Icons.Default.ListAlt, contentDescription = null, modifier = Modifier.size(14.dp))
                         },
-                        colors = AssistChipDefaults.assistChipColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                        colors = AssistChipDefaults.assistChipColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+                        enabled = !isAnalyzing
                     )
                 }
             }
@@ -317,7 +325,7 @@ private fun BatchInputTab(
             Spacer(modifier = Modifier.height(10.dp))
 
             Text(
-                text = "اكتب أو الصق قائمة العمليات (عملية في كل سطر):",
+                text = "اكتب النص أو التوجيه الخاص بالحزمة (يشمل القواعد مثل: اقسم بالنصف بين...، اجعل الصندوق هو البنك...):",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold
             )
@@ -327,18 +335,40 @@ private fun BatchInputTab(
             OutlinedTextField(
                 value = rawInputText,
                 onValueChange = onInputChanged,
+                enabled = !isAnalyzing,
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
                     .testTag("batch_commands_input_field"),
                 placeholder = {
                     Text(
-                        "مثال:\nقبضت 500 من أحمد سالم\nصرفت 60 بنزين\nسددت 1000 للمورد شركة التقنية\nقيد دين 300 على سامي\nحول 500 من الصندوق إلى العهدة",
+                        "مثال:\nسجل المبيعات التالية واقسم المبالغ مناصفة بين محمد وعلي، واجعل جميع العمليات من صندوق العهدة:\n1. قبضت 1000 ريال أجهزة\n2. استلمت 500 ريال صيانة",
                         color = MaterialTheme.colorScheme.outline
                     )
                 },
                 shape = RoundedCornerShape(12.dp)
             )
+
+            if (isAnalyzing) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = PrimaryGreen.copy(alpha = 0.12f)),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = PrimaryGreen)
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text("جاري قراءة وتحليل التوجيه وتفكيك الأوامر بالذكاء الاصطناعي... 🧠", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = PrimaryGreen)
+                            Text("تطبيق القواعد وإعادة ترتيب الأوامر في خطوط صريحة وشاملة...", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
         }
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -350,11 +380,17 @@ private fun BatchInputTab(
                 .height(48.dp)
                 .testTag("analyze_batch_button"),
             shape = RoundedCornerShape(12.dp),
-            enabled = rawInputText.isNotBlank()
+            enabled = rawInputText.isNotBlank() && !isAnalyzing
         ) {
-            Icon(Icons.Default.PlaylistAddCheck, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(8.dp))
-            Text("تحليل ومعاينة الحزمة 🔍", fontWeight = FontWeight.Bold)
+            if (isAnalyzing) {
+                CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("جاري معالجة التوجيه...", fontWeight = FontWeight.Bold)
+            } else {
+                Icon(Icons.Default.PlaylistAddCheck, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("معالجة وتحليل التوجيه ثم المعاينة 🧠🔍", fontWeight = FontWeight.Bold)
+            }
         }
     }
 }
@@ -362,6 +398,7 @@ private fun BatchInputTab(
 @Composable
 private fun BatchPreviewTab(
     items: List<BatchCommandItem>,
+    directivesSummary: String? = null,
     isExecuting: Boolean,
     progress: Pair<Int, Int>,
     currencySymbol: String,
@@ -428,6 +465,42 @@ private fun BatchPreviewTab(
             }
 
             Spacer(modifier = Modifier.height(10.dp))
+
+            if (!directivesSummary.isNullOrBlank()) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AutoAwesome,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = "تفسير الذكاء الاصطناعي للتوجيه (Prompt Preprocessing):",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = directivesSummary,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+            }
 
             if (isExecuting) {
                 // Execution Progress Card

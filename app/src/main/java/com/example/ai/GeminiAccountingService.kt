@@ -370,4 +370,116 @@ class GeminiAccountingService(
             null
         }
     }
+
+    suspend fun preprocessAndStructureBatchPrompt(
+        userPrompt: String,
+        existingParties: List<String>,
+        existingCashBoxes: List<String>,
+        availableExpenseCategories: List<String>,
+        defaultCashBoxName: String = "الصندوق الرئيسي",
+        defaultCurrencySymbol: String = "ر.س",
+        customApiKey: String? = null
+    ): Pair<String, List<String>>? = withContext(Dispatchers.IO) {
+        val apiKey = customApiKey?.ifBlank { null }
+            ?: preferencesManager?.getEffectiveApiKey()
+            ?: BuildConfig.GEMINI_API_KEY
+
+        if (apiKey.isBlank() || apiKey == "MY_GEMINI_API_KEY") {
+            return@withContext null
+        }
+
+        val selectedModel = preferencesManager?.getEffectiveModel() ?: AiPreferencesManager.DEFAULT_MODEL
+
+        try {
+            val categoriesStr = if (availableExpenseCategories.isNotEmpty()) availableExpenseCategories.joinToString(", ") else "عام"
+            val partiesStr = if (existingParties.isNotEmpty()) existingParties.joinToString(", ") else "عميل عام"
+            val boxesStr = if (existingCashBoxes.isNotEmpty()) existingCashBoxes.joinToString(", ") else defaultCashBoxName
+
+            val systemInstructionText = """
+                أنت "المحاسب الذكي المساعد" المطور الخبير بتفكيك وتحليل حزم التوجيهات والأوامر المحاسبية والجردية.
+                يقوم المستخدم بتقديم "توجيه عام أو حزمة أوامر" قد تحتوي على تعليمات وقواعد عامة (مثال: تقسيم المبالغ بين عدة أشخاص، تحويل العملات، تخصيص صندوق أو بنك محدد لكافة العمليات، تطبيق خصوم أو نسب، تفكيك المبيعات أو المشتريات لمنتجات متعددة، إلخ).
+
+                سياق النظام الحالي:
+                • الصناديق والخزائن: $boxesStr (الصندوق الافتراضي: $defaultCashBoxName)
+                • الأطراف (العملاء والموردين): $partiesStr
+                • التصنيفات والبنود: $categoriesStr
+                • العملة الافتراضية: $defaultCurrencySymbol
+
+                مهامك المطلوبة بدقة:
+                1. قراءة وفهم الإدخال كاملاً وسياق توجيهات المستخدم وتفاصيل القواعد التي حددها.
+                2. تطبيق كافة التعليمات والقواعد والتقسيمات الصريحة أو الضمنية في التوجيه على كل عملية.
+                3. إعادة ترتيب وتفكيك كافة العمليات الناتجة إلى "قائمة أوامر فردية صريحة وواضحة" (أمر واحد مستقل وشامل لكافة البيانات في كل عنصر من المصفوفة).
+                4. إذا اشترط المستخدم تقسيم مبلغ أو عملية بين شخصين أو أكثر (مثال: "اقسم المبلغ بالنصف بين محمد وعلي")، قم بتوليد أمر فردي صريح لكل طرف بمبلغه المخصص.
+                5. إذا اشترط المستخدم حساب عملة معينة أو صندوق معين (مثال: "اجعل كافة المصاريف التالية من صندوق البنك")، اكتب اسم الصندوق أو العملة صراحة في كل أمر فردي ناتج.
+
+                يجب أن يكون المخرج حصراً كائن JSON بدون أي أسور أو كود خارجي بهذا الشكل:
+                {
+                  "directivesSummary": "شرح ودود ومختصر يوضح كيف فهمت توجيه المستخدم والقواعد التي طبقتها على الأوامر",
+                  "commands": [
+                    "الأمر الأول الصريح والمكتمل بعد المعالجة والتنسيق",
+                    "الأمر الثاني الصريح والمكتمل بعد المعالجة والتنسيق"
+                  ]
+                }
+            """.trimIndent()
+
+            val contentsArray = JSONArray().apply {
+                put(JSONObject().apply {
+                    put("role", "user")
+                    put("parts", JSONArray().apply {
+                        put(JSONObject().apply { put("text", userPrompt) })
+                    })
+                })
+            }
+
+            val requestJson = JSONObject().apply {
+                put("systemInstruction", JSONObject().apply {
+                    put("parts", JSONArray().apply {
+                        put(JSONObject().apply { put("text", systemInstructionText) })
+                    })
+                })
+                put("contents", contentsArray)
+                put("generationConfig", JSONObject().apply {
+                    put("responseMimeType", "application/json")
+                    put("temperature", 0.1)
+                })
+            }
+
+            val requestBody = requestJson.toString().toRequestBody("application/json".toMediaType())
+            val url = "https://generativelanguage.googleapis.com/v1beta/models/$selectedModel:generateContent?key=$apiKey"
+
+            val request = Request.Builder().url(url).post(requestBody).build()
+            val response = client.newCall(request).execute()
+
+            if (!response.isSuccessful) return@withContext null
+
+            val respBody = response.body?.string() ?: return@withContext null
+            val jsonRoot = JSONObject(respBody)
+            val candidates = jsonRoot.optJSONArray("candidates") ?: return@withContext null
+            if (candidates.length() == 0) return@withContext null
+
+            val candidate = candidates.getJSONObject(0)
+            val parts = candidate.getJSONObject("content").getJSONArray("parts")
+            val rawText = parts.getJSONObject(0).getString("text")
+
+            val parsedJson = JSONObject(rawText)
+            val summary = parsedJson.optString("directivesSummary", "تمت معالجة وتفكيك التوجيهات بنجاح")
+            val commandsArray = parsedJson.optJSONArray("commands") ?: JSONArray()
+            val commandList = mutableListOf<String>()
+            for (i in 0 until commandsArray.length()) {
+                val cmd = commandsArray.getString(i).trim()
+                if (cmd.isNotBlank()) {
+                    commandList.add(cmd)
+                }
+            }
+
+            if (commandList.isNotEmpty()) {
+                Pair(summary, commandList)
+            } else {
+                null
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
+        }
+    }
 }
