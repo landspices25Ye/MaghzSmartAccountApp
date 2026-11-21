@@ -61,6 +61,9 @@ internal object SalesInventoryAssistantHelper {
         val autoCreatedNotes = mutableListOf<String>()
         val currentProducts = existingProducts.toMutableList()
 
+        val effectiveTimestamp = intent.transactionDateMillis ?: System.currentTimeMillis()
+        val dateLine = intent.transactionDateLabel?.let { "\n📅 التاريخ المعتمد: $it" } ?: ""
+
         for (item in intent.productItems) {
             var product = findBestProduct(item.productName, currentProducts)
             if (product == null) {
@@ -72,9 +75,10 @@ internal object SalesInventoryAssistantHelper {
                     sellingPrice = if (isSale) guessedPrice else guessedPrice * 1.25,
                     quantity = 0.0,
                     category = "عام",
-                    note = "تم إنشاؤه تلقائياً عبر المحاسب الذكي"
+                    note = "تم إنشاؤه تلقائياً عبر المحاسب الذكي",
+                    timestamp = effectiveTimestamp
                 )
-                val newId = repository.addProduct(newProd, warehouse.id)
+                val newId = repository.addProduct(newProd, warehouse.id, timestamp = effectiveTimestamp)
                 product = newProd.copy(id = newId)
                 currentProducts.add(product)
                 autoCreatedNotes.add("تم إنشاء الصنف '${product.name}' تلقائياً")
@@ -105,7 +109,8 @@ internal object SalesInventoryAssistantHelper {
                 paidAmount = intent.paidAmount,
                 isCash = isCashFlag,
                 note = intent.description,
-                isAiGenerated = true
+                isAiGenerated = true,
+                timestamp = effectiveTimestamp
             )
         } else {
             repository.recordPurchaseInvoice(
@@ -117,7 +122,8 @@ internal object SalesInventoryAssistantHelper {
                 paidAmount = intent.paidAmount,
                 isCash = isCashFlag,
                 note = intent.description,
-                isAiGenerated = true
+                isAiGenerated = true,
+                timestamp = effectiveTimestamp
             )
         }
 
@@ -135,7 +141,7 @@ internal object SalesInventoryAssistantHelper {
 
         val reply = """
             ✅ تم اعتماد **${inv.type.titleAr} (${inv.invoiceNumber})** بنجاح:
-            🏪 المخزن: ${inv.warehouseName}$partyLine
+            🏪 المخزن: ${inv.warehouseName}$partyLine$dateLine
             💳 حالة الدفع: ${inv.paymentStatus.titleAr} (مدفوع: ${fmt.format(inv.paidAmount)} | متبقي: ${fmt.format(inv.remainingAmount)} $defaultCurrencySymbol)
             📦 البنود:
             $linesText
@@ -207,19 +213,22 @@ internal object SalesInventoryAssistantHelper {
             )
         }
 
+        val effectiveTimestamp = intent.transactionDateMillis ?: System.currentTimeMillis()
+        val dateLine = intent.transactionDateLabel?.let { "\n📅 التاريخ: $it" } ?: ""
         val (outStock, inStock) = repository.transferStockBetweenWarehouses(
             productId = product.id,
             fromWarehouseId = fromWh.id,
             toWarehouseId = toWh.id,
             quantity = item.quantity,
-            note = intent.description
+            note = intent.description,
+            timestamp = effectiveTimestamp
         )
 
         val reply = """
             🔄 تم تنفيذ **التحويل المخزني** بنجاح:
             📦 الصنف: **${product.name}** (${fmt.format(item.quantity)} ${product.unit})
             📤 من: ${fromWh.name} (الرصيد الجديد: ${fmt.format(outStock.quantity)})
-            📥 إلى: ${toWh.name} (الرصيد الجديد: ${fmt.format(inStock.quantity)})
+            📥 إلى: ${toWh.name} (الرصيد الجديد: ${fmt.format(inStock.quantity)})$dateLine
         """.trimIndent()
 
         return AssistantResult(
@@ -254,16 +263,19 @@ internal object SalesInventoryAssistantHelper {
                 ?: repository.findOrCreateWarehouse(intent.warehouseName)
         } else defaultWarehouse
 
+        val effectiveTimestamp = intent.transactionDateMillis ?: System.currentTimeMillis()
+        val dateBadge = intent.transactionDateLabel?.let { " (بتاريخ $it)" } ?: ""
         val newQty = item?.quantity ?: intent.amount
         val updated = repository.adjustProductStock(
             productId = product.id,
             newPhysicalQuantity = newQty,
             note = "تسوية جرد فعلي عبر المحاسب الذكي",
-            warehouseId = warehouse.id
+            warehouseId = warehouse.id,
+            timestamp = effectiveTimestamp
         )
 
         return AssistantResult(
-            reply = "✅ تمت تسوية جرد الصنف **${product.name}** في **${warehouse.name}** ليصبح الرصيد الفعلي: ${fmt.format(newQty)} ${product.unit} (الإجمالي بكل المخازن: ${fmt.format(updated?.quantity ?: newQty)}).",
+            reply = "✅ تمت تسوية جرد الصنف **${product.name}** في **${warehouse.name}**$dateBadge ليصبح الرصيد الفعلي: ${fmt.format(newQty)} ${product.unit} (الإجمالي بكل المخازن: ${fmt.format(updated?.quantity ?: newQty)}).",
             isSuccess = true,
             learnedMemory = savedMemoryFact,
             actionType = "ADJUST_STOCK"
@@ -444,6 +456,8 @@ internal object SalesInventoryAssistantHelper {
                         ?: repository.findOrCreateWarehouse(intent.warehouseName)
                 } else defaultWarehouse
 
+                val effectiveTimestamp = intent.transactionDateMillis ?: System.currentTimeMillis()
+                val dateBadge = intent.transactionDateLabel?.let { " بتاريخ $it" } ?: ""
                 val sellPrice = intent.sellingPrice ?: intent.amount.takeIf { it > 0 } ?: 0.0
                 val costP = intent.costPrice ?: (sellPrice * 0.7)
                 val prod = Product(
@@ -452,11 +466,12 @@ internal object SalesInventoryAssistantHelper {
                     costPrice = costP,
                     sellingPrice = sellPrice,
                     quantity = intent.initialQuantity,
-                    category = intent.category.ifBlank { "عام" }
+                    category = intent.category.ifBlank { "عام" },
+                    timestamp = effectiveTimestamp
                 )
-                repository.addProduct(prod, wh.id)
+                repository.addProduct(prod, wh.id, timestamp = effectiveTimestamp)
                 AssistantResult(
-                    reply = "✅ تم إضافة الصنف الجديد **$pName** (${prod.unit}) بسعر بيع ${fmt.format(sellPrice)} $defaultCurrencySymbol وكمية ${fmt.format(intent.initialQuantity)} في **${wh.name}**.",
+                    reply = "✅ تم إضافة الصنف الجديد **$pName** (${prod.unit}) بسعر بيع ${fmt.format(sellPrice)} $defaultCurrencySymbol وكمية ${fmt.format(intent.initialQuantity)} في **${wh.name}**$dateBadge.",
                     isSuccess = true,
                     learnedMemory = savedMemoryFact,
                     actionType = "MANAGE_ENTITY"

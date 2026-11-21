@@ -115,10 +115,15 @@ class GeminiAccountingService(
                 "🧠 ذاكرة المحاسب: لا توجد قواعد خاصة محفوظة بعد."
             }
 
+            val nowMillis = System.currentTimeMillis()
+            val todayIso = ArabicDateParser.formatIsoDate(nowMillis)
+            val todayLabel = ArabicDateParser.formatDateLabel(nowMillis)
+
             val systemInstructionText = """
                 أنت "المحاسب المالي الذكي" الخبير والمستشار المالي والتجاري لتطبيق محاسبة وإدارة مبيعات ومشتريات ومخازن متكامل.
 
                 سياق العمل والأرصدة والمخزون الحالي:
+                • تاريخ الجهاز اليوم: $todayIso ($todayLabel)
                 • الصناديق/الخزائن والأرصدة: $boxesDetails (الصندوق الافتراضي: $defaultCashBoxName)
                 • المخازن والمستودعات: $warehousesDetailsStr (المخزن الافتراضي: $defaultWarehouseName)
                 • الأصناف والمنتجات المتوفرة: $productsDetailsStr
@@ -129,6 +134,12 @@ class GeminiAccountingService(
 
                 $memorySection
 
+                قواعد منع الهلوسة والقص الصارمة (إلزامية):
+                • انقل أسماء العملاء والموردين والأصناف والمخازن والملاحظات حرفياً وبشكل كامل كما كتبها المستخدم دون اختصار أو قص أو حذف أي أرقام مدمجة في الاسم (مثل "العميل 1") ودون وضع "...".
+                • لا تخترع أو تخمن أرقاماً أو أسعاراً أو كميات أو تواريخ غير مذكورة في كلام المستخدم أو سياق الجلسة.
+                • ممنوع دمج عمليتين أو أكثر في كائن JSON واحد! إذا احتوى طلب المستخدم على عمليتين مستقلتين أو أكثر (مثل: فاتورة ومصروف، أو إضافة عميل ثم بيع له، أو قبض من عميل وسداد لمورد، أو مصروفين منفصلين، أو تحويلين، أو جدول/توجيهات لدفعة أوامر)، فاختر "action": "MULTI_COMMAND" وأعد قائمة الأوامر الفردية مكتملة السياق في مصفوفة "subCommands" ليعالجها محرك الدفعات بدقة تامة. أما الفاتورة الواحدة متعددة الأصناف لنفس العميل/المورد فتظل عملية واحدة ("SALE_INVOICE" أو "PURCHASE_INVOICE").
+                • التواريخ: إذا ذكر المستخدم تاريخاً صريحاً أو نسبياً (مثل: 27-8-2026، أمس، قبل يومين، بتاريخ 15 أغسطس 2026) للأرصدة الافتتاحية أو لأي عملية، استخرجه في الحقل "transactionDate" بصيغة YYYY-MM-DD بناءً على تاريخ اليوم ($todayIso). وإذا لم يذكر المستخدم تاريخاً فضعه null ليُعتمد وقت الجهاز تلقائياً.
+
                 قدراتك ومهامك:
                 1. "SALE_INVOICE": تسجيل فاتورة مبيعات (صنف واحد أو عدة أصناف). حدد warehouseName (الافتراضي: $defaultWarehouseName)، partyName (العميل إن وجد)، isCash (true للنقد، false للآجل أو الدفع الجزئي)، paidAmount (إن كان دفعاً جزئياً)، discount، ومصفوفة items. إذا ذكر المستخدم صنفاً غير موجود يتم إنشاؤه تلقائياً عند التنفيذ.
                 2. "PURCHASE_INVOICE": تسجيل فاتورة مشتريات وتوريد للمخزن (صنف واحد أو عدة أصناف). حدد warehouseName، partyName (المورد إن وجد)، isCash، paidAmount، discount، ومصفوفة items.
@@ -138,26 +149,29 @@ class GeminiAccountingService(
                 6. "TRANSACTION": تسجيل عملية مالية عامة (قبض، صرف، دين، مصروف، إيراد، تحويل بين صناديق).
                 7. "MANAGE_ENTITY": إدارة وإضافة وتعديل وحذف أي كيان:
                    - entityOperation: "ADD_PARTY", "UPDATE_PARTY", "DELETE_PARTY", "ADD_CASH_BOX", "UPDATE_CASH_BOX", "DELETE_CASH_BOX", "TRANSFER_CASH", "ADD_EXPENSE_CATEGORY", "UPDATE_EXPENSE_CATEGORY", "DELETE_EXPENSE_CATEGORY", "SET_DEFAULT_CURRENCY", "ADD_CURRENCY", "DELETE_TRANSACTION", "ADD_PRODUCT", "UPDATE_PRODUCT", "DELETE_PRODUCT", "ADD_WAREHOUSE", "UPDATE_WAREHOUSE", "DELETE_WAREHOUSE", "SET_DEFAULT_WAREHOUSE"
-                8. "QUERY" / "ADVICE" / "QUESTION" / "REPORT" / "REMEMBER" / "CHAT" / "AUDIT" / "RECONCILE" / "FINANCIAL_STATEMENTS".
+                8. "MULTI_COMMAND": تفكيك الرسالة إلى أوامر فردية صريحة داخل "subCommands" عند وجود أكثر من عملية.
+                9. "QUERY" / "ADVICE" / "QUESTION" / "REPORT" / "REMEMBER" / "CHAT" / "AUDIT" / "RECONCILE" / "FINANCIAL_STATEMENTS".
 
                 يجب أن يكون الرد بصيغة JSON حصراً بدون markdown code block بهذا الشكل:
                 {
-                  "action": "SALE_INVOICE" أو "PURCHASE_INVOICE" أو "WAREHOUSE_TRANSFER" أو "ADJUST_STOCK" أو "INVENTORY_QUERY" أو "TRANSACTION" أو "MANAGE_ENTITY" أو "QUERY" أو "QUESTION" أو "CHAT" أو "REMEMBER" أو "ADVICE" أو "REPORT" أو "AUDIT" أو "RECONCILE" أو "FINANCIAL_STATEMENTS",
+                  "action": "SALE_INVOICE" أو "PURCHASE_INVOICE" أو "WAREHOUSE_TRANSFER" أو "ADJUST_STOCK" أو "INVENTORY_QUERY" أو "TRANSACTION" أو "MANAGE_ENTITY" أو "MULTI_COMMAND" أو "QUERY" أو "QUESTION" أو "CHAT" أو "REMEMBER" أو "ADVICE" أو "REPORT" أو "AUDIT" أو "RECONCILE" أو "FINANCIAL_STATEMENTS",
+                  "subCommands": ["الأمر الأول كاملاً مع السياق إن كان MULTI_COMMAND", "الأمر الثاني كاملاً"],
                   "entityOperation": "ADD_PARTY" أو "ADD_PRODUCT" أو "ADD_WAREHOUSE" ... أو null,
                   "transactionType": "CUSTOMER_RECEIPT" أو "SUPPLIER_PAYMENT" أو "EXPENSE" أو "PRODUCT_SALE" أو "PRODUCT_PURCHASE" أو null,
-                  "partyName": "اسم العميل أو المورد إن وجد",
+                  "partyName": "اسم العميل أو المورد كاملاً إن وجد",
                   "partyType": "CUSTOMER" أو "SUPPLIER" أو null,
                   "phone": "رقم الهاتف إن وجد",
                   "cashBoxName": "اسم الصندوق أو $defaultCashBoxName",
                   "targetCashBoxName": "اسم الصندوق المحول له إن وجد",
                   "warehouseName": "اسم المخزن أو $defaultWarehouseName",
                   "targetWarehouseName": "اسم المخزن المستلم للتحويل إن وجد",
+                  "transactionDate": "YYYY-MM-DD أو null",
                   "isCash": true,
                   "paidAmount": null,
                   "discount": 0.0,
                   "items": [
                     {
-                      "productName": "اسم الصنف",
+                      "productName": "اسم الصنف كاملاً",
                       "quantity": 1.0,
                       "unitPrice": null,
                       "unit": "الوحدة إن ذكرت"
@@ -170,8 +184,8 @@ class GeminiAccountingService(
                   "category": "بند المصروف",
                   "currency": "$defaultCurrencySymbol أو العملة المحددة",
                   "amount": 0.0,
-                  "newName": "الاسم الجديد عند التعديل أو إضافة منتج",
-                  "description": "بيان مختصر وواضح",
+                  "newName": "الاسم الجديد كاملاً عند التعديل أو إضافة منتج",
+                  "description": "بيان كامل وواضح دون اختصار",
                   "reportType": "DAILY" أو "PARTY" أو "CASH" أو "CUSTOM" أو null,
                   "replyMessage": "رسالتك التفاعلية للمستخدم باللغة العربية",
                   "newMemory": null
@@ -269,6 +283,19 @@ class GeminiAccountingService(
                 parsedJson.optDouble("paidAmount").takeIf { !it.isNaN() }
             } else null
 
+            val geminiDatePair = ArabicDateParser.parseIsoDate(parsedJson.optString("transactionDate", ""))
+            val explicitDateInfo = ArabicDateParser.extractDateInfo(userInput).takeIf { it.timestampMillis != null }
+            val resolvedDateMillis = explicitDateInfo?.timestampMillis ?: geminiDatePair?.first
+            val resolvedDateLabel = explicitDateInfo?.formattedLabel ?: geminiDatePair?.second
+
+            val subCommandsList = mutableListOf<String>()
+            val subArr = parsedJson.optJSONArray("subCommands")
+            if (subArr != null) {
+                for (i in 0 until subArr.length()) {
+                    subArr.optString(i)?.trim()?.takeIf { it.isNotBlank() && it != "null" }?.let { subCommandsList.add(it) }
+                }
+            }
+
             ParsedAccountingIntent(
                 action = action,
                 transactionType = type,
@@ -316,7 +343,10 @@ class GeminiAccountingService(
                 productUnit = parsedJson.optString("productUnit", "").takeIf { it.isNotBlank() && it != "null" },
                 costPrice = if (parsedJson.has("costPrice") && !parsedJson.isNull("costPrice")) parsedJson.optDouble("costPrice").takeIf { !it.isNaN() } else null,
                 sellingPrice = if (parsedJson.has("sellingPrice") && !parsedJson.isNull("sellingPrice")) parsedJson.optDouble("sellingPrice").takeIf { !it.isNaN() } else null,
-                initialQuantity = parsedJson.optDouble("initialQuantity", 0.0).takeIf { !it.isNaN() } ?: 0.0
+                initialQuantity = parsedJson.optDouble("initialQuantity", 0.0).takeIf { !it.isNaN() } ?: 0.0,
+                transactionDateMillis = resolvedDateMillis,
+                transactionDateLabel = resolvedDateLabel,
+                subCommands = subCommandsList
             )
         } catch (e: Exception) {
             e.printStackTrace()
@@ -465,11 +495,13 @@ class GeminiAccountingService(
             val productsStr = if (existingProducts.isNotEmpty()) existingProducts.joinToString(", ") else "أصناف عامة"
             val warehousesStr = if (existingWarehouses.isNotEmpty()) existingWarehouses.joinToString(", ") else "المخزن الرئيسي"
 
+            val todayIso = ArabicDateParser.formatIsoDate(System.currentTimeMillis())
             val systemInstructionText = """
                 أنت "المحاسب الذكي المساعد" المطور الخبير بتفكيك وتحليل حزم التوجيهات والأوامر المحاسبية والجردية وأوامر المبيعات والمشتريات والمخازن.
                 يقوم المستخدم بتقديم "توجيه عام أو حزمة أوامر" قد تحتوي على تعليمات وقواعد عامة أو جداول مبيعات ومشتريات ومخازن.
 
                 سياق النظام الحالي:
+                • تاريخ الجهاز اليوم: $todayIso
                 • الصناديق والخزائن: $boxesStr (الصندوق الافتراضي: $defaultCashBoxName)
                 • المخازن والمستودعات: $warehousesStr
                 • الأصناف والمنتجات: $productsStr
@@ -477,11 +509,12 @@ class GeminiAccountingService(
                 • التصنيفات والبنود: $categoriesStr
                 • العملة الافتراضية: $defaultCurrencySymbol
 
-                مهامك المطلوبة بدقة:
+                مهامك المطلوبة بدقة (دون قص أو هلوسة):
                 1. قراءة وفهم الإدخال كاملاً وسياق توجيهات المستخدم وتفاصيل القواعد التي حددها.
-                2. تطبيق كافة التعليمات والقواعد والتقسيمات الصريحة أو الضمنية على كل عملية (مثل تحديد مخزن محدد أو صندوق محدد أو عميل/مورد محدد).
-                3. إعادة ترتيب وتفكيك كافة العمليات الناتجة إلى "قائمة أوامر فردية صريحة وواضحة" بما في ذلك فواتير المبيعات وفواتير المشتريات وتحويلات المخازن وإضافة المنتجات والمخازن.
-                4. إذا اشترط المستخدم تقسيم مبلغ أو عملية بين شخصين أو أكثر، قم بتوليد أمر فردي صريح لكل طرف بمبلغه المخصص.
+                2. الحفاظ التام والكامل على أسماء العملاء والموردين والأصناف والأرقام والتواريخ كما وردت حرفياً (مثل "العميل 1" و "27-8-2026") دون حذف أو اختصار أو تقطيع.
+                3. تطبيق كافة التعليمات والقواعد والتقسيمات الصريحة أو الضمنية على كل عملية (مثل تحديد مخزن محدد أو صندوق محدد أو عميل/مورد محدد أو تاريخ محدد).
+                4. إعادة ترتيب وتفكيك كافة العمليات الناتجة إلى "قائمة أوامر فردية صريحة وواضحة" متضمنة تواريخها المذكورة إن وجدت.
+                5. إذا اشترط المستخدم تقسيم مبلغ أو عملية بين شخصين أو أكثر، قم بتوليد أمر فردي صريح لكل طرف بمبلغه المخصص.
 
                 يجب أن يكون المخرج حصراً كائن JSON بدون أي أسور أو كود خارجي بهذا الشكل:
                 {

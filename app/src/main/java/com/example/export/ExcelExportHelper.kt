@@ -184,26 +184,43 @@ object ExcelExportHelper {
                     writer.write("\"صافي الرصيد:\",\"$netBalance $currencySymbol\"\n")
                     writer.write("\"عدد العمليات:\",\"${transactions.size}\"\n\n")
 
-                    writer.write("\"م\",\"التاريخ والوقت\",\"نوع العملية\",\"الطرف (عميل/مورد)\",\"الصندوق/الخزينة\",\"البيان والتفاصيل\",\"مدين (عليه)\",\"دائن (له)\",\"الرصيد المتراكم\"\n")
+                    writer.write("\"م\",\"رقم السند\",\"التاريخ والوقت\",\"نوع العملية\",\"التصنيف\",\"الطرف (عميل/مورد)\",\"الصندوق/التحويل\",\"البيان والتفاصيل\",\"العملة\",\"مدين (عليه)\",\"دائن (له)\",\"الرصيد المتراكم\"\n")
 
-                    val sortedTx = transactions.sortedBy { it.timestamp }
+                    val sortedTx = transactions.sortedWith(compareBy({ it.timestamp }, { it.id }))
                     var runningCum = 0.0
 
                     sortedTx.forEachIndexed { index, tx ->
                         val dateStr = dateFormat.format(Date(tx.timestamp))
-                        val partyName = tx.partyId?.let { parties[it]?.name } ?: "-"
-                        val boxName = tx.cashBoxId?.let { cashBoxes[it]?.name } ?: "-"
-                        val desc = tx.description.replace("\"", "\"\"")
+                        val partyName = (tx.partyId?.let { parties[it]?.name } ?: "-").replace("\"", "\"\"")
+                        val boxName = when {
+                            tx.type == TransactionType.TRANSFER -> {
+                                val fromName = tx.cashBoxId?.let { cashBoxes[it]?.name } ?: "-"
+                                val toName = tx.targetCashBoxId?.let { cashBoxes[it]?.name } ?: "-"
+                                "$fromName <- $toName"
+                            }
+                            tx.cashBoxId != null -> cashBoxes[tx.cashBoxId]?.name ?: "-"
+                            else -> "-"
+                        }.replace("\"", "\"\"")
+                        val categoryStr = tx.category.ifBlank { "-" }.replace("\"", "\"\"")
+                        val txCurr = tx.currency.ifBlank { currencySymbol }
+                        val desc = tx.description.ifBlank { tx.type.titleAr }.replace("\"", "\"\"")
 
                         val isDebit = tx.type in listOf(TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME, TransactionType.CUSTOMER_NEW_DEBIT, TransactionType.PRODUCT_SALE)
                         val debit = if (isDebit) tx.amount else 0.0
-                        val credit = if (!isDebit) tx.amount else 0.0
+                        val credit = if (!isDebit && tx.type != TransactionType.TRANSFER) tx.amount else 0.0
                         runningCum += (debit - credit)
 
-                        writer.write("\"${index + 1}\",\"$dateStr\",\"${tx.type.titleAr}\",\"$partyName\",\"$boxName\",\"$desc\",\"$debit\",\"$credit\",\"$runningCum\"\n")
+                        writer.write("\"${index + 1}\",\"#${tx.id}\",\"$dateStr\",\"${tx.type.titleAr}\",\"$categoryStr\",\"$partyName\",\"$boxName\",\"$desc\",\"$txCurr\",\"$debit\",\"$credit\",\"$runningCum\"\n")
                     }
 
-                    writer.write("\n\"المجموع الكلي\",\"\",\"\",\"\",\"\",\"\",\"$totalInflow\",\"$totalOutflow\",\"$netBalance\"\n")
+                    writer.write("\n\"المجموع الكلي\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"$currencySymbol\",\"$totalInflow\",\"$totalOutflow\",\"$netBalance\"\n\n")
+                    writer.write("\"ملخص التوزيع حسب نوع العملية:\"\n")
+                    writer.write("\"نوع العملية\",\"عدد الحركات\",\"الإجمالي\"\n")
+                    transactions.groupBy { it.type }.entries
+                        .sortedByDescending { e -> e.value.sumOf { it.amount } }
+                        .forEach { (type, list) ->
+                            writer.write("\"${type.titleAr}\",\"${list.size}\",\"${list.sumOf { it.amount }}\"\n")
+                        }
                     writer.flush()
                 }
             }

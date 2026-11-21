@@ -63,10 +63,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.Party
 import com.example.ui.components.AiMemoryDialog
 import com.example.ui.components.AiSettingsDialog
+import com.example.ui.components.BatchCommandsDialog
 import com.example.ui.components.BiometricSettingsDialog
 import com.example.ui.components.BudgetsDialog
 import com.example.ui.components.CurrenciesDialog
@@ -75,6 +78,7 @@ import com.example.ui.components.ExpenseCategoriesDialog
 import com.example.ui.components.ReminderSettingsDialog
 import com.example.ui.components.ThemeSettingsDialog
 import com.example.ui.components.VoiceTransactionDialog
+import com.example.ui.components.batch.InternalVerificationConflictDialog
 import com.example.ui.screens.AiChatScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.FinanceHubScreen
@@ -83,6 +87,7 @@ import com.example.ui.screens.SalesPurchasesScreen
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.PrimaryGreen
 import com.example.ui.viewmodel.AccountingViewModel
+import com.example.ui.viewmodel.ConflictAlertSource
 
 enum class Screen(val title: String, val navLabel: String, val icon: ImageVector) {
     DASHBOARD("محاسبي الذكي", "الرئيسية", Icons.Default.Dashboard),
@@ -111,15 +116,33 @@ fun MainAppScreen(viewModel: AccountingViewModel) {
     var showBudgetsDialog by remember { mutableStateOf(false) }
     var showThemeDialog by remember { mutableStateOf(false) }
     var showTopMenu by remember { mutableStateOf(false) }
+    var showConflictBatchInspectorDialog by remember { mutableStateOf(false) }
 
+    val context = LocalContext.current
     val currentThemeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val feedback by viewModel.operationFeedback.collectAsStateWithLifecycle()
+    val conflictAlert by viewModel.conflictAlertDialog.collectAsStateWithLifecycle()
+    val conflictToast by viewModel.conflictToastMessage.collectAsStateWithLifecycle()
+    val openBatchInspectorSignal by viewModel.openBatchInspectorSignal.collectAsStateWithLifecycle()
 
     LaunchedEffect(feedback) {
         feedback?.let { msg ->
             snackbarHostState.showSnackbar(msg)
             viewModel.clearFeedback()
+        }
+    }
+
+    LaunchedEffect(conflictToast) {
+        conflictToast?.let { msg ->
+            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            viewModel.clearConflictToast()
+        }
+    }
+
+    LaunchedEffect(openBatchInspectorSignal) {
+        if (openBatchInspectorSignal > 0) {
+            showConflictBatchInspectorDialog = true
         }
     }
 
@@ -382,6 +405,20 @@ fun MainAppScreen(viewModel: AccountingViewModel) {
                         }
                         if (showThemeDialog) {
                             ThemeSettingsDialog(viewModel = viewModel, onDismiss = { showThemeDialog = false })
+                        }
+                        if (showConflictBatchInspectorDialog) {
+                            BatchCommandsDialog(
+                                viewModel = viewModel,
+                                onDismiss = { showConflictBatchInspectorDialog = false }
+                            )
+                        }
+                        conflictAlert?.takeIf { it.source == ConflictAlertSource.CHAT_OR_VOICE }?.let { alert ->
+                            InternalVerificationConflictDialog(
+                                event = alert,
+                                onApplyAutoFix = { viewModel.applyConflictAutoFix() },
+                                onInspectAndEdit = { viewModel.openConflictBatchInInspector() },
+                                onDismiss = { viewModel.dismissConflictAlertDialog() }
+                            )
                         }
                     }
                 }

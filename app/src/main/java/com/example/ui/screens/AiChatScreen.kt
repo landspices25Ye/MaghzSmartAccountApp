@@ -47,6 +47,7 @@ fun AiChatScreen(viewModel: AccountingViewModel) {
     val parties by viewModel.parties.collectAsStateWithLifecycle()
     val cashBoxes by viewModel.cashBoxes.collectAsStateWithLifecycle()
     val transactions by viewModel.transactions.collectAsStateWithLifecycle()
+    val chatBatchSnapshots by viewModel.chatBatchSnapshots.collectAsStateWithLifecycle()
     val defaultCurrency by viewModel.defaultCurrency.collectAsStateWithLifecycle()
     val currencySymbol = defaultCurrency?.symbol?.ifBlank { "ر.س" } ?: "ر.س"
 
@@ -74,7 +75,10 @@ fun AiChatScreen(viewModel: AccountingViewModel) {
                 onOpenSettings = { showAiSettings = true },
                 onOpenMemory = { showMemoryDialog = true },
                 onClearChat = { showClearChatDialog = true },
-                onOpenBatchCommands = { showBatchDialog = true }
+                onOpenBatchCommands = {
+                    viewModel.clearBatchState()
+                    showBatchDialog = true
+                }
             )
         },
         bottomBar = {
@@ -82,6 +86,7 @@ fun AiChatScreen(viewModel: AccountingViewModel) {
                 AiQuickPromptsRow(
                     onPromptSelected = { prompt ->
                         if (prompt.contains("حزمة أوامر")) {
+                            viewModel.clearBatchState()
                             showBatchDialog = true
                         } else {
                             viewModel.sendAiMessage(prompt)
@@ -118,7 +123,12 @@ fun AiChatScreen(viewModel: AccountingViewModel) {
                         parties = parties,
                         cashBoxes = cashBoxes,
                         transactions = transactions,
-                        defaultCurrencySymbol = currencySymbol
+                        defaultCurrencySymbol = currencySymbol,
+                        batchItemsSnapshot = chatBatchSnapshots[msg.id],
+                        onOpenBatchInspector = { items ->
+                            viewModel.loadBatchItemsIntoInspector(items)
+                            showBatchDialog = true
+                        }
                     )
                 }
 

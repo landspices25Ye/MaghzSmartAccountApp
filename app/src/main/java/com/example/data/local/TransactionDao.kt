@@ -5,6 +5,7 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Update
 import com.example.data.model.TransactionRecord
 import kotlinx.coroutines.flow.Flow
 
@@ -45,6 +46,9 @@ interface TransactionDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(list: List<TransactionRecord>)
+
+    @Update
+    suspend fun update(transaction: TransactionRecord)
 
     @Query("UPDATE transactions SET invoiceId = :invoiceId WHERE id = :transactionId")
     suspend fun updateInvoiceId(transactionId: Long, invoiceId: Long)

@@ -38,14 +38,17 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.Store
 import androidx.compose.material.icons.filled.TableChart
+import androidx.compose.material.icons.filled.TableRows
 import androidx.compose.material.icons.filled.Tune
 import com.example.ui.theme.MoneyDebtBlue
 import androidx.compose.material3.Button
@@ -61,6 +64,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -89,8 +93,14 @@ import com.example.data.model.PartyType
 import com.example.data.model.ReportTemplate
 import com.example.data.model.TransactionRecord
 import com.example.data.model.TransactionType
+import com.example.ui.components.EditTransactionDialog
 import com.example.ui.components.TransactionCardItem
 import com.example.ui.components.TransactionDetailsDialog
+import com.example.ui.components.reports.CategoryAndTypeSummaryTable
+import com.example.ui.components.reports.CompactCustomReportTable
+import com.example.ui.components.reports.CompactPartiesTrialBalanceTable
+import com.example.ui.components.reports.CompactPartyLedgerTable
+import com.example.ui.components.reports.ReportSortOrder
 import com.example.export.ExcelExportHelper
 import com.example.export.PdfExportHelper
 import com.example.ui.components.SaveTemplateDialog
@@ -124,7 +134,7 @@ fun ReportsScreen(
 
     val currencyFormat = remember { DecimalFormat("#,##0.##") }
     val ymdFormat = remember { SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH) }
-    val todayDateString = remember { SimpleDateFormat("EEEE، dd MMMM yyyy", Locale("ar")).format(Date()) }
+    val todayDateString = remember { SimpleDateFormat("EEEE، dd MMMM yyyy", Locale.forLanguageTag("ar")).format(Date()) }
 
     // --- Custom Report Filter States ---
     var reportName by remember { mutableStateOf("تقرير مالي مخصص") }
@@ -140,11 +150,14 @@ fun ReportsScreen(
     // Transaction Types Selection
     var selectedTypes by remember { mutableStateOf(TransactionType.values().toSet()) }
 
-    // Amount Range
+    // Amount Range & Quick Search & Density Controls
     var minAmountText by remember { mutableStateOf("") }
     var maxAmountText by remember { mutableStateOf("") }
+    var inReportSearchQuery by remember { mutableStateOf("") }
+    var sortOrder by remember { mutableStateOf(ReportSortOrder.NEWEST) }
+    var useCompactTableView by remember { mutableStateOf(true) }
 
-    var isFiltersExpanded by remember { mutableStateOf(true) }
+    var isFiltersExpanded by remember { mutableStateOf(false) }
     var showSaveTemplateDialog by remember { mutableStateOf(false) }
 
     // --- Party Statement States for Tab 1 ---
@@ -155,6 +168,7 @@ fun ReportsScreen(
     var trialSearchQuery by remember { mutableStateOf("") }
     var trialFilterType by remember { mutableStateOf("ALL") } // ALL, CUSTOMERS, SUPPLIERS, NON_ZERO
     var voucherTxForDetails by remember { mutableStateOf<TransactionRecord?>(null) }
+    var txToEdit by remember { mutableStateOf<TransactionRecord?>(null) }
 
     val partyMap = remember(parties) { parties.associateBy { it.id } }
     val boxMap = remember(cashBoxes) { cashBoxes.associateBy { it.id } }
@@ -230,11 +244,13 @@ fun ReportsScreen(
         specificPartyId,
         selectedTypes,
         minAmountText,
-        maxAmountText
+        maxAmountText,
+        inReportSearchQuery
     ) {
         val minAmt = minAmountText.toDoubleOrNull()
         val maxAmt = maxAmountText.toDoubleOrNull()
         val (startTs, endTs) = dateRangeBounds
+        val queryTrim = inReportSearchQuery.trim()
 
         transactions.filter { tx ->
             // Date Filter
@@ -273,6 +289,19 @@ fun ReportsScreen(
             // Amount Filter
             if (minAmt != null && tx.amount < minAmt) return@filter false
             if (maxAmt != null && tx.amount > maxAmt) return@filter false
+
+            // Instant keyword filter across description, category, party, cashBox, and ID
+            if (queryTrim.isNotEmpty()) {
+                val partyName = tx.partyId?.let { partyMap[it]?.name } ?: ""
+                val boxName = tx.cashBoxId?.let { boxMap[it]?.name } ?: ""
+                val matches = tx.description.contains(queryTrim, ignoreCase = true) ||
+                    tx.category.contains(queryTrim, ignoreCase = true) ||
+                    tx.type.titleAr.contains(queryTrim, ignoreCase = true) ||
+                    partyName.contains(queryTrim, ignoreCase = true) ||
+                    boxName.contains(queryTrim, ignoreCase = true) ||
+                    "#${tx.id}".contains(queryTrim)
+                if (!matches) return@filter false
+            }
 
             true
         }
@@ -440,18 +469,30 @@ fun ReportsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
                                     Icon(Icons.Default.Tune, contentDescription = null, tint = PrimaryGreen)
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = "تخصيص معايير التقرير",
-                                        fontWeight = FontWeight.Bold,
-                                        style = MaterialTheme.typography.titleMedium
-                                    )
+                                    Column {
+                                        Text(
+                                            text = "تخصيص معايير التقرير",
+                                            fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.titleMedium
+                                        )
+                                        if (!isFiltersExpanded) {
+                                            Text(
+                                                text = "$dateRangeDescription • $accountsDescription • اضغط للتصفية",
+                                                fontSize = 11.sp,
+                                                color = MaterialTheme.colorScheme.outline
+                                            )
+                                        }
+                                    }
                                 }
                                 Icon(
                                     imageVector = if (isFiltersExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                    contentDescription = null
+                                    contentDescription = if (isFiltersExpanded) "طي الفلاتر" else "توسيع الفلاتر"
                                 )
                             }
 
@@ -732,16 +773,72 @@ fun ReportsScreen(
                     }
                 }
 
-                // Table of Results Header
+                // Toolbar: Instant Search, Sort Order & Table/Card Mode Switcher
                 item {
-                    Text(
-                        text = "الحركات المشمولة بالتقرير (${filteredCustomReport.size})",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "سجل التقرير التفصيلي (${filteredCustomReport.size} صف)",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FilterChip(
+                                    selected = useCompactTableView,
+                                    onClick = { useCompactTableView = true },
+                                    leadingIcon = { Icon(Icons.Default.TableRows, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                    label = { Text("جدول مكثف", fontSize = 11.sp) }
+                                )
+                                FilterChip(
+                                    selected = !useCompactTableView,
+                                    onClick = { useCompactTableView = false },
+                                    leadingIcon = { Icon(Icons.Default.GridView, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                    label = { Text("بطاقات", fontSize = 11.sp) }
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedTextField(
+                                value = inReportSearchQuery,
+                                onValueChange = { inReportSearchQuery = it },
+                                placeholder = { Text("بحث سريع في الصفوف (بيان، طرف، تصنيف، #)...", fontSize = 12.sp) },
+                                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = PrimaryGreen, modifier = Modifier.size(18.dp)) },
+                                trailingIcon = {
+                                    if (inReportSearchQuery.isNotBlank()) {
+                                        IconButton(onClick = { inReportSearchQuery = "" }) {
+                                            Icon(Icons.Default.Clear, contentDescription = "مسح")
+                                        }
+                                    }
+                                },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(ReportSortOrder.values()) { order ->
+                                FilterChip(
+                                    selected = sortOrder == order,
+                                    onClick = { sortOrder = order },
+                                    leadingIcon = { Icon(Icons.Default.Sort, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                                    label = { Text(order.titleAr, fontSize = 11.sp) }
+                                )
+                            }
+                        }
+                    }
                 }
 
-                // Results list
+                // Results View (High-Density Multi-Column Table or Card List)
                 if (filteredCustomReport.isEmpty()) {
                     item {
                         Card(
@@ -759,20 +856,53 @@ fun ReportsScreen(
                             }
                         }
                     }
+                } else if (useCompactTableView) {
+                    item {
+                        CompactCustomReportTable(
+                            transactions = filteredCustomReport,
+                            partyMap = partyMap,
+                            boxMap = boxMap,
+                            sortOrder = sortOrder,
+                            currencySymbol = currencySymbol,
+                            currencyFormat = currencyFormat,
+                            onRowClick = { voucherTxForDetails = it },
+                            onEditClick = { txToEdit = it }
+                        )
+                    }
+                    item {
+                        CategoryAndTypeSummaryTable(
+                            transactions = filteredCustomReport,
+                            currencySymbol = currencySymbol,
+                            currencyFormat = currencyFormat
+                        )
+                    }
                 } else {
-                    items(filteredCustomReport, key = { it.id }) { tx ->
-                        val partyName = tx.partyId?.let { id -> parties.firstOrNull { it.id == id }?.name }
-                        val boxName = tx.cashBoxId?.let { id -> cashBoxes.firstOrNull { it.id == id }?.name }
+                    val sortedCards = when (sortOrder) {
+                        ReportSortOrder.NEWEST -> filteredCustomReport.sortedByDescending { it.timestamp }
+                        ReportSortOrder.OLDEST -> filteredCustomReport.sortedBy { it.timestamp }
+                        ReportSortOrder.HIGHEST_AMOUNT -> filteredCustomReport.sortedByDescending { it.amount }
+                    }
+                    items(sortedCards, key = { it.id }) { tx ->
+                        val partyName = tx.partyId?.let { id -> partyMap[id]?.name }
+                        val boxName = tx.cashBoxId?.let { id -> boxMap[id]?.name }
 
                         TransactionCardItem(
                             tx = tx,
                             partyName = partyName,
                             boxName = boxName,
-                            timeString = SimpleDateFormat("dd MMM yyyy", Locale("ar")).format(Date(tx.timestamp)),
+                            timeString = SimpleDateFormat("dd MMM yyyy", Locale.forLanguageTag("ar")).format(Date(tx.timestamp)),
                             currencyFormat = currencyFormat,
                             defaultCurrencySymbol = currencySymbol,
                             onClick = { voucherTxForDetails = tx },
+                            onEdit = { txToEdit = tx },
                             onDelete = { viewModel.deleteTransaction(tx) }
+                        )
+                    }
+                    item {
+                        CategoryAndTypeSummaryTable(
+                            transactions = filteredCustomReport,
+                            currencySymbol = currencySymbol,
+                            currencyFormat = currencyFormat
                         )
                     }
                 }
@@ -900,7 +1030,7 @@ fun ReportsScreen(
                                     label = { Text("الطرف المعني") },
                                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = partyDropdownExpanded) },
                                     modifier = Modifier
-                                        .menuAnchor()
+                                        .menuAnchor(MenuAnchorType.PrimaryNotEditable, true)
                                         .fillMaxWidth()
                                 )
                                 ExposedDropdownMenu(
@@ -1104,89 +1234,121 @@ fun ReportsScreen(
                             }
                         } else {
                             item {
-                                Text(
-                                    text = "جدول حركات الحساب التفصيلي (${sortedPartyTx.size} حركة):",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "جدول حركات الحساب (${sortedPartyTx.size} صف):",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        FilterChip(
+                                            selected = useCompactTableView,
+                                            onClick = { useCompactTableView = true },
+                                            label = { Text("جدول", fontSize = 11.sp) }
+                                        )
+                                        FilterChip(
+                                            selected = !useCompactTableView,
+                                            onClick = { useCompactTableView = false },
+                                            label = { Text("بطاقات", fontSize = 11.sp) }
+                                        )
+                                    }
+                                }
                             }
 
-                            var runningProgBalance = 0.0
-                            items(sortedPartyTx.size) { index ->
-                                val tx = sortedPartyTx[index]
-                                val boxName = tx.cashBoxId?.let { boxMap[it]?.name }
-                                var debit = 0.0
-                                var credit = 0.0
+                            if (useCompactTableView) {
+                                item {
+                                    CompactPartyLedgerTable(
+                                        party = selectedParty,
+                                        transactions = sortedPartyTx,
+                                        boxMap = boxMap,
+                                        currencySymbol = currencySymbol,
+                                        currencyFormat = currencyFormat,
+                                        onRowClick = { voucherTxForDetails = it },
+                                        onEditClick = { txToEdit = it }
+                                    )
+                                }
+                            } else {
+                                var runningProgBalance = 0.0
+                                items(sortedPartyTx.size) { index ->
+                                    val tx = sortedPartyTx[index]
+                                    val boxName = tx.cashBoxId?.let { boxMap[it]?.name }
+                                    var debit = 0.0
+                                    var credit = 0.0
 
-                                if (isCustomer) {
-                                    when (tx.type) {
-                                        TransactionType.CUSTOMER_NEW_DEBIT, TransactionType.INCOME, TransactionType.PRODUCT_SALE -> {
-                                            debit = tx.amount
-                                            runningProgBalance += tx.amount
-                                        }
-                                        TransactionType.CUSTOMER_RECEIPT -> {
-                                            credit = tx.amount
-                                            runningProgBalance -= tx.amount
-                                        }
-                                        TransactionType.SETTLEMENT -> {
-                                            if (tx.amount >= 0) {
+                                    if (isCustomer) {
+                                        when (tx.type) {
+                                            TransactionType.CUSTOMER_NEW_DEBIT, TransactionType.INCOME, TransactionType.PRODUCT_SALE -> {
                                                 debit = tx.amount
                                                 runningProgBalance += tx.amount
-                                            } else {
-                                                credit = -tx.amount
-                                                runningProgBalance -= -tx.amount
+                                            }
+                                            TransactionType.CUSTOMER_RECEIPT -> {
+                                                credit = tx.amount
+                                                runningProgBalance -= tx.amount
+                                            }
+                                            TransactionType.SETTLEMENT -> {
+                                                if (tx.amount >= 0) {
+                                                    debit = tx.amount
+                                                    runningProgBalance += tx.amount
+                                                } else {
+                                                    credit = -tx.amount
+                                                    runningProgBalance -= -tx.amount
+                                                }
+                                            }
+                                            else -> {
+                                                debit = tx.amount
+                                                runningProgBalance += tx.amount
                                             }
                                         }
-                                        else -> {
-                                            debit = tx.amount
-                                            runningProgBalance += tx.amount
-                                        }
-                                    }
-                                } else {
-                                    when (tx.type) {
-                                        TransactionType.SUPPLIER_NEW_CREDIT, TransactionType.EXPENSE, TransactionType.PRODUCT_PURCHASE -> {
-                                            credit = tx.amount
-                                            runningProgBalance += tx.amount
-                                        }
-                                        TransactionType.SUPPLIER_PAYMENT -> {
-                                            debit = tx.amount
-                                            runningProgBalance -= tx.amount
-                                        }
-                                        TransactionType.SETTLEMENT -> {
-                                            if (tx.amount >= 0) {
+                                    } else {
+                                        when (tx.type) {
+                                            TransactionType.SUPPLIER_NEW_CREDIT, TransactionType.EXPENSE, TransactionType.PRODUCT_PURCHASE -> {
                                                 credit = tx.amount
                                                 runningProgBalance += tx.amount
-                                            } else {
-                                                debit = -tx.amount
-                                                runningProgBalance -= -tx.amount
+                                            }
+                                            TransactionType.SUPPLIER_PAYMENT -> {
+                                                debit = tx.amount
+                                                runningProgBalance -= tx.amount
+                                            }
+                                            TransactionType.SETTLEMENT -> {
+                                                if (tx.amount >= 0) {
+                                                    credit = tx.amount
+                                                    runningProgBalance += tx.amount
+                                                } else {
+                                                    debit = -tx.amount
+                                                    runningProgBalance -= -tx.amount
+                                                }
+                                            }
+                                            else -> {
+                                                credit = tx.amount
+                                                runningProgBalance += tx.amount
                                             }
                                         }
-                                        else -> {
-                                            credit = tx.amount
-                                            runningProgBalance += tx.amount
-                                        }
                                     }
-                                }
 
-                                val balanceSide = if (isCustomer) {
-                                    if (runningProgBalance >= 0) "عليه" else "له"
-                                } else {
-                                    if (runningProgBalance >= 0) "له" else "عليه"
-                                }
+                                    val balanceSide = if (isCustomer) {
+                                        if (runningProgBalance >= 0) "عليه" else "له"
+                                    } else {
+                                        if (runningProgBalance >= 0) "له" else "عليه"
+                                    }
 
-                                PartyStatementLedgerItem(
-                                    tx = tx,
-                                    index = index + 1,
-                                    debit = debit,
-                                    credit = credit,
-                                    runningBalance = runningProgBalance,
-                                    balanceSide = balanceSide,
-                                    boxName = boxName,
-                                    currencySymbol = currencySymbol,
-                                    currencyFormat = currencyFormat,
-                                    onClick = { voucherTxForDetails = tx }
-                                )
+                                    PartyStatementLedgerItem(
+                                        tx = tx,
+                                        index = index + 1,
+                                        debit = debit,
+                                        credit = credit,
+                                        runningBalance = runningProgBalance,
+                                        balanceSide = balanceSide,
+                                        boxName = boxName,
+                                        currencySymbol = currencySymbol,
+                                        currencyFormat = currencyFormat,
+                                        onClick = { voucherTxForDetails = tx }
+                                    )
+                                }
                             }
                         }
                     }
@@ -1389,25 +1551,44 @@ fun ReportsScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
 
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            val filters = listOf(
-                                "ALL" to "الكل (${parties.size})",
-                                "CUSTOMERS" to "العملاء (مدينون)",
-                                "SUPPLIERS" to "الموردين (دائنون)",
-                                "NON_ZERO" to "الأرصدة النشطة"
-                            )
-                            items(filters) { (type, label) ->
-                                FilterChip(
-                                    selected = trialFilterType == type,
-                                    onClick = { trialFilterType = type },
-                                    label = { Text(label, fontSize = 11.sp) }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                val filters = listOf(
+                                    "ALL" to "الكل (${parties.size})",
+                                    "CUSTOMERS" to "العملاء",
+                                    "SUPPLIERS" to "الموردين",
+                                    "NON_ZERO" to "النشطة"
+                                )
+                                items(filters) { (type, label) ->
+                                    FilterChip(
+                                        selected = trialFilterType == type,
+                                        onClick = { trialFilterType = type },
+                                        label = { Text(label, fontSize = 11.sp) }
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = { useCompactTableView = !useCompactTableView },
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (useCompactTableView) Icons.Default.GridView else Icons.Default.TableRows,
+                                    contentDescription = "تبديل عرض الجدول",
+                                    tint = PrimaryGreen
                                 )
                             }
                         }
                     }
                 }
 
-                // List of parties in Trial Balance with Debit, Credit, and Balance
+                // List/Table of parties in Trial Balance with Debit, Credit, and Balance
                 if (filteredTrialParties.isEmpty()) {
                     item {
                         Card(
@@ -1426,6 +1607,32 @@ fun ReportsScreen(
                                 )
                             }
                         }
+                    }
+                } else if (useCompactTableView) {
+                    item {
+                        CompactPartiesTrialBalanceTable(
+                            parties = filteredTrialParties,
+                            txByParty = txByParty,
+                            currencySymbol = currencySymbol,
+                            currencyFormat = currencyFormat,
+                            onOpenStatement = { party ->
+                                selectedStatementPartyId = party.id
+                                selectedTabIndex = 1
+                            },
+                            onWhatsApp = { party -> openPartyWhatsApp(context, party, currencySymbol) },
+                            onExportExcel = { party, partyTx ->
+                                val file = ExcelExportHelper.exportAccountStatementToExcel(
+                                    context = context,
+                                    party = party,
+                                    transactions = partyTx,
+                                    cashBoxes = boxMap,
+                                    currencySymbol = currencySymbol
+                                )
+                                if (file != null) {
+                                    ExcelExportHelper.shareFile(context, file)
+                                }
+                            }
+                        )
                     }
                 } else {
                     items(filteredTrialParties, key = { it.id }) { party ->
@@ -1651,8 +1858,17 @@ fun ReportsScreen(
             party = party,
             cashBox = box,
             currencySymbol = currencySymbol,
+            onEdit = { txToEdit = tx },
             onDelete = { viewModel.deleteTransaction(tx) },
             onDismiss = { voucherTxForDetails = null }
+        )
+    }
+
+    txToEdit?.let { editingTx ->
+        EditTransactionDialog(
+            viewModel = viewModel,
+            transaction = editingTx,
+            onDismiss = { txToEdit = null }
         )
     }
 }
@@ -1756,7 +1972,7 @@ fun PartyStatementLedgerItem(
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale("ar")).format(Date(tx.timestamp)),
+                        text = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.forLanguageTag("ar")).format(Date(tx.timestamp)),
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.outline
                     )

@@ -21,10 +21,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
@@ -73,13 +74,14 @@ fun TransactionDetailsDialog(
     party: Party?,
     cashBox: CashBox?,
     currencySymbol: String = "ر.س",
+    onEdit: (() -> Unit)? = null,
     onDelete: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
     val currencyFormat = remember { DecimalFormat("#,##0.##") }
-    val dateFormat = remember { SimpleDateFormat("EEEE، dd MMMM yyyy - hh:mm a", Locale("ar")) }
+    val dateFormat = remember { SimpleDateFormat("EEEE، dd MMMM yyyy - hh:mm a", Locale.forLanguageTag("ar")) }
 
     var showDeleteConfirmation by remember { mutableStateOf(false) }
 
@@ -140,8 +142,30 @@ fun TransactionDetailsDialog(
                         color = MaterialTheme.colorScheme.outline
                     )
                 }
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Default.Close, contentDescription = "إغلاق")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (onEdit != null) {
+                        IconButton(
+                            onClick = {
+                                onDismiss()
+                                onEdit()
+                            },
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .background(PrimaryGreen.copy(alpha = 0.12f))
+                        ) {
+                            Icon(
+                                Icons.Default.Edit,
+                                contentDescription = "تعديل العملية",
+                                tint = PrimaryGreen,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Close, contentDescription = "إغلاق")
+                    }
                 }
             }
         },
@@ -229,7 +253,7 @@ fun TransactionDetailsDialog(
                                             },
                                             modifier = Modifier.size(30.dp)
                                         ) {
-                                            Icon(Icons.Default.Chat, contentDescription = "واتساب", tint = Color(0xFF25D366), modifier = Modifier.size(16.dp))
+                                            Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = "واتساب", tint = Color(0xFF25D366), modifier = Modifier.size(16.dp))
                                         }
                                     }
                                 }
@@ -254,59 +278,79 @@ fun TransactionDetailsDialog(
             }
         },
         confirmButton = {
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Print PDF Button
-                Button(
-                    onClick = {
-                        if (activity != null) {
-                            PdfExportHelper.printTransactionVoucher(
-                                activity = activity,
-                                transaction = transaction,
-                                party = party,
-                                cashBox = cashBox,
-                                currencySymbol = currencySymbol
-                            )
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = PrimaryGreen),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("طباعة PDF", fontSize = 12.sp)
+                if (onEdit != null) {
+                    Button(
+                        onClick = {
+                            onDismiss()
+                            onEdit()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0F766E)),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("تعديل العملية وتحديث الأرصدة", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
-
-                // Share via WhatsApp Button
-                OutlinedButton(
-                    onClick = {
-                        shareVoucherViaWhatsApp(context, transaction, party, cashBox, currencySymbol)
-                    },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("مشاركة", fontSize = 12.sp)
-                }
+                    // Print PDF Button
+                    Button(
+                        onClick = {
+                            if (activity != null) {
+                                PdfExportHelper.printTransactionVoucher(
+                                    activity = activity,
+                                    transaction = transaction,
+                                    party = party,
+                                    cashBox = cashBox,
+                                    currencySymbol = currencySymbol
+                                )
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryGreen),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("طباعة PDF", fontSize = 12.sp)
+                    }
 
-                // Delete Button
-                IconButton(
-                    onClick = { showDeleteConfirmation = true },
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f))
-                ) {
-                    Icon(
-                        Icons.Default.Delete,
-                        contentDescription = "حذف السند",
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    // Share via WhatsApp Button
+                    OutlinedButton(
+                        onClick = {
+                            shareVoucherViaWhatsApp(context, transaction, party, cashBox, currencySymbol)
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("مشاركة", fontSize = 12.sp)
+                    }
+
+                    // Delete Button
+                    IconButton(
+                        onClick = { showDeleteConfirmation = true },
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f))
+                    ) {
+                        Icon(
+                            Icons.Default.Delete,
+                            contentDescription = "حذف السند",
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
         },

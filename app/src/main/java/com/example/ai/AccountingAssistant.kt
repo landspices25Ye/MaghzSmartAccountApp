@@ -21,7 +21,9 @@ data class AssistantResult(
     val partyName: String? = null,
     val isSuccess: Boolean = true,
     val learnedMemory: AiMemoryFact? = null,
-    val actionType: String = "CHAT"
+    val actionType: String = "CHAT",
+    val batchItems: List<com.example.domain.BatchCommandItem> = emptyList(),
+    val verificationReport: com.example.domain.BatchVerificationReport? = null
 )
 
 class AccountingAssistant(
@@ -60,9 +62,14 @@ class AccountingAssistant(
             )
         }
 
+        val resolvedProducts = existingProducts.ifEmpty { repository.getAllProductsList() }
+        val resolvedWarehouses = existingWarehouses.ifEmpty { repository.getAllWarehousesList() }
+        val resolvedStocks = existingWarehouseStocks.ifEmpty { repository.getAllWarehouseStocksList() }
+
         if (!isSubCommand) {
             val detectedCommands = com.example.domain.BatchCommandsEngine.splitBatchText(trimmed)
-            if (detectedCommands.size > 1) {
+            val isDirectiveBatch = com.example.domain.BatchCommandsEngine.containsBatchDirective(trimmed)
+            if (detectedCommands.size > 1 || isDirectiveBatch) {
                 return processBatchInternal(
                     fullPrompt = trimmed,
                     repository = repository,
@@ -71,15 +78,12 @@ class AccountingAssistant(
                     existingCategories = existingCategories,
                     existingCurrencies = existingCurrencies,
                     activeMemories = activeMemories,
-                    existingProducts = existingProducts,
-                    existingWarehouses = existingWarehouses
+                    existingProducts = resolvedProducts,
+                    existingWarehouses = resolvedWarehouses,
+                    existingWarehouseStocks = resolvedStocks
                 )
             }
         }
-
-        val resolvedProducts = existingProducts.ifEmpty { repository.getAllProductsList() }
-        val resolvedWarehouses = existingWarehouses.ifEmpty { repository.getAllWarehousesList() }
-        val resolvedStocks = existingWarehouseStocks.ifEmpty { repository.getAllWarehouseStocksList() }
 
         val defaultBox = existingBoxes.firstOrNull { it.isDefault } ?: repository.ensureDefaultCashBox()
         val defaultWarehouse = resolvedWarehouses.firstOrNull { it.isDefault } ?: repository.ensureDefaultWarehouse()
@@ -131,6 +135,21 @@ class AccountingAssistant(
             defaultWarehouseName = defaultWarehouse.name,
             sessionContextSummary = sessionContext.toPromptSummary()
         )
+
+        if (!isSubCommand && intent != null && intent.action == "MULTI_COMMAND" && intent.subCommands.isNotEmpty()) {
+            return processBatchInternal(
+                fullPrompt = intent.subCommands.joinToString("\n"),
+                repository = repository,
+                existingParties = existingParties,
+                existingBoxes = existingBoxes,
+                existingCategories = existingCategories,
+                existingCurrencies = existingCurrencies,
+                activeMemories = activeMemories,
+                existingProducts = resolvedProducts,
+                existingWarehouses = resolvedWarehouses,
+                existingWarehouseStocks = resolvedStocks
+            )
+        }
 
         if (intent == null) {
             intent = LocalAccountingNLP.parse(
@@ -216,6 +235,8 @@ class AccountingAssistant(
         val defaultCurrency = existingCurrencies.firstOrNull { it.isDefault } ?: repository.ensureDefaultCurrencies()
         val defaultCurrencySymbol = defaultCurrency.symbol.ifBlank { "ر.س" }
         val categoryNames = existingCategories.map { it.name }
+        val effectiveTimestamp = intent.transactionDateMillis ?: System.currentTimeMillis()
+        val dateBadge = intent.transactionDateLabel?.let { " (بتاريخ $it)" } ?: ""
 
         // Handle auto-learning / memory recording if present
         var savedMemoryFact: AiMemoryFact? = null
@@ -326,9 +347,9 @@ class AccountingAssistant(
         if (intent.action == "RECONCILE") {
             val box = existingBoxes.firstOrNull { it.name.equals(intent.cashBoxName, ignoreCase = true) } ?: defaultBox
             val actual = intent.amount
-            val tx = repository.reconcileCashBox(box.id, actual, "تسوية جرد فعلي عبر المساعد الذكي")
+            val tx = repository.reconcileCashBox(box.id, actual, "تسوية جرد فعلي عبر المساعد الذكي", timestamp = effectiveTimestamp)
             val replyMsg = if (tx != null) {
-                "✅ تمت تسوية رصيد '${box.name}' بنجاح ليصبح مطابقاً للجرد الفعلي: ${currencyFormat.format(actual)} $defaultCurrencySymbol.\nتم إنشاء قيد التسوية وفروقات الجرد آلياً في دفتر اليومية."
+                "✅ تمت تسوية رصيد '${box.name}'$dateBadge بنجاح ليصبح مطابقاً للجرد الفعلي: ${currencyFormat.format(actual)} $defaultCurrencySymbol.\nتم إنشاء قيد التسوية وفروقات الجرد آلياً في دفتر اليومية."
             } else {
                 "ℹ️ رصيد '${box.name}' مطابق بالفعل للجرد (${currencyFormat.format(box.balance)} $defaultCurrencySymbol) ولا يوجد أي فارق عجز أو فائض يحتاج لتسوية."
             }
@@ -481,25 +502,30 @@ class AccountingAssistant(
                         name = pName,
                         type = pType,
                         phone = phone,
-                        balance = 0.0
+                        balance = 0.0,
+                        createdAt = effectiveTimestamp
                     )
                     val partyId = repository.addParty(newParty)
+                    var openingTx: TransactionRecord? = null
                     if (initBal > 0.001) {
-                        val openingTx = TransactionRecord(
+                        val txToInsert = TransactionRecord(
                             type = if (pType == PartyType.CUSTOMER) TransactionType.CUSTOMER_NEW_DEBIT else TransactionType.SUPPLIER_NEW_CREDIT,
                             amount = initBal,
                             partyId = partyId,
                             currency = defaultCurrencySymbol,
                             description = "رصيد افتتاحي: $pName",
+                            timestamp = effectiveTimestamp,
                             isAiGenerated = true
                         )
-                        repository.recordTransaction(openingTx)
+                        val txId = repository.recordTransaction(txToInsert)
+                        openingTx = txToInsert.copy(id = txId)
                     }
                     val role = if (pType == PartyType.CUSTOMER) "العميل" else "المورد"
                     val phoneText = if (phone.isNotBlank()) " ورقم الهاتف ($phone)" else ""
                     val balText = if (initBal != 0.0) " وبرصيد افتتاحي ${currencyFormat.format(initBal)} $defaultCurrencySymbol" else ""
                     return AssistantResult(
-                        reply = "✅ تم إضافة $role الجديد **$pName** بنجاح$phoneText$balText.",
+                        reply = "✅ تم إضافة $role الجديد **$pName** بنجاح$phoneText$balText$dateBadge.",
+                        executedTransaction = openingTx,
                         isSuccess = true,
                         partyName = pName,
                         learnedMemory = savedMemoryFact,
@@ -564,7 +590,7 @@ class AccountingAssistant(
 
                 op in listOf("ADD_CASH_BOX", "ADD_BOX", "ADD_BANK", "NEW_CASH_BOX", "NEW_BANK") -> {
                     val boxName = intent.cashBoxName?.trim()?.ifBlank { null } ?: "صندوق جديد"
-                    val initBal = intent.amount
+                    val initBal = if (intent.amount > 0.0) intent.amount else intent.initialBalance
                     val existing = existingBoxes.firstOrNull { it.name.equals(boxName, ignoreCase = true) }
                     if (existing != null) {
                         return AssistantResult(
@@ -577,23 +603,27 @@ class AccountingAssistant(
                     val newBox = CashBox(
                         name = boxName,
                         balance = 0.0,
-                        isDefault = false
+                        isDefault = false,
+                        createdAt = effectiveTimestamp
                     )
                     val boxId = repository.addCashBox(newBox)
+                    var openingTx: TransactionRecord? = null
                     if (initBal > 0.001) {
-                        repository.recordTransaction(
-                            TransactionRecord(
-                                type = TransactionType.INCOME,
-                                amount = initBal,
-                                cashBoxId = boxId,
-                                currency = defaultCurrencySymbol,
-                                description = "رصيد افتتاحي للصندوق: $boxName",
-                                isAiGenerated = true
-                            )
+                        val txToInsert = TransactionRecord(
+                            type = TransactionType.INCOME,
+                            amount = initBal,
+                            cashBoxId = boxId,
+                            currency = defaultCurrencySymbol,
+                            description = "رصيد افتتاحي للصندوق: $boxName",
+                            timestamp = effectiveTimestamp,
+                            isAiGenerated = true
                         )
+                        val txId = repository.recordTransaction(txToInsert)
+                        openingTx = txToInsert.copy(id = txId)
                     }
                     return AssistantResult(
-                        reply = "✅ تم إنشاء الصندوق/الحساب البنكي الجديد **$boxName** برصيد ${currencyFormat.format(initBal)} $defaultCurrencySymbol بنجاح.",
+                        reply = "✅ تم إنشاء الصندوق/الحساب البنكي الجديد **$boxName** برصيد ${currencyFormat.format(initBal)} $defaultCurrencySymbol$dateBadge بنجاح.",
+                        executedTransaction = openingTx,
                         isSuccess = true,
                         learnedMemory = savedMemoryFact,
                         actionType = "MANAGE_ENTITY"
@@ -683,12 +713,13 @@ class AccountingAssistant(
                         targetCashBoxId = dstBox.id,
                         description = intent.description.ifBlank { "تحويل نقدي من ${srcBox.name} إلى ${dstBox.name}" },
                         currency = defaultCurrencySymbol,
+                        timestamp = effectiveTimestamp,
                         isAiGenerated = true
                     )
-                    repository.recordTransaction(tx)
+                    val txId = repository.recordTransaction(tx)
                     return AssistantResult(
-                        reply = "🔄 تم تحويل ${currencyFormat.format(intent.amount)} $defaultCurrencySymbol بنجاح من **${srcBox.name}** إلى **${dstBox.name}**.",
-                        executedTransaction = tx,
+                        reply = "🔄 تم تحويل ${currencyFormat.format(intent.amount)} $defaultCurrencySymbol بنجاح من **${srcBox.name}** إلى **${dstBox.name}**$dateBadge.",
+                        executedTransaction = tx.copy(id = txId),
                         isSuccess = true,
                         learnedMemory = savedMemoryFact,
                         actionType = "MANAGE_ENTITY"
@@ -1063,11 +1094,11 @@ class AccountingAssistant(
                 category = finalCategory,
                 currency = finalCurrency,
                 description = intent.description.ifBlank { intent.transactionType.titleAr },
-                timestamp = System.currentTimeMillis(),
+                timestamp = effectiveTimestamp,
                 isAiGenerated = true
             )
 
-            repository.recordTransaction(tx)
+            val savedTxId = repository.recordTransaction(tx)
 
             val baseReply = if (intent.replyMessage.isNotBlank()) {
                 intent.replyMessage
@@ -1075,12 +1106,15 @@ class AccountingAssistant(
                 val catInfo = if (finalCategory.isNotBlank()) " في بند [$finalCategory]" else ""
                 "تم تسجيل عملية ${intent.transactionType.titleAr} بمبلغ ${currencyFormat.format(intent.amount)} $finalCurrency$catInfo في (${chosenBox.name}) بنجاح."
             }
+            val dateAppend = if (intent.transactionDateLabel != null && !baseReply.contains(intent.transactionDateLabel)) {
+                " • التاريخ: ${intent.transactionDateLabel}"
+            } else ""
 
             val memoryAppend = if (savedMemoryFact != null) "\n💡 (تم حفظ معلومة جديدة في الذاكرة: ${savedMemoryFact.fact})" else ""
 
             return AssistantResult(
-                reply = "✅ $baseReply$memoryAppend",
-                executedTransaction = tx,
+                reply = "✅ $baseReply$dateAppend$memoryAppend",
+                executedTransaction = tx.copy(id = savedTxId),
                 partyName = matchedParty?.name,
                 isSuccess = true,
                 learnedMemory = savedMemoryFact,
@@ -1109,20 +1143,23 @@ class AccountingAssistant(
         existingCurrencies: List<AppCurrency>,
         activeMemories: List<AiMemoryFact>,
         existingProducts: List<Product>,
-        existingWarehouses: List<Warehouse>
+        existingWarehouses: List<Warehouse>,
+        existingWarehouseStocks: List<WarehouseStock> = emptyList()
     ): AssistantResult {
         val resolvedProducts = existingProducts.ifEmpty { repository.getAllProductsList() }
         val resolvedWarehouses = existingWarehouses.ifEmpty { repository.getAllWarehousesList() }
+        val resolvedStocks = existingWarehouseStocks.ifEmpty { repository.getAllWarehouseStocksList() }
         val defaultBox = existingBoxes.firstOrNull { it.isDefault } ?: repository.ensureDefaultCashBox()
         val defaultWarehouse = resolvedWarehouses.firstOrNull { it.isDefault } ?: repository.ensureDefaultWarehouse()
         val defaultCurrency = existingCurrencies.firstOrNull { it.isDefault } ?: repository.ensureDefaultCurrencies()
         val defaultCurrencySymbol = defaultCurrency.symbol.ifBlank { "ر.س" }
+        val categoryNames = existingCategories.map { it.name }
 
         val preprocessed = commandPreprocessor.processPrompt(
             userPrompt = fullPrompt,
             existingParties = existingParties.map { it.name },
             existingCashBoxes = existingBoxes.map { it.name },
-            availableExpenseCategories = existingCategories.map { it.name },
+            availableExpenseCategories = categoryNames,
             defaultCashBoxName = defaultBox.name,
             defaultCurrencySymbol = defaultCurrencySymbol,
             existingProducts = resolvedProducts.map { it.name },
@@ -1131,8 +1168,7 @@ class AccountingAssistant(
             initialSessionContext = sessionContext
         )
 
-        val atomizedList = preprocessed.atomizedCommands
-        if (atomizedList.isEmpty()) {
+        if (preprocessed.atomizedCommands.isEmpty()) {
             return AssistantResult(
                 reply = "⚠️ لم يتم استخراج أي عمليات واضحة من النص.",
                 isSuccess = false,
@@ -1140,108 +1176,131 @@ class AccountingAssistant(
             )
         }
 
-        val results = mutableListOf<Pair<String, AssistantResult>>()
-        var lastTx: TransactionRecord? = null
-        var successCount = 0
-        var failedCount = 0
-        var totalInflow = 0.0
-        var totalOutflow = 0.0
+        // Build full BatchCommandItem list & run cumulative BatchConflictAnalyzer + BatchInternalVerifier
+        val builtItems = com.example.domain.BatchCommandsEngine.buildBatchItemsFromPreprocessed(
+            preprocessed = preprocessed,
+            defaultCurrencySymbol = defaultCurrencySymbol,
+            defaultCashBoxName = defaultBox.name,
+            availableCategories = categoryNames,
+            products = resolvedProducts,
+            warehouses = resolvedWarehouses,
+            warehouseStocks = resolvedStocks,
+            cashBoxes = existingBoxes,
+            parties = existingParties
+        )
 
-        for (atom in atomizedList) {
-            try {
-                val currentParties = repository.getAllPartiesList()
-                val currentBoxes = repository.getAllCashBoxesList()
-                val currentCategories = repository.getAllExpenseCategoriesList()
-                val currentCurrencies = repository.getAllCurrenciesList()
-                val currentMemories = repository.getActiveAiMemoriesList()
-                val currentProducts = repository.getAllProductsList()
-                val currentWarehouses = repository.getAllWarehousesList()
-                val currentStocks = repository.getAllWarehouseStocksList()
+        val (verifiedItems, verificationReport) = com.example.domain.BatchInternalVerifier.verifyCompiledBatch(
+            items = builtItems,
+            products = resolvedProducts,
+            warehouses = resolvedWarehouses,
+            warehouseStocks = resolvedStocks,
+            cashBoxes = existingBoxes,
+            parties = existingParties
+        )
 
-                val res = if (atom.parsedIntent != null) {
-                    val contextualIntent = SessionContextResolver.applyContextFallback(
-                        atom.parsedIntent,
-                        atom.commandText,
-                        sessionContext
-                    )
-                    executePreResolvedIntent(
-                        intent = contextualIntent,
-                        rawInput = atom.commandText,
-                        repository = repository,
-                        existingParties = currentParties,
-                        existingBoxes = currentBoxes,
-                        existingCategories = currentCategories,
-                        existingCurrencies = currentCurrencies,
-                        activeMemories = currentMemories,
-                        existingProducts = currentProducts,
-                        existingWarehouses = currentWarehouses,
-                        existingWarehouseStocks = currentStocks
-                    )
-                } else {
-                    processUserSpeechOrText(
-                        input = atom.commandText,
-                        repository = repository,
-                        existingParties = currentParties,
-                        existingBoxes = currentBoxes,
-                        existingCategories = currentCategories,
-                        existingCurrencies = currentCurrencies,
-                        activeMemories = currentMemories,
-                        isSubCommand = true,
-                        existingProducts = currentProducts,
-                        existingWarehouses = currentWarehouses,
-                        existingWarehouseStocks = currentStocks
-                    )
-                }
-                results.add(atom.commandText to res)
-                if (res.isSuccess) {
-                    successCount++
-                    res.executedTransaction?.let { tx ->
-                        lastTx = tx
-                        when (tx.type) {
-                            TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME, TransactionType.PRODUCT_SALE -> totalInflow += tx.amount
-                            TransactionType.SUPPLIER_PAYMENT, TransactionType.EXPENSE, TransactionType.PRODUCT_PURCHASE -> totalOutflow += tx.amount
-                            else -> {}
-                        }
-                    }
-                } else {
-                    failedCount++
-                }
-            } catch (e: Exception) {
-                failedCount++
-                results.add(
-                    atom.commandText to AssistantResult(
-                        reply = e.localizedMessage ?: "خطأ أثناء تنفيذ الأمر",
-                        isSuccess = false,
-                        actionType = "ERROR"
-                    )
+        val allBlockedByVerifier = verifiedItems.isNotEmpty() && verifiedItems.all { it.hasCriticalWarning }
+        if (allBlockedByVerifier) {
+            val blockedItems = verifiedItems.map { item ->
+                val reasons = item.warnings
+                    .filter { it.severity == com.example.domain.ConflictSeverity.CRITICAL }
+                    .joinToString(" | ") { it.message }
+                item.copy(
+                    status = com.example.domain.BatchCommandStatus.FAILED,
+                    executionMessage = "🚫 تم الحظر في طبقة التحقق الداخلي: $reasons"
                 )
             }
+            val blockReply = buildString {
+                append("🛡️ **تم إيقاف الحزمة في طبقة التحقق الداخلي قبل التنفيذ (${verificationReport.blockedCount} تعارض/خطأ مانع):**\n")
+                if (verificationReport.interCommandConflicts.isNotEmpty()) {
+                    append("⛔ **التعارضات المنطقية بين العمليات:**\n")
+                    verificationReport.interCommandConflicts.forEach { c -> append("• ${c.message}\n") }
+                }
+                append("\n")
+                blockedItems.forEachIndexed { idx, item ->
+                    append("✖ ${idx + 1}. **${item.rawText}**\n   └ ${item.executionMessage}\n\n")
+                }
+                append("يرجى تصحيح الأسطر المتعارضة أو مراجعتها من زر **«مراجعة وإعادة محاولة الفاشل»** أدناه قبل اعتمادها.")
+            }.trim()
+
+            return AssistantResult(
+                reply = blockReply,
+                isSuccess = false,
+                actionType = "VERIFICATION_BLOCKED",
+                batchItems = blockedItems,
+                verificationReport = verificationReport
+            )
         }
 
+        val summary = com.example.domain.BatchCommandsEngine.executeBatch(
+            items = verifiedItems,
+            assistant = this,
+            repository = repository,
+            parties = existingParties,
+            cashBoxes = existingBoxes,
+            expenseCategories = existingCategories,
+            currencies = existingCurrencies,
+            currencySymbol = defaultCurrencySymbol,
+            retryFailedOnly = false,
+            enforceInternalVerification = true,
+            onProgress = { _, _, _ -> }
+        )
+
+        val lastCreatedTxId = summary.executedItemResults
+            .lastOrNull { it.status == com.example.domain.BatchCommandStatus.SUCCESS && it.createdTransactionId != null }
+            ?.createdTransactionId
+        val lastTx = if (lastCreatedTxId != null) {
+            repository.getAllTransactionsList().firstOrNull { it.id == lastCreatedTxId }
+        } else null
+
+        val importantWarnings = (
+            verificationReport.interCommandConflicts.map { "• ${it.message}" } +
+                summary.executedItemResults
+                    .flatMap { item ->
+                        item.warnings
+                            .filter { it.severity != com.example.domain.ConflictSeverity.INFO }
+                            .map { w -> "• [${item.rawText}]: ${w.message}" }
+                    }
+            ).distinct()
+
         val sb = StringBuilder()
-        sb.append("⚡ **تم معالجة حزمة العمليات (${atomizedList.size} أوامر | ناجح: $successCount | متعثر: $failedCount):**\n")
+        sb.append("⚡ **تم معالجة حزمة العمليات (${summary.totalCommands} أوامر | تغطية الأسطر: ${preprocessed.coveredSourceLines}/${preprocessed.totalSourceLines} | ناجح: ${summary.successfulCount} | متعثر/محجوب: ${summary.failedCount}):**\n")
+        sb.append("${verificationReport.summaryMessage}\n")
         if (preprocessed.globalDirectives.isNotEmpty()) {
             sb.append("🧠 السياق المطبق: ${preprocessed.globalDirectives.joinToString(" • ")}\n")
         }
+        if (importantWarnings.isNotEmpty()) {
+            sb.append("⚠️ **نتائج التحقق الداخلي وتنبيهات المخزون:**\n")
+            importantWarnings.forEach { sb.append("$it\n") }
+        }
         sb.append("\n")
 
-        results.forEachIndexed { index, (cmd, res) ->
-            val icon = if (res.isSuccess) "✔" else "✖"
-            sb.append("$icon ${index + 1}. **$cmd**\n   └ ${res.reply.replace("\n", " ").take(110)}\n\n")
+        summary.executedItemResults.forEachIndexed { index, item ->
+            val icon = when (item.status) {
+                com.example.domain.BatchCommandStatus.SUCCESS -> "✔"
+                com.example.domain.BatchCommandStatus.FAILED -> "✖"
+                else -> "•"
+            }
+            val msg = item.executionMessage?.replace("\n", " | ") ?: ""
+            sb.append("$icon ${index + 1}. **${item.rawText}**\n   └ $msg\n\n")
         }
 
-        if (totalInflow > 0 || totalOutflow > 0) {
+        if (summary.salesTotal > 0 || summary.purchasesTotal > 0 || summary.warehouseTransfersCount > 0 || summary.totalInflow > 0 || summary.totalOutflow > 0) {
             sb.append("📊 **الموجز المالي للحزمة:** ")
-            if (totalInflow > 0) sb.append("مقبوضات/مبيعات: +${currencyFormat.format(totalInflow)} $defaultCurrencySymbol  ")
-            if (totalOutflow > 0) sb.append("مدفوعات/مشتريات: -${currencyFormat.format(totalOutflow)} $defaultCurrencySymbol")
-            sb.append("\nتم إنشاء وترحيل كافة قيود اليومية المزدوجة المتوازنة آلياً.")
+            if (summary.salesTotal > 0) sb.append("مبيعات: ${currencyFormat.format(summary.salesTotal)} $defaultCurrencySymbol  ")
+            if (summary.purchasesTotal > 0) sb.append("مشتريات: ${currencyFormat.format(summary.purchasesTotal)} $defaultCurrencySymbol  ")
+            if (summary.warehouseTransfersCount > 0) sb.append("تحويلات مخزنية: ${summary.warehouseTransfersCount}  ")
+            if (summary.totalInflow > 0) sb.append("إجمالي الوارد: +${currencyFormat.format(summary.totalInflow)} $defaultCurrencySymbol  ")
+            if (summary.totalOutflow > 0) sb.append("إجمالي الصادر: -${currencyFormat.format(summary.totalOutflow)} $defaultCurrencySymbol")
+            sb.append("\nتم ترحيل كافة القيود المزدوجة وتحديث المخزون والأرصدة بدقة معالج الدفعات.")
         }
 
         return AssistantResult(
             reply = sb.toString().trim(),
             executedTransaction = lastTx,
-            isSuccess = successCount > 0,
-            actionType = "BATCH_EXECUTION"
+            isSuccess = summary.successfulCount > 0,
+            actionType = "BATCH_EXECUTION",
+            batchItems = summary.executedItemResults,
+            verificationReport = verificationReport
         )
     }
 }

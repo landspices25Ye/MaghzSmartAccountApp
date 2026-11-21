@@ -15,8 +15,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import android.widget.Toast
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ElectricBolt
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Psychology
@@ -26,6 +31,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -36,8 +42,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -65,9 +73,12 @@ fun AiChatMessageBubble(
     cashBoxes: List<CashBox>,
     transactions: List<TransactionRecord>,
     defaultCurrencySymbol: String,
+    batchItemsSnapshot: List<com.example.domain.BatchCommandItem>? = null,
+    onOpenBatchInspector: ((List<com.example.domain.BatchCommandItem>) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
     val timeFormat = remember { SimpleDateFormat("hh:mm a", Locale.getDefault()) }
     val timeString = remember(message.timestamp) { timeFormat.format(Date(message.timestamp)) }
 
@@ -115,12 +126,14 @@ fun AiChatMessageBubble(
                 shadowElevation = 1.dp
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
-                    Text(
-                        text = message.text,
-                        color = if (isUser) Color.White else MaterialTheme.colorScheme.onSurface,
-                        style = MaterialTheme.typography.bodyMedium,
-                        lineHeight = 20.sp
-                    )
+                    SelectionContainer {
+                        Text(
+                            text = message.text,
+                            color = if (isUser) Color.White else MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.bodyMedium,
+                            lineHeight = 20.sp
+                        )
+                    }
 
                     // Learned memory indicator card
                     if (!message.learnedMemoryText.isNullOrBlank()) {
@@ -162,16 +175,68 @@ fun AiChatMessageBubble(
                             currencySymbol = defaultCurrencySymbol
                         )
                     }
+
+                    // Batch Inspector Bridge for multi-command chat responses
+                    if (!batchItemsSnapshot.isNullOrEmpty() && onOpenBatchInspector != null) {
+                        val failedCount = batchItemsSnapshot.count { it.status == com.example.domain.BatchCommandStatus.FAILED }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        OutlinedButton(
+                            onClick = { onOpenBatchInspector(batchItemsSnapshot) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("open_chat_batch_inspector_${message.id}"),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ElectricBolt,
+                                contentDescription = null,
+                                tint = if (failedCount > 0) Color(0xFFD97706) else PrimaryGreen,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (failedCount > 0) {
+                                    "مراجعة وإعادة محاولة الفاشل ($failedCount)"
+                                } else {
+                                    "معاينة وإدارة الحزمة (${batchItemsSnapshot.size})"
+                                },
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (failedCount > 0) Color(0xFFD97706) else PrimaryGreen
+                            )
+                        }
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = timeString,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                fontSize = 10.sp
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = timeString,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    fontSize = 10.sp
+                )
+                IconButton(
+                    onClick = {
+                        clipboardManager.setText(AnnotatedString(message.text))
+                        Toast.makeText(context, "تم نسخ النص بالكامل", Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("copy_chat_message_${message.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ContentCopy,
+                        contentDescription = "نسخ الرسالة",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+            }
         }
 
         if (isUser) {

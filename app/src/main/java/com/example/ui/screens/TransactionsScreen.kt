@@ -104,6 +104,7 @@ fun TransactionsScreen(viewModel: AccountingViewModel) {
     var showAddDialog by remember { mutableStateOf(false) }
     var showVoiceDialog by remember { mutableStateOf(false) }
     var selectedTxForDetails by remember { mutableStateOf<com.example.data.model.TransactionRecord?>(null) }
+    var txToEdit by remember { mutableStateOf<com.example.data.model.TransactionRecord?>(null) }
 
     // Advanced manual filters (can be combined with intelligent search)
     var filterDatePreset by remember { mutableStateOf("ALL") }
@@ -546,6 +547,7 @@ fun TransactionsScreen(viewModel: AccountingViewModel) {
                             currencyFormat = currencyFormat,
                             defaultCurrencySymbol = currencySymbol,
                             onClick = { selectedTxForDetails = tx },
+                            onEdit = { txToEdit = tx },
                             onDelete = { viewModel.deleteTransaction(tx) }
                         )
                     }
@@ -613,8 +615,17 @@ fun TransactionsScreen(viewModel: AccountingViewModel) {
             party = party,
             cashBox = box,
             currencySymbol = currencySymbol,
+            onEdit = { txToEdit = tx },
             onDelete = { viewModel.deleteTransaction(tx) },
             onDismiss = { selectedTxForDetails = null }
+        )
+    }
+
+    txToEdit?.let { editingTx ->
+        com.example.ui.components.EditTransactionDialog(
+            viewModel = viewModel,
+            transaction = editingTx,
+            onDismiss = { txToEdit = null }
         )
     }
 }

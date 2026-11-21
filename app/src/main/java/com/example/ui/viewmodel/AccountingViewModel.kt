@@ -31,6 +31,20 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.text.DecimalFormat
 
+enum class ConflictAlertSource {
+    BATCH_ANALYZER,
+    CHAT_OR_VOICE
+}
+
+data class BatchConflictAlertEvent(
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val source: ConflictAlertSource,
+    val report: com.example.domain.BatchVerificationReport,
+    val items: List<com.example.domain.BatchCommandItem>,
+    val originalInputText: String? = null,
+    val autoFixProposal: com.example.domain.BatchAutoFixProposal? = null
+)
+
 data class ChatReportAction(
     val reportType: String, // "DAILY", "PARTY", "CASH", "CUSTOM"
     val reportTitle: String,
@@ -201,6 +215,21 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
 
     private val _batchSummary = MutableStateFlow<com.example.domain.BatchExecutionSummary?>(null)
     val batchSummary: StateFlow<com.example.domain.BatchExecutionSummary?> = _batchSummary.asStateFlow()
+
+    private val _chatBatchSnapshots = MutableStateFlow<Map<String, List<com.example.domain.BatchCommandItem>>>(emptyMap())
+    val chatBatchSnapshots: StateFlow<Map<String, List<com.example.domain.BatchCommandItem>>> = _chatBatchSnapshots.asStateFlow()
+
+    private val _batchVerificationReport = MutableStateFlow<com.example.domain.BatchVerificationReport?>(null)
+    val batchVerificationReport: StateFlow<com.example.domain.BatchVerificationReport?> = _batchVerificationReport.asStateFlow()
+
+    private val _conflictAlertDialog = MutableStateFlow<BatchConflictAlertEvent?>(null)
+    val conflictAlertDialog: StateFlow<BatchConflictAlertEvent?> = _conflictAlertDialog.asStateFlow()
+
+    private val _conflictToastMessage = MutableStateFlow<String?>(null)
+    val conflictToastMessage: StateFlow<String?> = _conflictToastMessage.asStateFlow()
+
+    private val _openBatchInspectorSignal = MutableStateFlow(0)
+    val openBatchInspectorSignal: StateFlow<Int> = _openBatchInspectorSignal.asStateFlow()
 
     init {
         val database = AppDatabase.getInstance(application)
@@ -378,6 +407,7 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
 
             refreshFinancialStatements()
             com.example.data.backup.LocalDatabaseBackupManager.checkAndTriggerAutoBackup(application, repository)
+            com.example.data.backup.BackupScheduler(application).rescheduleIfEnabled()
         }
     }
 
@@ -529,15 +559,27 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    private suspend fun loadCompactConversationHistory(limit: Int = 12): List<Pair<String, Boolean>> {
+        return repository.getRecentAiChatMessages(limit).reversed().map { msg ->
+            val compactText = if (!msg.isUser && (msg.actionType == "BATCH_EXECUTION" || msg.actionType == "BATCH_SUMMARY" || msg.text.length > 350)) {
+                val summaryLines = msg.text.lines().filter { it.isNotBlank() }.take(3).joinToString(" | ")
+                if (summaryLines.length > 240) summaryLines.take(240) + "..." else summaryLines
+            } else {
+                msg.text
+            }
+            Pair(compactText, msg.isUser)
+        }
+    }
+
     suspend fun assistantProcessSpeech(spokenText: String): com.example.ai.AssistantResult {
+        val activeMems = repository.getActiveAiMemoriesList()
+        val historyTurns = loadCompactConversationHistory(12)
+
         val userEntity = AiChatMessageEntity(
             text = "🎙️ $spokenText",
             isUser = true
         )
         repository.saveAiChatMessage(userEntity)
-
-        val activeMems = repository.getActiveAiMemoriesList()
-        val historyTurns = repository.getRecentAiChatMessages(12).reversed().map { Pair(it.text, it.isUser) }
 
         val result = assistant.processUserSpeechOrText(
             input = spokenText,
@@ -562,15 +604,29 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
             learnedMemoryText = result.learnedMemory?.fact
         )
         repository.saveAiChatMessage(aiEntity)
+        if (result.batchItems.isNotEmpty()) {
+            _chatBatchSnapshots.value = _chatBatchSnapshots.value + (aiEntity.id to result.batchItems)
+        }
+        emitVerificationConflictAlertsIfAny(
+            source = ConflictAlertSource.CHAT_OR_VOICE,
+            report = result.verificationReport,
+            items = result.batchItems,
+            originalInput = spokenText
+        )
 
-        if (result.executedTransaction != null || result.actionType in listOf("WAREHOUSE_TRANSFER", "ADJUST_STOCK", "SALE_INVOICE", "PURCHASE_INVOICE", "MANAGE_ENTITY", "BATCH_SUMMARY")) {
+        if (result.executedTransaction != null || (result.isSuccess && result.actionType in listOf("WAREHOUSE_TRANSFER", "ADJUST_STOCK", "SALE_INVOICE", "PURCHASE_INVOICE", "MANAGE_ENTITY", "BATCH_SUMMARY", "BATCH_EXECUTION"))) {
             refreshFinancialStatements()
             if (result.executedTransaction != null) {
                 _operationFeedback.value = "تم تسجيل العملية صوتياً وتحديث الأرصدة والمخزون"
-                com.example.data.backup.LocalDatabaseBackupManager.checkAndTriggerAutoBackup(getApplication(), repository)
-            } else if (result.isSuccess && result.actionType != "CHAT") {
-                _operationFeedback.value = "تم تنفيذ الأمر الصوتي بنجاح"
+            } else {
+                val successBatchCount = result.batchItems.count { it.status == com.example.domain.BatchCommandStatus.SUCCESS }
+                _operationFeedback.value = if (successBatchCount > 0) {
+                    "⚡ تم تنفيذ $successBatchCount عملية عبر المساعد الصوتي"
+                } else {
+                    "تم تنفيذ الأمر الصوتي بنجاح"
+                }
             }
+            com.example.data.backup.LocalDatabaseBackupManager.checkAndTriggerAutoBackup(getApplication(), repository)
         }
         return result
     }
@@ -581,14 +637,14 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             _isAiThinking.value = true
             try {
+                val activeMems = repository.getActiveAiMemoriesList()
+                val historyTurns = loadCompactConversationHistory(12)
+
                 val userEntity = AiChatMessageEntity(
                     text = "🎙️ $trimmed",
                     isUser = true
                 )
                 repository.saveAiChatMessage(userEntity)
-
-                val activeMems = repository.getActiveAiMemoriesList()
-                val historyTurns = repository.getRecentAiChatMessages(12).reversed().map { Pair(it.text, it.isUser) }
 
                 val result = assistant.processUserSpeechOrText(
                     input = trimmed,
@@ -613,14 +669,29 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                     learnedMemoryText = result.learnedMemory?.fact
                 )
                 repository.saveAiChatMessage(aiEntity)
+                if (result.batchItems.isNotEmpty()) {
+                    _chatBatchSnapshots.value = _chatBatchSnapshots.value + (aiEntity.id to result.batchItems)
+                }
+                emitVerificationConflictAlertsIfAny(
+                    source = ConflictAlertSource.CHAT_OR_VOICE,
+                    report = result.verificationReport,
+                    items = result.batchItems,
+                    originalInput = trimmed
+                )
 
                 if (result.executedTransaction != null) {
                     refreshFinancialStatements()
                     _operationFeedback.value = "تم تسجيل العملية صوتياً وتحديث الأرصدة والمخزون"
                     com.example.data.backup.LocalDatabaseBackupManager.checkAndTriggerAutoBackup(getApplication(), repository)
-                } else if (result.isSuccess && result.actionType in listOf("MANAGE_ENTITY", "WAREHOUSE_TRANSFER", "ADJUST_STOCK", "BATCH_SUMMARY", "BATCH_EXECUTION")) {
+                } else if (result.isSuccess && result.actionType in listOf("MANAGE_ENTITY", "WAREHOUSE_TRANSFER", "ADJUST_STOCK", "SALE_INVOICE", "PURCHASE_INVOICE", "BATCH_SUMMARY", "BATCH_EXECUTION")) {
                     refreshFinancialStatements()
-                    _operationFeedback.value = "تم تنفيذ الأمر الصوتي بنجاح"
+                    val successBatchCount = result.batchItems.count { it.status == com.example.domain.BatchCommandStatus.SUCCESS }
+                    _operationFeedback.value = if (successBatchCount > 0) {
+                        "⚡ تم تنفيذ $successBatchCount عملية عبر المساعد الصوتي"
+                    } else {
+                        "تم تنفيذ الأمر الصوتي بنجاح"
+                    }
+                    com.example.data.backup.LocalDatabaseBackupManager.checkAndTriggerAutoBackup(getApplication(), repository)
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
@@ -647,16 +718,17 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         val trimmed = userText.trim()
 
         viewModelScope.launch {
-            val userEntity = AiChatMessageEntity(
-                text = trimmed,
-                isUser = true
-            )
-            repository.saveAiChatMessage(userEntity)
             _isAiThinking.value = true
 
             try {
                 val activeMems = repository.getActiveAiMemoriesList()
-                val historyTurns = repository.getRecentAiChatMessages(12).reversed().map { Pair(it.text, it.isUser) }
+                val historyTurns = loadCompactConversationHistory(12)
+
+                val userEntity = AiChatMessageEntity(
+                    text = trimmed,
+                    isUser = true
+                )
+                repository.saveAiChatMessage(userEntity)
 
                 val result = assistant.processUserSpeechOrText(
                     input = trimmed,
@@ -681,13 +753,27 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                     learnedMemoryText = result.learnedMemory?.fact
                 )
                 repository.saveAiChatMessage(aiEntity)
+                if (result.batchItems.isNotEmpty()) {
+                    _chatBatchSnapshots.value = _chatBatchSnapshots.value + (aiEntity.id to result.batchItems)
+                }
+                emitVerificationConflictAlertsIfAny(
+                    source = ConflictAlertSource.CHAT_OR_VOICE,
+                    report = result.verificationReport,
+                    items = result.batchItems,
+                    originalInput = trimmed
+                )
 
                 if (result.executedTransaction != null) {
                     refreshFinancialStatements()
                     _operationFeedback.value = "تم تسجيل العملية وتحديث الرصيد والمخزون بنجاح"
                     com.example.data.backup.LocalDatabaseBackupManager.checkAndTriggerAutoBackup(getApplication(), repository)
-                } else if (result.isSuccess && result.actionType in listOf("MANAGE_ENTITY", "WAREHOUSE_TRANSFER", "ADJUST_STOCK", "BATCH_SUMMARY", "BATCH_EXECUTION")) {
+                } else if (result.isSuccess && result.actionType in listOf("MANAGE_ENTITY", "WAREHOUSE_TRANSFER", "ADJUST_STOCK", "SALE_INVOICE", "PURCHASE_INVOICE", "BATCH_SUMMARY", "BATCH_EXECUTION")) {
                     refreshFinancialStatements()
+                    val successBatchCount = result.batchItems.count { it.status == com.example.domain.BatchCommandStatus.SUCCESS }
+                    if (successBatchCount > 0) {
+                        _operationFeedback.value = "⚡ تم تنفيذ $successBatchCount عملية وتحديث الأرصدة والمخزون"
+                    }
+                    com.example.data.backup.LocalDatabaseBackupManager.checkAndTriggerAutoBackup(getApplication(), repository)
                 }
             } catch (e: Exception) {
                 repository.saveAiChatMessage(
@@ -761,6 +847,7 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
     fun clearChatHistory() {
         viewModelScope.launch {
             assistant.resetSessionContext()
+            _chatBatchSnapshots.value = emptyMap()
             repository.clearAllAiChatMessages()
             // Re-insert welcoming initial message
             repository.saveAiChatMessage(
@@ -1035,6 +1122,25 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     // Transaction & Report Templates
+    fun updateTransaction(oldTx: TransactionRecord, updatedTx: TransactionRecord, onComplete: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            val result = repository.updateTransaction(oldTx, updatedTx)
+            result.onSuccess {
+                refreshFinancialStatements()
+                _operationFeedback.value = if (oldTx.invoiceId != null) {
+                    "تم تحديث بيانات وتاريخ السند المرتبط بالفاتورة بنجاح"
+                } else {
+                    "تم تعديل العملية وتحديث الأرصدة والقيود بنجاح"
+                }
+                com.example.data.backup.LocalDatabaseBackupManager.checkAndTriggerAutoBackup(getApplication(), repository)
+                onComplete(true)
+            }.onFailure { err ->
+                _operationFeedback.value = err.message ?: "تعذر تعديل العملية، يرجى التحقق من المدخلات"
+                onComplete(false)
+            }
+        }
+    }
+
     fun deleteTransaction(tx: TransactionRecord) {
         viewModelScope.launch {
             repository.deleteTransaction(tx)
@@ -1120,8 +1226,23 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                     cashBoxes = cashBoxes.value,
                     parties = parties.value
                 )
-                _batchItems.value = builtItems
+                val (verifiedItems, verificationReport) = com.example.domain.BatchInternalVerifier.verifyCompiledBatch(
+                    items = builtItems,
+                    products = productList,
+                    warehouses = warehouseList,
+                    warehouseStocks = stockList,
+                    cashBoxes = cashBoxes.value,
+                    parties = parties.value
+                )
+                _batchItems.value = verifiedItems
+                _batchVerificationReport.value = verificationReport
                 _batchSummary.value = null
+                emitVerificationConflictAlertsIfAny(
+                    source = ConflictAlertSource.BATCH_ANALYZER,
+                    report = verificationReport,
+                    items = verifiedItems,
+                    originalInput = rawText
+                )
             } catch (e: Exception) {
                 e.printStackTrace()
                 val defaultCurr = defaultCurrency.value?.symbol?.ifBlank { "ر.س" } ?: "ر.س"
@@ -1136,16 +1257,15 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                     availableProducts = products.value.map { it.name },
                     availableWarehouses = warehouses.value.map { it.name }
                 )
-                _batchItems.value = com.example.domain.BatchConflictAnalyzer.analyze(
-                    items = parsed,
-                    products = products.value,
-                    warehouses = warehouses.value,
-                    warehouseStocks = warehouseStocks.value,
-                    cashBoxes = cashBoxes.value,
-                    parties = parties.value,
-                    defaultCurrencySymbol = defaultCurr
-                )
+                val reanalyzed = reanalyzeBatchConflicts(parsed)
+                _batchItems.value = reanalyzed
                 _batchCoverageInfo.value = "تغطية محلية طارئة: ${parsed.size} سطر"
+                emitVerificationConflictAlertsIfAny(
+                    source = ConflictAlertSource.BATCH_ANALYZER,
+                    report = _batchVerificationReport.value,
+                    items = reanalyzed,
+                    originalInput = rawText
+                )
             } finally {
                 _batchAnalysisProgress.value = null
                 _isBatchAnalyzing.value = false
@@ -1155,7 +1275,7 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
 
     private fun reanalyzeBatchConflicts(updatedList: List<com.example.domain.BatchCommandItem>): List<com.example.domain.BatchCommandItem> {
         val defaultCurr = defaultCurrency.value?.symbol?.ifBlank { "ر.س" } ?: "ر.س"
-        return com.example.domain.BatchConflictAnalyzer.analyze(
+        val analyzed = com.example.domain.BatchConflictAnalyzer.analyze(
             items = updatedList,
             products = products.value,
             warehouses = warehouses.value,
@@ -1164,6 +1284,16 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
             parties = parties.value,
             defaultCurrencySymbol = defaultCurr
         )
+        val (verified, report) = com.example.domain.BatchInternalVerifier.verifyCompiledBatch(
+            items = analyzed,
+            products = products.value,
+            warehouses = warehouses.value,
+            warehouseStocks = warehouseStocks.value,
+            cashBoxes = cashBoxes.value,
+            parties = parties.value
+        )
+        _batchVerificationReport.value = report
+        return verified
     }
 
     fun toggleBatchCommandItem(id: String) {
@@ -1286,6 +1416,107 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         _batchDirectivesSummary.value = null
         _batchAnalysisProgress.value = null
         _batchCoverageInfo.value = null
+        _batchVerificationReport.value = null
+        if (_conflictAlertDialog.value?.source == ConflictAlertSource.BATCH_ANALYZER) {
+            _conflictAlertDialog.value = null
+        }
+    }
+
+    fun loadBatchItemsIntoInspector(items: List<com.example.domain.BatchCommandItem>) {
+        if (items.isEmpty()) return
+        _isBatchExecuting.value = false
+        _isBatchAnalyzing.value = false
+        _batchAnalysisProgress.value = null
+        _batchSummary.value = null
+        _batchProgress.value = Pair(0, 0)
+        _batchDirectivesSummary.value = null
+        _batchCoverageInfo.value = "منقول من المحادثة • ${items.size} أمر"
+        _batchItems.value = reanalyzeBatchConflicts(items)
+    }
+
+    private fun emitVerificationConflictAlertsIfAny(
+        source: ConflictAlertSource,
+        report: com.example.domain.BatchVerificationReport?,
+        items: List<com.example.domain.BatchCommandItem>,
+        originalInput: String? = null
+    ) {
+        if (report == null) return
+        val hasLogicalConflicts = report.interCommandConflicts.isNotEmpty()
+        val hasBlocking = report.hasBlockingConflicts
+        if (!hasLogicalConflicts && !hasBlocking) return
+
+        val toastText = when {
+            hasLogicalConflicts ->
+                "🛡️ تنبيه التحقق الداخلي: تم اكتشاف ${report.interCommandConflicts.size} تعارض منطقي بين العمليات — راجع اقتراح التصحيح"
+            else ->
+                "⛔ تنبيه التحقق الداخلي: ${report.blockedCount} أمر متعارض/ناقص يحتاج تصحيحاً قبل التنفيذ"
+        }
+        _conflictToastMessage.value = toastText
+        _conflictAlertDialog.value = BatchConflictAlertEvent(
+            source = source,
+            report = report,
+            items = items,
+            originalInputText = originalInput,
+            autoFixProposal = com.example.domain.BatchInternalVerifier.suggestAutoFixForBatch(items)
+        )
+    }
+
+    fun clearConflictToast() {
+        _conflictToastMessage.value = null
+    }
+
+    fun dismissConflictAlertDialog() {
+        _conflictAlertDialog.value = null
+    }
+
+    fun showConflictAlertForCurrentBatch() {
+        val report = _batchVerificationReport.value ?: return
+        val items = _batchItems.value
+        if (items.isEmpty()) return
+        _conflictAlertDialog.value = BatchConflictAlertEvent(
+            source = ConflictAlertSource.BATCH_ANALYZER,
+            report = report,
+            items = items,
+            autoFixProposal = com.example.domain.BatchInternalVerifier.suggestAutoFixForBatch(items)
+        )
+    }
+
+    fun applyConflictAutoFix(): Boolean {
+        val alert = _conflictAlertDialog.value
+        val sourceItems = alert?.items?.takeIf { it.isNotEmpty() } ?: _batchItems.value
+        val proposal = alert?.autoFixProposal ?: com.example.domain.BatchInternalVerifier.suggestAutoFixForBatch(sourceItems)
+            ?: return false
+
+        val cleanedFixed = proposal.fixedItems.map { item ->
+            if (item.status == com.example.domain.BatchCommandStatus.FAILED) {
+                item.copy(status = com.example.domain.BatchCommandStatus.PENDING, executionMessage = null)
+            } else item
+        }
+
+        _isBatchExecuting.value = false
+        _isBatchAnalyzing.value = false
+        _batchSummary.value = null
+        _batchProgress.value = Pair(0, 0)
+        _batchItems.value = reanalyzeBatchConflicts(cleanedFixed)
+        _conflictAlertDialog.value = null
+
+        if (alert?.source == ConflictAlertSource.CHAT_OR_VOICE) {
+            _batchCoverageInfo.value = "تم تطبيق الإصلاح التلقائي • ${cleanedFixed.count { it.isSelected }} أمر محدد"
+            _openBatchInspectorSignal.value = _openBatchInspectorSignal.value + 1
+        }
+        _conflictToastMessage.value = "✨ تم تطبيق التصحيح التلقائي: ${proposal.appliedFixesSummary.joinToString(" • ")}"
+        return true
+    }
+
+    fun openConflictBatchInInspector() {
+        val alert = _conflictAlertDialog.value ?: return
+        if (alert.items.isNotEmpty()) {
+            loadBatchItemsIntoInspector(alert.items)
+        }
+        _conflictAlertDialog.value = null
+        if (alert.source == ConflictAlertSource.CHAT_OR_VOICE) {
+            _openBatchInspectorSignal.value = _openBatchInspectorSignal.value + 1
+        }
     }
 
     // ==================== WAREHOUSES, INVOICES & INVENTORY ACTIONS ====================

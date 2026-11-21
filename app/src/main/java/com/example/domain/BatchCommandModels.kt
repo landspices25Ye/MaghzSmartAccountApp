@@ -20,7 +20,8 @@ enum class ConflictSeverity {
 data class BatchCommandWarning(
     val message: String,
     val severity: ConflictSeverity = ConflictSeverity.WARNING,
-    val code: String = "GENERAL"
+    val code: String = "GENERAL",
+    val suggestion: String? = null
 )
 
 data class BatchCommandItem(

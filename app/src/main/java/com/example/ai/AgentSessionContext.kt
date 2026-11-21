@@ -137,10 +137,28 @@ object SessionContextResolver {
         context: AgentSessionContext
     ): ParsedAccountingIntent {
         val padded = " $rawInput "
-        val mentionsPartyPronoun = PRONOUN_PARTY_MARKERS.any { padded.contains(it) } ||
-            rawInput.trim().startsWith("واخصم له") ||
-            rawInput.trim().startsWith("وسجل له") ||
-            rawInput.trim().startsWith("وسجل عليه")
+        val isWarehouseTransfer = intent.action == "WAREHOUSE_TRANSFER"
+        val mentionsTargetWarehousePronoun = isWarehouseTransfer && (
+            padded.contains(" له ") || padded.contains(" إليه ") || padded.contains(" اليه ") ||
+                padded.contains(" لنفس المخزن ") || padded.contains(" لنفس المستودع ")
+            )
+
+        val resolvedTargetWh = if (mentionsTargetWarehousePronoun &&
+            intent.targetWarehouseName.isNullOrBlank() &&
+            !context.activeWarehouseName.isNullOrBlank() &&
+            !context.activeWarehouseName.equals(intent.warehouseName, ignoreCase = true)
+        ) {
+            context.activeWarehouseName
+        } else {
+            intent.targetWarehouseName
+        }
+
+        val mentionsPartyPronoun = !isWarehouseTransfer && (
+            PRONOUN_PARTY_MARKERS.any { padded.contains(it) } ||
+                rawInput.trim().startsWith("واخصم له") ||
+                rawInput.trim().startsWith("وسجل له") ||
+                rawInput.trim().startsWith("وسجل عليه")
+            )
 
         val resolvedPartyName = when {
             !intent.partyName.isNullOrBlank() -> intent.partyName
@@ -153,7 +171,8 @@ object SessionContextResolver {
             partyName = resolvedPartyName,
             partyType = resolvedPartyType,
             cashBoxName = intent.cashBoxName ?: context.activeCashBoxName,
-            warehouseName = intent.warehouseName ?: context.activeWarehouseName
+            warehouseName = intent.warehouseName ?: context.activeWarehouseName,
+            targetWarehouseName = resolvedTargetWh
         )
     }
 

@@ -64,6 +64,16 @@
                 <action android:name="com.example.ACTION_SHOW_REMINDER_NOTIFICATION" />
             </intent-filter>
         </receiver>
+
+        <receiver
+            android:name="com.example.data.backup.ScheduledBackupReceiver"
+            android:enabled="true"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="com.example.ACTION_RUN_SCHEDULED_BACKUP" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

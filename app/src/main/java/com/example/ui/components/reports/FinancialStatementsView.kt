@@ -16,9 +16,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import android.app.Activity
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
@@ -70,8 +75,10 @@ fun FinancialStatementsView(
     val financialSummary by viewModel.financialStatementSummary.collectAsStateWithLifecycle()
     val auditReport by viewModel.auditReport.collectAsStateWithLifecycle()
     val isAuditing by viewModel.isAuditing.collectAsStateWithLifecycle()
+    val journalEntriesWithLines by viewModel.journalEntriesWithLines.collectAsStateWithLifecycle()
 
     val decimalFormat = remember { DecimalFormat("#,##0.##") }
+    val jDateFormat = remember { java.text.SimpleDateFormat("yy/MM/dd HH:mm", java.util.Locale.ENGLISH) }
 
     LaunchedEffect(Unit) {
         viewModel.refreshFinancialStatements()
@@ -349,79 +356,98 @@ fun FinancialStatementsView(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    // Table Header
-                    Row(
+                    // High-density Emerald Header & Zebra-Striped Trial Balance Table
+                    val tbScroll = rememberScrollState()
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                            .clip(RoundedCornerShape(10.dp))
+                            .horizontalScroll(tbScroll)
                     ) {
-                        Text("الحساب والتصنيف", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(2f))
-                        Text("مجموع مدين", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.1f))
-                        Text("مجموع دائن", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.1f))
-                        Text("صافي الرصيد", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.2f))
-                    }
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    if (trialBalance.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(24.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "لا توجد حركات مسجلة لتوليد ميزان المراجعة بعد.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    } else {
-                        trialBalance.forEach { row ->
-                            TrialBalanceItemRow(row = row, decimalFormat = decimalFormat, currencySymbol = currencySymbol)
-                        }
-
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
-                        // Grand Total Row
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f), RoundedCornerShape(6.dp))
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.background(
+                                Brush.horizontalGradient(
+                                    listOf(com.example.ui.theme.PrimaryGreen, Color(0xFF147A4B))
+                                )
+                            ),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "الإجمالي العام المتطابق:",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.weight(2f)
-                            )
-                            Text(
-                                text = "${decimalFormat.format(totalDebit)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF10B981),
-                                modifier = Modifier.weight(1.1f)
-                            )
-                            Text(
-                                text = "${decimalFormat.format(totalCredit)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFFEF4444),
-                                modifier = Modifier.weight(1.1f)
-                            )
-                            Text(
-                                text = if (isBalanced) "0.00 ✓" else "${decimalFormat.format(Math.abs(totalDebit - totalCredit))}",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = if (isBalanced) Color(0xFF10B981) else Color(0xFFEF4444),
-                                modifier = Modifier.weight(1.2f)
-                            )
+                            Text("#", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.width(34.dp).padding(vertical = 8.dp))
+                            Text("اسم الحساب", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(150.dp).padding(horizontal = 6.dp, vertical = 8.dp))
+                            Text("التصنيف", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(108.dp).padding(horizontal = 6.dp, vertical = 8.dp))
+                            Text("مجموع مدين", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.width(96.dp).padding(horizontal = 6.dp, vertical = 8.dp))
+                            Text("مجموع دائن", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.width(96.dp).padding(horizontal = 6.dp, vertical = 8.dp))
+                            Text("صافي الرصيد", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.width(114.dp).padding(horizontal = 6.dp, vertical = 8.dp))
                         }
+
+                        if (trialBalance.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .width(598.dp)
+                                    .padding(24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "لا توجد حركات مسجلة لتوليد ميزان المراجعة بعد.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        } else {
+                            trialBalance.forEachIndexed { idx, row ->
+                                val bg = if (idx % 2 == 0) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f)
+                                val netText = when {
+                                    row.netDebit > 0 -> "${decimalFormat.format(row.netDebit)} مدين"
+                                    row.netCredit > 0 -> "${decimalFormat.format(row.netCredit)} دائن"
+                                    else -> "0.00"
+                                }
+                                Row(
+                                    modifier = Modifier.background(bg),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("${idx + 1}", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline, textAlign = TextAlign.Center, modifier = Modifier.width(34.dp).padding(vertical = 7.dp))
+                                    Text(row.accountName, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(150.dp).padding(horizontal = 6.dp, vertical = 7.dp))
+                                    Text(row.category.titleAr, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(108.dp).padding(horizontal = 6.dp, vertical = 7.dp))
+                                    Text(if (row.totalDebit > 0) decimalFormat.format(row.totalDebit) else "-", fontSize = 11.sp, color = Color(0xFF10B981), textAlign = TextAlign.End, modifier = Modifier.width(96.dp).padding(horizontal = 6.dp, vertical = 7.dp))
+                                    Text(if (row.totalCredit > 0) decimalFormat.format(row.totalCredit) else "-", fontSize = 11.sp, color = Color(0xFFEF4444), textAlign = TextAlign.End, modifier = Modifier.width(96.dp).padding(horizontal = 6.dp, vertical = 7.dp))
+                                    Text(
+                                        text = netText,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (row.netDebit > 0) Color(0xFF10B981) else if (row.netCredit > 0) Color(0xFFEF4444) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.End,
+                                        modifier = Modifier.width(114.dp).padding(horizontal = 6.dp, vertical = 7.dp)
+                                    )
+                                }
+                                HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                            }
+
+                            Row(
+                                modifier = Modifier.background(com.example.ui.theme.PrimaryGreen.copy(alpha = 0.12f)),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "الإجمالي المتطابق (${trialBalance.size} حساب):",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = com.example.ui.theme.PrimaryGreen,
+                                    modifier = Modifier.width(292.dp).padding(horizontal = 8.dp, vertical = 8.dp)
+                                )
+                                Text(decimalFormat.format(totalDebit), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF10B981), textAlign = TextAlign.End, modifier = Modifier.width(96.dp).padding(horizontal = 6.dp, vertical = 8.dp))
+                                Text(decimalFormat.format(totalCredit), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFEF4444), textAlign = TextAlign.End, modifier = Modifier.width(96.dp).padding(horizontal = 6.dp, vertical = 8.dp))
+                                Text(
+                                    text = if (isBalanced) "متوازن 0.00 ✓" else decimalFormat.format(Math.abs(totalDebit - totalCredit)),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isBalanced) Color(0xFF10B981) else Color(0xFFEF4444),
+                                    textAlign = TextAlign.End,
+                                    modifier = Modifier.width(114.dp).padding(horizontal = 6.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    if (trialBalance.isNotEmpty()) {
 
                         Spacer(modifier = Modifier.height(14.dp))
 
@@ -466,6 +492,86 @@ fun FinancialStatementsView(
                                 Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text("طباعة PDF رسمي", fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. High-Density Double-Entry Journal Entries Ledger Table
+        if (journalEntriesWithLines.isNotEmpty()) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text(
+                            text = "سجل قيود اليومية المزدوجة (${journalEntriesWithLines.size} قيد)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = com.example.ui.theme.PrimaryGreen
+                        )
+                        Text(
+                            text = "عرض تفصيلي مضغوط لكل قيد محاسبي وطرفيه المدين والدائن",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        val jScroll = rememberScrollState()
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .horizontalScroll(jScroll)
+                        ) {
+                            Row(
+                                modifier = Modifier.background(
+                                    Brush.horizontalGradient(
+                                        listOf(com.example.ui.theme.PrimaryGreen, Color(0xFF147A4B))
+                                    )
+                                ),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("رقم القيد", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(86.dp).padding(horizontal = 6.dp, vertical = 8.dp))
+                                Text("التاريخ", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(104.dp).padding(horizontal = 6.dp, vertical = 8.dp))
+                                Text("الحساب المدين", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(124.dp).padding(horizontal = 6.dp, vertical = 8.dp))
+                                Text("الحساب الدائن", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(124.dp).padding(horizontal = 6.dp, vertical = 8.dp))
+                                Text("البيان", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(156.dp).padding(horizontal = 6.dp, vertical = 8.dp))
+                                Text("المبلغ", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.width(90.dp).padding(horizontal = 6.dp, vertical = 8.dp))
+                                Text("التوازن", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.width(62.dp).padding(horizontal = 4.dp, vertical = 8.dp))
+                            }
+
+                            journalEntriesWithLines.forEachIndexed { idx, jwl ->
+                                val bg = if (idx % 2 == 0) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f)
+                                val debitAccs = jwl.lines.filter { it.debit > 0 }.joinToString("، ") { it.accountName }.ifBlank { "-" }
+                                val creditAccs = jwl.lines.filter { it.credit > 0 }.joinToString("، ") { it.accountName }.ifBlank { "-" }
+                                val jCurr = jwl.entry.currency.ifBlank { currencySymbol }
+
+                                Row(
+                                    modifier = Modifier.background(bg),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(jwl.entry.entryNumber, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = com.example.ui.theme.PrimaryGreen, maxLines = 1, modifier = Modifier.width(86.dp).padding(horizontal = 6.dp, vertical = 7.dp))
+                                    Text(jDateFormat.format(java.util.Date(jwl.entry.timestamp)), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, modifier = Modifier.width(104.dp).padding(horizontal = 6.dp, vertical = 7.dp))
+                                    Text(debitAccs, fontSize = 11.sp, color = Color(0xFF10B981), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(124.dp).padding(horizontal = 6.dp, vertical = 7.dp))
+                                    Text(creditAccs, fontSize = 11.sp, color = Color(0xFFEF4444), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(124.dp).padding(horizontal = 6.dp, vertical = 7.dp))
+                                    Text(jwl.entry.description, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(156.dp).padding(horizontal = 6.dp, vertical = 7.dp))
+                                    Text("${decimalFormat.format(jwl.totalDebit)} $jCurr", fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.width(90.dp).padding(horizontal = 6.dp, vertical = 7.dp))
+                                    Text(
+                                        text = if (jwl.isBalanced) "متزن ✓" else "فارق!",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (jwl.isBalanced) Color(0xFF10B981) else Color(0xFFEF4444),
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.width(62.dp).padding(horizontal = 4.dp, vertical = 7.dp)
+                                    )
+                                }
+                                HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                             }
                         }
                     }

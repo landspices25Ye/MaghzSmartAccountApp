@@ -76,8 +76,8 @@ fun AiChatInputBar(
                 modifier = Modifier
                     .weight(1f)
                     .testTag("ai_chat_input_text"),
-                placeholder = { Text("اكتب معاملتك أو سؤالك المالي...", fontSize = 13.sp) },
-                maxLines = 3,
+                placeholder = { Text("اكتب معاملتك أو أوامرك المتعددة...", fontSize = 13.sp) },
+                maxLines = 5,
                 shape = RoundedCornerShape(24.dp)
             )
 

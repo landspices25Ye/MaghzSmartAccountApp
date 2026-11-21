@@ -62,6 +62,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
 import com.example.domain.BatchCommandItem
 import com.example.domain.BatchCommandStatus
 import com.example.domain.BatchCommandsEngine
@@ -69,6 +71,7 @@ import com.example.ui.components.batch.BatchItemInspectorCard
 import com.example.ui.components.batch.BatchPreviewFilter
 import com.example.ui.components.batch.BatchPreviewSummaryHeader
 import com.example.ui.components.batch.BatchReportSummaryTab
+import com.example.ui.components.batch.InternalVerificationConflictDialog
 import com.example.ui.theme.PrimaryGreen
 import com.example.ui.viewmodel.AccountingViewModel
 import java.text.DecimalFormat
@@ -84,13 +87,24 @@ fun BatchCommandsDialog(
     val analysisProgress by viewModel.batchAnalysisProgress.collectAsStateWithLifecycle()
     val coverageInfo by viewModel.batchCoverageInfo.collectAsStateWithLifecycle()
     val directivesSummary by viewModel.batchDirectivesSummary.collectAsStateWithLifecycle()
+    val verificationReport by viewModel.batchVerificationReport.collectAsStateWithLifecycle()
     val progress by viewModel.batchProgress.collectAsStateWithLifecycle()
     val batchSummary by viewModel.batchSummary.collectAsStateWithLifecycle()
+    val conflictAlert by viewModel.conflictAlertDialog.collectAsStateWithLifecycle()
+    val conflictToast by viewModel.conflictToastMessage.collectAsStateWithLifecycle()
     val defaultCurrency by viewModel.defaultCurrency.collectAsStateWithLifecycle()
     val currencySymbol = defaultCurrency?.symbol?.ifBlank { "ر.س" } ?: "ر.س"
 
+    val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
     val decimalFormat = remember { DecimalFormat("#,##0.##") }
+
+    LaunchedEffect(conflictToast) {
+        conflictToast?.let { msg ->
+            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            viewModel.clearConflictToast()
+        }
+    }
 
     var rawInputText by remember {
         mutableStateOf(
@@ -236,6 +250,7 @@ fun BatchCommandsDialog(
                         items = batchItems,
                         directivesSummary = directivesSummary,
                         coverageInfo = coverageInfo,
+                        verificationReport = verificationReport,
                         activeFilter = activeFilter,
                         isExecuting = isExecuting,
                         progress = progress,
@@ -248,7 +263,9 @@ fun BatchCommandsDialog(
                         onSaveItemEdit = { id, newText -> viewModel.updateBatchItemText(id, newText) },
                         onExecuteBatch = { viewModel.executeBatchCommands(retryFailedOnly = false) },
                         onRetryFailed = { viewModel.retryFailedBatchCommands() },
-                        onBackToInput = { selectedTabIndex = 0 }
+                        onBackToInput = { selectedTabIndex = 0 },
+                        onOpenConflictDetails = { viewModel.showConflictAlertForCurrentBatch() },
+                        onApplyQuickAutoFix = { viewModel.applyConflictAutoFix() }
                     )
 
                     2 -> BatchReportSummaryTab(
@@ -277,6 +294,23 @@ fun BatchCommandsDialog(
                 }
             }
         }
+    }
+
+    conflictAlert?.let { alert ->
+        InternalVerificationConflictDialog(
+            event = alert,
+            onApplyAutoFix = {
+                activeFilter = BatchPreviewFilter.ALL
+                selectedTabIndex = 1
+                viewModel.applyConflictAutoFix()
+            },
+            onInspectAndEdit = {
+                activeFilter = if (alert.items.any { it.hasAnyWarning }) BatchPreviewFilter.WARNINGS else BatchPreviewFilter.ALL
+                selectedTabIndex = 1
+                viewModel.openConflictBatchInInspector()
+            },
+            onDismiss = { viewModel.dismissConflictAlertDialog() }
+        )
     }
 }
 
@@ -453,6 +487,7 @@ private fun BatchPreviewTab(
     items: List<BatchCommandItem>,
     directivesSummary: String?,
     coverageInfo: String?,
+    verificationReport: com.example.domain.BatchVerificationReport?,
     activeFilter: BatchPreviewFilter,
     isExecuting: Boolean,
     progress: Pair<Int, Int>,
@@ -465,10 +500,15 @@ private fun BatchPreviewTab(
     onSaveItemEdit: (String, String) -> Unit,
     onExecuteBatch: () -> Unit,
     onRetryFailed: () -> Unit,
-    onBackToInput: () -> Unit
+    onBackToInput: () -> Unit,
+    onOpenConflictDetails: () -> Unit = {},
+    onApplyQuickAutoFix: () -> Unit = {}
 ) {
     val selectedCount = items.count { it.isSelected }
     val failedSelectedCount = items.count { it.isSelected && it.status == BatchCommandStatus.FAILED }
+    val pendingSelectedCount = items.count { it.isSelected && it.status == BatchCommandStatus.PENDING }
+    val criticalSelectedCount = items.count { it.isSelected && it.hasCriticalWarning }
+    val hasSucceededItems = items.any { it.status == BatchCommandStatus.SUCCESS }
 
     val displayedItems = remember(items, activeFilter) {
         when (activeFilter) {
@@ -489,12 +529,15 @@ private fun BatchPreviewTab(
                 items = items,
                 coverageInfo = coverageInfo,
                 directivesSummary = directivesSummary,
+                verificationReport = verificationReport,
                 activeFilter = activeFilter,
                 isExecuting = isExecuting,
                 currencySymbol = currencySymbol,
                 decimalFormat = decimalFormat,
                 onFilterChanged = onFilterChanged,
-                onSelectAll = onSelectAll
+                onSelectAll = onSelectAll,
+                onOpenConflictDetails = onOpenConflictDetails,
+                onApplyQuickAutoFix = onApplyQuickAutoFix
             )
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -575,7 +618,28 @@ private fun BatchPreviewTab(
                 Text("تعديل النص")
             }
 
-            if (failedSelectedCount > 0) {
+            if (criticalSelectedCount > 0) {
+                Button(
+                    onClick = {},
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("batch_verification_blocked_button"),
+                    shape = RoundedCornerShape(12.dp),
+                    enabled = false,
+                    colors = ButtonDefaults.buttonColors(
+                        disabledContainerColor = Color(0xFFFEE2E2),
+                        disabledContentColor = Color(0xFFB91C1C)
+                    )
+                ) {
+                    Text(
+                        text = "عالج أو استبعد التعارضات ($criticalSelectedCount)",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    )
+                }
+            } else if (failedSelectedCount > 0 || (hasSucceededItems && pendingSelectedCount > 0)) {
+                val retryTotalCount = failedSelectedCount + pendingSelectedCount
                 Button(
                     onClick = onRetryFailed,
                     modifier = Modifier
@@ -588,7 +652,22 @@ private fun BatchPreviewTab(
                 ) {
                     Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("إعادة محاولة الفاشل ($failedSelectedCount)", fontWeight = FontWeight.Bold)
+                    Text(
+                        text = if (failedSelectedCount > 0) "تنفيذ / إعادة محاولة ($retryTotalCount)" else "تنفيذ المعدّل ($pendingSelectedCount)",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            } else if (hasSucceededItems && pendingSelectedCount == 0 && failedSelectedCount == 0) {
+                Button(
+                    onClick = {},
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("batch_already_executed_button"),
+                    shape = RoundedCornerShape(12.dp),
+                    enabled = false
+                ) {
+                    Text("تم تنفيذ الحزمة بالكامل ✓", fontWeight = FontWeight.Bold)
                 }
             } else {
                 Button(

@@ -136,7 +136,7 @@ object PdfExportHelper {
     ): String {
         val rows = StringBuilder()
         var runningCumulative = 0.0
-        val sortedTx = transactions.sortedBy { it.timestamp }
+        val sortedTx = transactions.sortedWith(compareBy({ it.timestamp }, { it.id }))
 
         var totalDebit = 0.0
         var totalCredit = 0.0
@@ -144,28 +144,41 @@ object PdfExportHelper {
         sortedTx.forEachIndexed { i, tx ->
             val dateStr = dateFormat.format(Date(tx.timestamp))
             val partyName = tx.partyId?.let { parties[it]?.name } ?: "-"
-            val boxName = tx.cashBoxId?.let { cashBoxes[it]?.name } ?: "-"
+            val boxLabel = when {
+                tx.type == TransactionType.TRANSFER -> {
+                    val fromName = tx.cashBoxId?.let { cashBoxes[it]?.name } ?: "-"
+                    val toName = tx.targetCashBoxId?.let { cashBoxes[it]?.name } ?: "-"
+                    "$fromName ← $toName"
+                }
+                tx.cashBoxId != null -> cashBoxes[tx.cashBoxId]?.name ?: "-"
+                else -> "-"
+            }
+            val categoryStr = tx.category.ifBlank { "-" }
+            val txCurr = tx.currency.ifBlank { currencySymbol }
 
             val isDebit = tx.type in listOf(TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME, TransactionType.CUSTOMER_NEW_DEBIT, TransactionType.PRODUCT_SALE)
             val debit = if (isDebit) tx.amount else 0.0
-            val credit = if (!isDebit) tx.amount else 0.0
+            val credit = if (!isDebit && tx.type != TransactionType.TRANSFER) tx.amount else 0.0
 
             totalDebit += debit
             totalCredit += credit
             runningCumulative += (debit - credit)
 
-            val debitStr = if (debit > 0) "${currencyFormat.format(debit)} $currencySymbol" else "-"
-            val creditStr = if (credit > 0) "${currencyFormat.format(credit)} $currencySymbol" else "-"
+            val debitStr = if (debit > 0) "${currencyFormat.format(debit)} $txCurr" else if (tx.type == TransactionType.TRANSFER) "${currencyFormat.format(tx.amount)} $txCurr (تحويل)" else "-"
+            val creditStr = if (credit > 0) "${currencyFormat.format(credit)} $txCurr" else "-"
             val cumStr = "${currencyFormat.format(runningCumulative)} $currencySymbol"
 
             rows.append("""
                 <tr>
-                    <td>${i + 1}</td>
+                    <td style="text-align:center;">${i + 1}</td>
+                    <td style="text-align:center;color:#0D6B42;font-weight:bold;">#${tx.id}</td>
                     <td>$dateStr</td>
                     <td><span class="badge">${tx.type.titleAr}</span></td>
+                    <td>$categoryStr</td>
                     <td>$partyName</td>
-                    <td>$boxName</td>
-                    <td>${tx.description}</td>
+                    <td>$boxLabel</td>
+                    <td>${tx.description.ifBlank { tx.type.titleAr }}</td>
+                    <td style="text-align:center;">$txCurr</td>
                     <td class="debit">$debitStr</td>
                     <td class="credit">$creditStr</td>
                     <td class="balance">$cumStr</td>
@@ -173,37 +186,59 @@ object PdfExportHelper {
             """.trimIndent())
         }
 
+        val typeBreakdownRows = StringBuilder()
+        val grandAmt = transactions.sumOf { it.amount }.coerceAtLeast(1.0)
+        transactions.groupBy { it.type }
+            .entries
+            .sortedByDescending { e -> e.value.sumOf { it.amount } }
+            .forEach { (type, list) ->
+                val sum = list.sumOf { it.amount }
+                val pct = String.format(Locale.ENGLISH, "%.1f", sum / grandAmt * 100.0)
+                typeBreakdownRows.append("""
+                    <tr>
+                        <td><strong>${type.titleAr}</strong></td>
+                        <td style="text-align:center;">${list.size}</td>
+                        <td style="text-align:center;">$pct%</td>
+                        <td><strong>${currencyFormat.format(sum)} $currencySymbol</strong></td>
+                    </tr>
+                """.trimIndent())
+            }
+
         return """
             <!DOCTYPE html>
             <html dir="rtl" lang="ar">
             <head>
                 <meta charset="utf-8">
                 <style>
-                    body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 20px; direction: rtl; color: #222; }
-                    .header { border-bottom: 2px solid #0D6B42; padding-bottom: 12px; margin-bottom: 16px; }
-                    .title { font-size: 22px; font-weight: bold; color: #0D6B42; margin-bottom: 4px; }
-                    .subtitle { font-size: 12px; color: #555; }
-                    .filter-pill { display: inline-block; background: #e8f5e9; color: #1b5e20; border-radius: 4px; padding: 4px 8px; font-size: 11px; margin-left: 6px; }
-                    .metrics-container { display: flex; gap: 10px; margin: 16px 0; }
-                    .metric-box { flex: 1; padding: 10px; border-radius: 8px; background: #f7faf7; border: 1px solid #dcdfdc; text-align: center; }
-                    .metric-title { font-size: 11px; color: #666; margin-bottom: 4px; }
-                    .metric-value { font-size: 16px; font-weight: bold; }
+                    @page { size: A4 landscape; margin: 10mm; }
+                    body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 14px; direction: rtl; color: #222; }
+                    .header { border-bottom: 2px solid #0D6B42; padding-bottom: 10px; margin-bottom: 12px; }
+                    .title { font-size: 20px; font-weight: bold; color: #0D6B42; margin-bottom: 4px; }
+                    .subtitle { font-size: 11px; color: #555; }
+                    .filter-pill { display: inline-block; background: #e8f5e9; color: #1b5e20; border-radius: 4px; padding: 3px 7px; font-size: 10px; margin-left: 6px; }
+                    .metrics-container { display: flex; gap: 8px; margin: 12px 0; }
+                    .metric-box { flex: 1; padding: 8px; border-radius: 6px; background: #f7faf7; border: 1px solid #dcdfdc; text-align: center; }
+                    .metric-title { font-size: 10px; color: #666; margin-bottom: 3px; }
+                    .metric-value { font-size: 14px; font-weight: bold; }
                     .debit { color: #1B8755; font-weight: bold; }
                     .credit { color: #D32F2F; font-weight: bold; }
                     .balance { color: #0D6B42; font-weight: bold; }
-                    table { width: 100%; border-collapse: collapse; margin-top: 15px; }
-                    th, td { border: 1px solid #ddd; padding: 8px 6px; text-align: right; font-size: 11px; }
-                    th { background-color: #0D6B42; color: white; }
-                    tr:nth-child(even) { background-color: #f9fbf9; }
+                    table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+                    thead { display: table-header-group; }
+                    tr { page-break-inside: avoid; }
+                    th, td { border: 1px solid #d4dcd6; padding: 5px 5px; text-align: right; font-size: 10px; }
+                    th { background-color: #0D6B42; color: white; font-size: 10px; }
+                    tr:nth-child(even) { background-color: #f6fbf8; }
                     tfoot tr { background-color: #e8f5e9; font-weight: bold; }
-                    .badge { background: #e8f5e9; color: #1b5e20; padding: 2px 6px; border-radius: 4px; font-size: 10px; }
+                    .badge { background: #e8f5e9; color: #1b5e20; padding: 1px 5px; border-radius: 3px; font-size: 9px; white-space: nowrap; }
+                    .section-title { font-size: 13px; font-weight: bold; color: #0D6B42; margin-top: 14px; margin-bottom: 4px; }
                 </style>
             </head>
             <body>
                 <div class="header">
                     <div class="title">محاسبي الذكي - $reportTitle</div>
-                    <div class="subtitle">تاريخ الاستخراج: ${dateFormat.format(Date())}</div>
-                    <div style="margin-top: 8px;">
+                    <div class="subtitle">تاريخ الاستخراج: ${dateFormat.format(Date())} • إجمالي الصفوف: ${transactions.size}</div>
+                    <div style="margin-top: 6px;">
                         <span class="filter-pill">الفترة: $dateRangeText</span>
                         <span class="filter-pill">الحسابات: $accountsText</span>
                         <span class="filter-pill">العمليات: $typesText</span>
@@ -233,13 +268,16 @@ object PdfExportHelper {
                     <thead>
                         <tr>
                             <th>#</th>
+                            <th>السند</th>
                             <th>التاريخ والوقت</th>
                             <th>نوع الحركة</th>
+                            <th>التصنيف</th>
                             <th>الطرف</th>
-                            <th>الصندوق</th>
+                            <th>الصندوق / التحويل</th>
                             <th>البيان والتفاصيل</th>
-                            <th>مدين (عليه)</th>
-                            <th>دائن (له)</th>
+                            <th>العملة</th>
+                            <th>مدين (وارد)</th>
+                            <th>دائن (منصرف)</th>
                             <th>الرصيد المتراكم</th>
                         </tr>
                     </thead>
@@ -248,12 +286,27 @@ object PdfExportHelper {
                     </tbody>
                     <tfoot>
                         <tr>
-                            <td colspan="6" style="text-align: center;">المجموع الكلي</td>
+                            <td colspan="9" style="text-align: center;">المجموع الكلي (${sortedTx.size} عملية)</td>
                             <td class="debit">${currencyFormat.format(totalDebit)} $currencySymbol</td>
                             <td class="credit">${currencyFormat.format(totalCredit)} $currencySymbol</td>
                             <td class="balance">${currencyFormat.format(netBalance)} $currencySymbol</td>
                         </tr>
                     </tfoot>
+                </table>
+
+                <div class="section-title">ملخص التوزيع حسب نوع العملية</div>
+                <table style="width: 65%;">
+                    <thead>
+                        <tr>
+                            <th>نوع العملية</th>
+                            <th style="text-align:center;">عدد الحركات</th>
+                            <th style="text-align:center;">النسبة</th>
+                            <th>الإجمالي</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        $typeBreakdownRows
+                    </tbody>
                 </table>
             </body>
             </html>

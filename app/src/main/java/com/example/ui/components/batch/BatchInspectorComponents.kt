@@ -53,7 +53,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -62,7 +65,9 @@ import com.example.data.model.TransactionType
 import com.example.domain.BatchCommandItem
 import com.example.domain.BatchCommandStatus
 import com.example.domain.BatchExecutionSummary
+import com.example.domain.BatchVerificationReport
 import com.example.domain.ConflictSeverity
+import com.example.domain.VerificationStatus
 import com.example.ui.theme.MoneyExpenseRed
 import com.example.ui.theme.MoneyIncomeGreen
 import com.example.ui.theme.PrimaryGreen
@@ -80,12 +85,15 @@ fun BatchPreviewSummaryHeader(
     items: List<BatchCommandItem>,
     coverageInfo: String?,
     directivesSummary: String?,
+    verificationReport: BatchVerificationReport? = null,
     activeFilter: BatchPreviewFilter,
     isExecuting: Boolean,
     currencySymbol: String,
     decimalFormat: DecimalFormat,
     onFilterChanged: (BatchPreviewFilter) -> Unit,
-    onSelectAll: (Boolean) -> Unit
+    onSelectAll: (Boolean) -> Unit,
+    onOpenConflictDetails: (() -> Unit)? = null,
+    onApplyQuickAutoFix: (() -> Unit)? = null
 ) {
     val selectedCount = items.count { it.isSelected }
     val warningsCount = items.count { it.isSelected && it.hasAnyWarning }
@@ -168,6 +176,113 @@ fun BatchPreviewSummaryHeader(
                             color = PrimaryGreen,
                             fontWeight = FontWeight.Medium
                         )
+                    }
+                }
+            }
+        }
+
+        // Internal Verification Layer Status Card
+        if (verificationReport != null && verificationReport.totalCommandsInspected > 0) {
+            val (cardBg, accentColor, statusIcon) = when (verificationReport.status) {
+                VerificationStatus.BLOCKED -> Triple(
+                    Color(0xFFFEE2E2),
+                    Color(0xFFB91C1C),
+                    Icons.Default.Error
+                )
+                VerificationStatus.PASSED_WITH_WARNINGS -> Triple(
+                    Color(0xFFFEF3C7),
+                    Color(0xFFB45309),
+                    Icons.Default.Warning
+                )
+                VerificationStatus.PASSED -> Triple(
+                    PrimaryGreen.copy(alpha = 0.12f),
+                    PrimaryGreen,
+                    Icons.Default.Verified
+                )
+            }
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("batch_internal_verification_banner"),
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(containerColor = cardBg)
+            ) {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = statusIcon,
+                            contentDescription = "حالة التحقق الداخلي",
+                            tint = accentColor,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = verificationReport.summaryMessage,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = accentColor
+                        )
+                    }
+                    if (verificationReport.interCommandConflicts.isNotEmpty()) {
+                        verificationReport.interCommandConflicts.take(3).forEach { conflict ->
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "• ${conflict.message}",
+                                    fontSize = 10.sp,
+                                    color = accentColor,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                if (!conflict.suggestion.isNullOrBlank()) {
+                                    Text(
+                                        text = "   💡 ${conflict.suggestion}",
+                                        fontSize = 9.5.sp,
+                                        color = accentColor.copy(alpha = 0.9f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (verificationReport.hasAnyIssues && (onOpenConflictDetails != null || onApplyQuickAutoFix != null)) {
+                        val hasAutoFix = remember(items) {
+                            com.example.domain.BatchInternalVerifier.suggestAutoFixForBatch(items) != null
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (onOpenConflictDetails != null) {
+                                TextButton(
+                                    onClick = onOpenConflictDetails,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                    modifier = Modifier.testTag("open_conflict_details_button")
+                                ) {
+                                    Text(
+                                        text = "عرض نافذة الاقتراحات والتصحيح",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = accentColor
+                                    )
+                                }
+                            }
+                            if (hasAutoFix && onApplyQuickAutoFix != null) {
+                                TextButton(
+                                    onClick = onApplyQuickAutoFix,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                    modifier = Modifier.testTag("banner_quick_autofix_button")
+                                ) {
+                                    Text(
+                                        text = "✨ تطبيق الإصلاح التلقائي",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = PrimaryGreen
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -274,6 +389,7 @@ fun BatchItemInspectorCard(
     onSaveEdit: (String) -> Unit
 ) {
     val intent = item.parsedIntent
+    val clipboardManager = LocalClipboardManager.current
     var isEditingInline by remember(item.id) { mutableStateOf(false) }
     var draftText by remember(item.id, item.rawText) { mutableStateOf(item.rawText) }
 
@@ -399,6 +515,21 @@ fun BatchItemInspectorCard(
                                     )
                                 }
                             }
+
+                            if (!intent?.transactionDateLabel.isNullOrBlank()) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                                    shape = RoundedCornerShape(6.dp)
+                                ) {
+                                    Text(
+                                        text = "📅 ${intent?.transactionDateLabel}",
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
                         }
 
                         when (item.status) {
@@ -479,11 +610,13 @@ fun BatchItemInspectorCard(
                             }
                         }
                     } else {
-                        Text(
-                            text = item.rawText,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                        SelectionContainer {
+                            Text(
+                                text = item.rawText,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
 
                         if (intent != null) {
                             val details = mutableListOf<String>()
@@ -498,6 +631,7 @@ fun BatchItemInspectorCard(
                             if (!intent.category.isNullOrBlank()) details.add("البند: ${intent.category}")
                             if (!intent.cashBoxName.isNullOrBlank()) details.add("الصندوق: ${intent.cashBoxName}")
                             if (!intent.targetCashBoxName.isNullOrBlank()) details.add("إلى صندوق: ${intent.targetCashBoxName}")
+                            details.add("التاريخ: ${intent.transactionDateLabel ?: "تاريخ الجهاز"}")
 
                             if (details.isNotEmpty()) {
                                 Spacer(modifier = Modifier.height(2.dp))
@@ -510,10 +644,29 @@ fun BatchItemInspectorCard(
                         }
                     }
                 }
+            }
 
-                // Edit & Delete buttons (48dp accessible hit targets when active)
-                if (!isExecuting && item.status != BatchCommandStatus.SUCCESS && !isEditingInline) {
-                    Row {
+            // Copy, Edit & Delete action bar (48dp accessible hit targets)
+            if (!isEditingInline) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = { clipboardManager.setText(AnnotatedString(item.rawText)) },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("copy_batch_item_${item.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ContentCopy,
+                            contentDescription = "نسخ الأمر كاملاً",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    if (!isExecuting && item.status != BatchCommandStatus.SUCCESS) {
                         IconButton(
                             onClick = { isEditingInline = true },
                             modifier = Modifier
@@ -575,16 +728,25 @@ fun BatchItemInspectorCard(
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.Top
                             ) {
-                                Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(13.dp))
+                                Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(13.dp).padding(top = 1.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = warn.message,
-                                    color = fg,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = warn.message,
+                                        color = fg,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    if (!warn.suggestion.isNullOrBlank()) {
+                                        Text(
+                                            text = "💡 ${warn.suggestion}",
+                                            color = fg.copy(alpha = 0.9f),
+                                            fontSize = 9.5.sp
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -727,11 +889,13 @@ fun BatchReportSummaryTab(
                         .padding(12.dp)
                 ) {
                     item {
-                        Text(
-                            text = summary.executionReport,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = FontFamily.Monospace
-                        )
+                        SelectionContainer {
+                            Text(
+                                text = summary.executionReport,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
                     }
                 }
             }

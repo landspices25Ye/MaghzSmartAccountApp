@@ -50,6 +50,7 @@ fun RecentTransactionsSection(
     defaultCurrencySymbol: String,
     onNavigateToTransactions: () -> Unit,
     onDeleteTransaction: (TransactionRecord) -> Unit,
+    onEditTransaction: ((TransactionRecord) -> Unit)? = null,
     onTransactionClick: ((TransactionRecord) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -154,6 +155,7 @@ fun RecentTransactionsSection(
                         currencyFormat = currencyFormat,
                         defaultCurrencySymbol = defaultCurrencySymbol,
                         onClick = { onTransactionClick?.invoke(tx) },
+                        onEdit = onEditTransaction?.let { handler -> { handler(tx) } },
                         onDelete = { onDeleteTransaction(tx) }
                     )
                 }

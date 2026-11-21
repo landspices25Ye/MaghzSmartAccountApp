@@ -67,6 +67,9 @@ interface JournalEntryDao {
         }
     }
 
+    @Query("UPDATE journal_entries SET description = :description, timestamp = :timestamp, currency = :currency WHERE id = :entryId")
+    suspend fun updateEntryMetadata(entryId: Long, description: String, timestamp: Long, currency: String)
+
     @Query("DELETE FROM journal_line_items")
     suspend fun deleteAllLines()
 

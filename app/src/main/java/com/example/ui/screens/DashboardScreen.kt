@@ -77,6 +77,7 @@ fun DashboardScreen(
     var showWarehouseTransferDialog by remember { mutableStateOf(false) }
     var dialogInitialType by remember { mutableStateOf(TransactionType.CUSTOMER_RECEIPT) }
     var selectedTxForDetails by remember { mutableStateOf<TransactionRecord?>(null) }
+    var txToEdit by remember { mutableStateOf<TransactionRecord?>(null) }
 
     LazyColumn(
         modifier = Modifier
@@ -164,6 +165,7 @@ fun DashboardScreen(
                 defaultCurrencySymbol = summary.currencySymbol,
                 onNavigateToTransactions = onNavigateToTransactions,
                 onDeleteTransaction = { tx -> viewModel.deleteTransaction(tx) },
+                onEditTransaction = { tx -> selectedTxForDetails = null; txToEdit = tx },
                 onTransactionClick = { tx -> selectedTxForDetails = tx }
             )
         }
@@ -177,8 +179,17 @@ fun DashboardScreen(
             party = party,
             cashBox = box,
             currencySymbol = summary.currencySymbol,
+            onEdit = { txToEdit = tx },
             onDelete = { viewModel.deleteTransaction(tx) },
             onDismiss = { selectedTxForDetails = null }
+        )
+    }
+
+    txToEdit?.let { editingTx ->
+        com.example.ui.components.EditTransactionDialog(
+            viewModel = viewModel,
+            transaction = editingTx,
+            onDismiss = { txToEdit = null }
         )
     }
 

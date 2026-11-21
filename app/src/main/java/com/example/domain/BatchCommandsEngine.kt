@@ -88,6 +88,52 @@ object BatchCommandsEngine {
         )
     )
 
+    private val COMMAND_STARTER_PATTERN = listOf(
+        "فاتورة مبيعات", "فاتورة بيع", "فاتورة مشتريات", "فاتورة شراء",
+        "سجل مصروف", "سجل إيراد", "سجل ايراد", "سجل قيد", "سجل دين", "سجل على",
+        "سجل عميل", "سجل مورد", "سجل صندوق", "سجل مخزن", "سجل صنف", "سجل منتج",
+        "add customer", "add supplier", "add product", "add warehouse", "add cash box",
+        "قبضت", "قبض", "استلمت", "استلم", "تحصيل", "وصلني", "أخذت", "اخذت",
+        "صرفت", "صرف", "مصروف",
+        "دفعت", "سددت", "سداد", "أعطيت", "اعطيت",
+        "سلفت", "أقرضت", "اقرضت", "دين على", "دين من", "تداينت", "استلفت",
+        "إيراد", "ايراد", "تحويل", "حولت", "حول", "نقلت", "انقل", "نقل", "قيد", "اخصم",
+        "بعت", "بيع", "اشتريت", "شريت", "شراء", "توريد",
+        "أضف", "اضف", "ضيف", "إضافة", "اضافة", "أنشئ", "انشئ",
+        "عدل", "تعديل", "احذف", "حذف", "امسح",
+        "تسوية", "جرد", "دقق", "تدقيق",
+        "sold", "bought", "paid", "received", "collected", "spent", "transfer"
+    ).sortedByDescending { it.length }.joinToString("|") { Regex.escape(it) }
+
+    private val DIRECTIVE_HEADER_PREFIX_REGEX = Regex(
+        """^((?:في|بـ?|من)\s+(?:مخزن|المخزن|مستودع|المستودع|صندوق|الصندوق|خزينة|بنك)\b[^:]*|(?:للعميل|للمورد|العميل|المورد)\b[^:]*|اجعل\b[^:]*|(?:تاريخ العمليات|تاريخ الأرصدة|بتاريخ|تاريخ)\b[^:]*|(?:ضيف|أضف|اضف|سجل)\s+(?:العملاء|الموردين)[^:]*|بالآجل|بالاجل|نقداً|نقدا)\s*:\s*(.+)$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val INLINE_NUMBERING_REGEX = Regex(
+        """(?<=\s)(?=(?:\d{1,2}|[١-٩])[\.\)]\s+(?!\d)(?:$COMMAND_STARTER_PATTERN))"""
+    )
+
+    private val COMPOUND_BOUNDARY_REGEX = Regex(
+        """(?:\s*[،,]\s*(?!(?:\d{3}\b))|\s+(?:ثم|وبعدها|وبعدين|بعدها|بعدين|وكذلك|وإيضاً|وأيضاً|then|and)\s+|\s+و(?=(?:$COMMAND_STARTER_PATTERN)(?:\s|$)))(?:(?:و|ثم|بعدها|بعدين|وكذلك)\s*)?(?=(?:$COMMAND_STARTER_PATTERN)(?:\s|$))""",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun containsBatchDirective(input: String): Boolean {
+        val trimmed = input.trim()
+        if (trimmed.isBlank()) return false
+        val lower = trimmed.lowercase()
+        val hasSplitDirective = Regex(
+            """(اقسم|قسم|مناصفة|بالنصف)\s+(?:المبلغ|المبالغ|بين|\d+(?:\.\d+)?|مناصفة|بالنصف|\s)*?(?:بين\s+)?[^\n؛,]+?\s+و\s*[^\n؛,]+""",
+            RegexOption.IGNORE_CASE
+        ).containsMatchIn(trimmed)
+        val hasTabularHeader = lower.contains("ضيف العملاء") || lower.contains("أضف العملاء") ||
+            lower.contains("اضف العملاء") || lower.contains("إضافة عملاء") || lower.contains("سجل العملاء") ||
+            lower.contains("ضيف الموردين") || lower.contains("أضف الموردين") ||
+            lower.contains("اضف الموردين") || lower.contains("إضافة موردين") || lower.contains("سجل الموردين")
+        return hasSplitDirective || hasTabularHeader
+    }
+
     fun splitBatchText(input: String): List<String> {
         if (input.isBlank()) return emptyList()
 
@@ -99,41 +145,98 @@ object BatchCommandsEngine {
 
         for (line in rawLines) {
             val cleanLine = line
-                .replace(Regex("""^[\s•\-\*]+"""), "")
-                .replace(Regex("""^\d+[\.\-\)]\s*"""), "")
+                .replace(Regex("""^[\s•\*]+"""), "")
+                .replace(Regex("""^-\s+"""), "")
+                .replace(Regex("""^\d{1,3}(?:[\.\)]\s+|\.(?=[^\d\s.])|\s*-(?!\d)\s*)"""), "")
                 .trim()
 
             if (cleanLine.isBlank()) continue
 
-            if (cleanLine.contains(";") || cleanLine.contains("؛")) {
-                val subParts = cleanLine.split(Regex("""[;؛]"""))
-                    .map { it.trim() }
-                    .filter { it.isNotBlank() }
-                candidateCommands.addAll(subParts)
-            } else if (rawLines.size == 1 && containsMultipleSentenceCommands(cleanLine)) {
-                val splitParts = splitCompoundArabicSentence(cleanLine)
-                if (splitParts.size > 1) {
-                    candidateCommands.addAll(splitParts)
-                } else {
-                    candidateCommands.add(cleanLine)
-                }
+            // Extract leading directive header before ":" if followed by inline commands (e.g. "في مخزن جدة بالآجل: بعت 5 قهوة...")
+            val directiveMatch = DIRECTIVE_HEADER_PREFIX_REGEX.matchEntire(cleanLine)
+            val linesToProcess = if (directiveMatch != null) {
+                val headerPart = directiveMatch.groupValues[1].trim() + ":"
+                val bodyPart = directiveMatch.groupValues[2].trim()
+                if (bodyPart.isNotBlank()) listOf(headerPart, bodyPart) else listOf(cleanLine)
             } else {
-                candidateCommands.add(cleanLine)
+                listOf(cleanLine)
+            }
+
+            for (segment in linesToProcess) {
+                if (segment.endsWith(":")) {
+                    candidateCommands.add(segment)
+                    continue
+                }
+
+                // First split explicit semicolons or inline numbered lists
+                val majorParts = if (segment.contains(";") || segment.contains("؛")) {
+                    segment.split(Regex("""[;؛]""")).map { it.trim() }.filter { it.isNotBlank() }
+                } else if (INLINE_NUMBERING_REGEX.containsMatchIn(segment)) {
+                    segment.split(INLINE_NUMBERING_REGEX)
+                        .map { it.replace(Regex("""^(?:\d{1,2}|[١-٩])[\.\)]\s+"""), "").trim() }
+                        .filter { it.isNotBlank() }
+                } else {
+                    listOf(segment)
+                }
+
+                for (part in majorParts) {
+                    if (containsMultipleSentenceCommands(part)) {
+                        val splitParts = splitCompoundArabicSentence(part)
+                        if (splitParts.size > 1) {
+                            candidateCommands.addAll(splitParts)
+                        } else {
+                            candidateCommands.add(part)
+                        }
+                    } else {
+                        candidateCommands.add(part)
+                    }
+                }
             }
         }
 
         return candidateCommands
     }
 
+    private fun isProtectedNonSplitSentence(text: String): Boolean {
+        val lower = text.trim().lowercase()
+        return lower.startsWith("تذكر ان") || lower.startsWith("تذكر أن") ||
+            lower.startsWith("احفظ عندك") || lower.startsWith("remember") ||
+            lower.startsWith("اقسم") || lower.startsWith("قسم ")
+    }
+
     private fun containsMultipleSentenceCommands(text: String): Boolean {
-        val count = Regex("""(قبض|استلمت|صرفت|صرف|سددت|سداد|دين على|التزام|تحويل|حول|قيد|بعت|اشتريت|توريد|نقل|انقل)\s+\d+""").findAll(text).count()
-        return count >= 2
+        if (isProtectedNonSplitSentence(text)) return false
+        val matches = COMPOUND_BOUNDARY_REGEX.findAll(text).toList()
+        if (matches.isEmpty()) return false
+        val firstMatch = matches.first()
+        val leftSide = text.substring(0, firstMatch.range.first).trim()
+        val rightSide = text.substring(firstMatch.range.last + 1).trim()
+        if (leftSide.isBlank() || rightSide.isBlank()) return false
+        // Partial invoice payment phrases ("ودفع منها 100", "ودفعت منهم 50", "وسدد منها 100") belong to the invoice on the left
+        if (Regex("""^(?:دفع|دفعت|سدد|سددت)\s+(?:منها|منهم|منه)\b""").containsMatchIn(rightSide)) {
+            return false
+        }
+        return Regex("""(?:^|\s)(?:$COMMAND_STARTER_PATTERN)(?:\s|$)""", RegexOption.IGNORE_CASE)
+            .containsMatchIn(leftSide)
     }
 
     private fun splitCompoundArabicSentence(text: String): List<String> {
-        val regex = Regex("""(?<=\b)\s+(?:و\s+|ثم\s+)(?=(?:قبض|استلمت|صرفت|صرف|سددت|سداد|دين على|التزام|تحويل|حول|قيد|بعت|اشتريت|توريد|نقل|انقل|أضف)\b)""")
-        val parts = text.split(regex).map { it.trim() }.filter { it.isNotBlank() }
-        return if (parts.isNotEmpty()) parts else listOf(text)
+        if (isProtectedNonSplitSentence(text)) return listOf(text)
+        val result = mutableListOf<String>()
+        var currentStart = 0
+        for (match in COMPOUND_BOUNDARY_REGEX.findAll(text)) {
+            val left = text.substring(currentStart, match.range.first).trim()
+            val right = text.substring(match.range.last + 1).trim()
+            val isPartialInvoicePayment = Regex("""^(?:دفع|دفعت|سدد|سددت)\s+(?:منها|منهم|منه)\b""").containsMatchIn(right)
+            val leftHasCommand = Regex("""(?:^|\s)(?:$COMMAND_STARTER_PATTERN)(?:\s|$)""", RegexOption.IGNORE_CASE).containsMatchIn(left)
+            if (left.isNotBlank() && leftHasCommand && !isPartialInvoicePayment) {
+                result.add(left)
+                currentStart = match.range.last + 1
+            }
+        }
+        val tail = text.substring(currentStart).trim()
+        if (tail.isNotBlank()) result.add(tail)
+        return if (result.size > 1) result else listOf(text)
     }
 
     fun preprocessLocalPromptDirectives(
@@ -158,19 +261,15 @@ object BatchCommandsEngine {
             directivesApplied.add("استخراج وتفكيك جدول إضافة الـ ${entityTypeLabel}ين")
 
             for (cmd in rawCommands) {
-                if (cmd.contains("العملاء") || cmd.contains("الموردين") || cmd.contains("الرصيد") || cmd.contains("تاريخ")) {
-                    if (!cmd.contains(Regex("""\d+"""))) continue
+                if ((cmd.contains("العملاء") || cmd.contains("الموردين") || cmd.contains("الرصيد") || cmd.contains("تاريخ")) &&
+                    !cmd.contains(Regex("""\d+"""))
+                ) {
+                    continue
                 }
 
-                val numbers = Regex("""\d+(\.\d+)?""").findAll(cmd).map { it.value }.toList()
-                if (numbers.isNotEmpty()) {
-                    val amount = numbers.first()
-                    val namePart = cmd.replace(Regex("""\d+[\.\-\/]?\d*[\.\-\/]?\d*"""), "")
-                        .replace("ريال", "").replace("SAR", "").replace("$", "").trim()
-                    val cleanName = if (namePart.isNotBlank()) namePart else "طرف جديد"
-
-                    val explicitCmd = "أضف $entityTypeLabel جديد باسم $cleanName برصيد $amount"
-                    finalCommands.add(explicitCmd)
+                val parsedRow = com.example.ai.ArabicDateParser.parseTabularEntityRow(cmd, entityTypeLabel)
+                if (parsedRow != null) {
+                    finalCommands.add(parsedRow.explicitCommandText)
                 } else {
                     finalCommands.add(cmd)
                 }
@@ -254,13 +353,14 @@ object BatchCommandsEngine {
                 rawText = atom.commandText,
                 parsedIntent = resolvedIntent,
                 sourceLineIndices = atom.sourceLineIndices,
+                warnings = atom.preVerificationWarnings,
                 wasCompiledByAi = atom.wasCompiledByAi,
                 isSelected = true,
                 status = BatchCommandStatus.PENDING
             )
         }
 
-        BatchConflictAnalyzer.analyze(
+        val analyzed = BatchConflictAnalyzer.analyze(
             items = rawItems,
             products = products,
             warehouses = warehouses,
@@ -269,6 +369,19 @@ object BatchCommandsEngine {
             parties = parties,
             defaultCurrencySymbol = defaultCurrencySymbol
         )
+        val mergedWithPreWarnings = analyzed.mapIndexed { idx, item ->
+            val pre = rawItems[idx].warnings
+            if (pre.isEmpty()) item else item.copy(warnings = (pre + item.warnings).distinctBy { "${it.code}:${it.message}" })
+        }
+        val (verifiedItems, _) = BatchInternalVerifier.verifyCompiledBatch(
+            items = mergedWithPreWarnings,
+            products = products,
+            warehouses = warehouses,
+            warehouseStocks = warehouseStocks,
+            cashBoxes = cashBoxes,
+            parties = parties
+        )
+        verifiedItems
     }
 
     suspend fun parseBatchItems(
@@ -324,6 +437,7 @@ object BatchCommandsEngine {
         currencies: List<AppCurrency>,
         currencySymbol: String = "ر.س",
         retryFailedOnly: Boolean = false,
+        enforceInternalVerification: Boolean = true,
         onProgress: (currentIndex: Int, totalCount: Int, currentItem: BatchCommandItem) -> Unit
     ): BatchExecutionSummary = withContext(Dispatchers.IO) {
         val resultById = items.associateBy { it.id }.toMutableMap()
@@ -343,6 +457,21 @@ object BatchCommandsEngine {
             val processingCopy = item.copy(status = BatchCommandStatus.PROCESSING)
             onProgress(index + 1, totalToProcess, processingCopy)
 
+            if (enforceInternalVerification && item.hasCriticalWarning) {
+                val reasons = item.warnings
+                    .filter { it.severity == ConflictSeverity.CRITICAL }
+                    .joinToString(" | ") { it.message }
+                val blockedMsg = "🚫 تم إيقافه في طبقة التحقق الداخلي: $reasons"
+                val blockedItem = item.copy(
+                    status = BatchCommandStatus.FAILED,
+                    executionMessage = blockedMsg
+                )
+                resultById[item.id] = blockedItem
+                onProgress(index + 1, totalToProcess, blockedItem)
+                reportBuilder.append("✖ ${index + 1}. [${item.rawText}]: $blockedMsg\n\n")
+                continue
+            }
+
             try {
                 val currentParties = repository.getAllPartiesList()
                 val currentBoxes = repository.getAllCashBoxesList()
@@ -354,8 +483,13 @@ object BatchCommandsEngine {
                 val currentStocks = repository.getAllWarehouseStocksList()
 
                 val assistantResult = if (item.parsedIntent != null && !item.isEdited) {
-                    assistant.executePreResolvedIntent(
+                    val contextualIntent = com.example.ai.SessionContextResolver.applyContextFallback(
                         intent = item.parsedIntent,
+                        rawInput = item.rawText,
+                        context = assistant.sessionContext
+                    )
+                    assistant.executePreResolvedIntent(
+                        intent = contextualIntent,
                         rawInput = item.rawText,
                         repository = repository,
                         existingParties = currentParties,
