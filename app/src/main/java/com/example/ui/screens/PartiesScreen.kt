@@ -1,37 +1,35 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Store
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -53,6 +51,9 @@ import com.example.data.model.TransactionType
 import com.example.ui.components.AddPartyDialog
 import com.example.ui.components.AddTransactionDialog
 import com.example.ui.components.EditPartyDialog
+import com.example.ui.components.common.ModernSearchFilterBar
+import com.example.ui.components.common.ModernSegmentedTabBar
+import com.example.ui.components.common.SegmentedTabItem
 import com.example.ui.components.parties.PartyCardItem
 import com.example.ui.theme.MoneyDebtBlue
 import com.example.ui.theme.MoneyExpenseRed
@@ -60,6 +61,7 @@ import com.example.ui.theme.MoneyIncomeGreen
 import com.example.ui.theme.PrimaryGreen
 import com.example.ui.viewmodel.AccountingViewModel
 import java.text.DecimalFormat
+import kotlin.math.abs
 
 @Composable
 fun PartiesScreen(
@@ -72,16 +74,29 @@ fun PartiesScreen(
 
     var selectedTabIndex by remember { mutableIntStateOf(0) } // 0: Customers, 1: Suppliers
     var searchQuery by remember { mutableStateOf("") }
+    var balanceFilter by remember { mutableStateOf("ALL") } // ALL, NON_ZERO, SETTLED
+    var isFilterExpanded by remember { mutableStateOf(false) }
+
     var showAddPartyDialog by remember { mutableStateOf(false) }
     var partyToEdit by remember { mutableStateOf<Party?>(null) }
     var partyForTransaction by remember { mutableStateOf<Party?>(null) }
     var showTxDialog by remember { mutableStateOf(false) }
 
+    val customersCount = remember(parties) { parties.count { it.type == PartyType.CUSTOMER } }
+    val suppliersCount = remember(parties) { parties.count { it.type == PartyType.SUPPLIER } }
+
     val currentType = if (selectedTabIndex == 0) PartyType.CUSTOMER else PartyType.SUPPLIER
-    val filteredParties = remember(parties, selectedTabIndex, searchQuery) {
+    val filteredParties = remember(parties, selectedTabIndex, searchQuery, balanceFilter) {
         parties.filter { it.type == currentType }
             .filter {
                 searchQuery.isBlank() || it.name.contains(searchQuery, ignoreCase = true) || it.phone.contains(searchQuery)
+            }
+            .filter {
+                when (balanceFilter) {
+                    "NON_ZERO" -> abs(it.balance) > 0.01
+                    "SETTLED" -> abs(it.balance) <= 0.01
+                    else -> true
+                }
             }
     }
 
@@ -92,6 +107,7 @@ fun PartiesScreen(
     val formatter = remember { DecimalFormat("#,##0.##") }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
             FloatingActionButton(
                 onClick = { showAddPartyDialog = true },
@@ -111,158 +127,185 @@ fun PartiesScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            // Segmented Tabs
-            Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
-                TabRow(
-                    selectedTabIndex = selectedTabIndex,
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    contentColor = MaterialTheme.colorScheme.primary
-                ) {
-                    Tab(
-                        selected = selectedTabIndex == 0,
-                        onClick = { selectedTabIndex = 0 },
-                        text = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.size(6.dp))
-                                Text("العملاء (ما لنا عندهم)", fontWeight = FontWeight.Bold)
-                            }
-                        },
-                        modifier = Modifier.testTag("parties_tab_customers")
+            ModernSegmentedTabBar(
+                tabs = listOf(
+                    SegmentedTabItem(
+                        title = "العملاء",
+                        icon = Icons.Default.Person,
+                        badgeCount = customersCount,
+                        testTag = "parties_tab_customers"
+                    ),
+                    SegmentedTabItem(
+                        title = "الموردين",
+                        icon = Icons.Default.Store,
+                        badgeCount = suppliersCount,
+                        testTag = "parties_tab_suppliers"
                     )
-
-                    Tab(
-                        selected = selectedTabIndex == 1,
-                        onClick = { selectedTabIndex = 1 },
-                        text = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Store, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.size(6.dp))
-                                Text("الموردين (ما علينا لهم)", fontWeight = FontWeight.Bold)
-                            }
-                        },
-                        modifier = Modifier.testTag("parties_tab_suppliers")
-                    )
-                }
-            }
-
-            // Summary Header Banner for Selected Tab
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = if (currentType == PartyType.CUSTOMER) PrimaryGreen.copy(alpha = 0.08f) else MoneyDebtBlue.copy(alpha = 0.08f)
-                )
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text(
-                            text = if (currentType == PartyType.CUSTOMER) "إجمالي ديون العملاء المستحقة لنا" else "إجمالي التزامات الموردين المستحقة علينا",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "${formatter.format(totalBalance)} $currencySymbol",
-                            fontWeight = FontWeight.Black,
-                            fontSize = 18.sp,
-                            color = if (currentType == PartyType.CUSTOMER) MoneyIncomeGreen else MoneyExpenseRed
-                        )
-                    }
-
-                    Surface(
-                        color = MaterialTheme.colorScheme.surface,
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text(
-                            text = "${filteredParties.size} جهة",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                        )
-                    }
-                }
-            }
-
-            // Search Bar
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .testTag("parties_search_input"),
-                placeholder = { Text("بحث بالاسم أو رقم الهاتف...") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (searchQuery.isNotBlank()) {
-                        IconButton(onClick = { searchQuery = "" }) {
-                            Icon(Icons.Default.Clear, contentDescription = "مسح")
-                        }
-                    }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp)
+                ),
+                selectedIndex = selectedTabIndex,
+                onTabSelected = { selectedTabIndex = it }
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ModernSearchFilterBar(
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    placeholder = "بحث بالاسم أو رقم الهاتف...",
+                    searchTestTag = "parties_search_input",
+                    showFilterButton = true,
+                    activeFilterCount = if (balanceFilter != "ALL") 1 else 0,
+                    isFilterExpanded = isFilterExpanded,
+                    onFilterClick = { isFilterExpanded = !isFilterExpanded }
+                )
 
-            // Parties List
-            if (filteredParties.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(32.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                AnimatedVisibility(visible = isFilterExpanded || balanceFilter != "ALL") {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.People,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
-                            modifier = Modifier.size(56.dp)
-                        )
-                        Text(
-                            text = if (searchQuery.isNotBlank()) "لم يتم العثور على نتائج للبحث" else if (currentType == PartyType.CUSTOMER) "لا يوجد عملاء مضافين بعد" else "لا يوجد موردين مضافين بعد",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "اضغط على زر (+) في الأسفل لإضافة طرف جديد",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                        )
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            item {
+                                FilterChip(
+                                    selected = balanceFilter == "ALL",
+                                    onClick = { balanceFilter = "ALL" },
+                                    label = { Text("الكل", fontSize = 11.sp) }
+                                )
+                            }
+                            item {
+                                FilterChip(
+                                    selected = balanceFilter == "NON_ZERO",
+                                    onClick = { balanceFilter = if (balanceFilter == "NON_ZERO") "ALL" else "NON_ZERO" },
+                                    label = { Text("لديهم رصيد", fontSize = 11.sp) }
+                                )
+                            }
+                            item {
+                                FilterChip(
+                                    selected = balanceFilter == "SETTLED",
+                                    onClick = { balanceFilter = if (balanceFilter == "SETTLED") "ALL" else "SETTLED" },
+                                    label = { Text("خالص (0)", fontSize = 11.sp) }
+                                )
+                            }
+                        }
                     }
                 }
-            } else {
+
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentPadding = PaddingValues(top = 2.dp, bottom = 84.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    items(filteredParties, key = { it.id }) { party ->
-                        PartyCardItem(
-                            party = party,
-                            currencySymbol = currencySymbol,
-                            onOpenStatement = onOpenStatement,
-                            onEdit = { partyToEdit = it },
-                            onDelete = { viewModel.deleteParty(it) },
-                            onQuickPayment = {
-                                partyForTransaction = it
-                                showTxDialog = true
+                    // Summary Header Banner inside LazyColumn so list gets full viewport space
+                    item(key = "parties_summary_banner") {
+                        val accentColor = if (currentType == PartyType.CUSTOMER) PrimaryGreen else MoneyDebtBlue
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.25f)),
+                            colors = CardDefaults.cardColors(
+                                containerColor = accentColor.copy(alpha = 0.08f)
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text(
+                                        text = if (currentType == PartyType.CUSTOMER) "إجمالي ديون العملاء المستحقة لنا" else "إجمالي التزامات الموردين المستحقة علينا",
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = "${formatter.format(totalBalance)} $currencySymbol",
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 18.sp,
+                                        color = if (currentType == PartyType.CUSTOMER) MoneyIncomeGreen else MoneyExpenseRed
+                                    )
+                                }
+
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surface,
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                                ) {
+                                    Text(
+                                        text = "${filteredParties.size} جهة",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
                             }
-                        )
+                        }
+                    }
+
+                    if (filteredParties.isEmpty()) {
+                        item(key = "empty_parties_state") {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surface,
+                                shape = RoundedCornerShape(16.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 24.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(28.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.People,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                                        modifier = Modifier.size(52.dp)
+                                    )
+                                    Text(
+                                        text = if (searchQuery.isNotBlank() || balanceFilter != "ALL") "لم يتم العثور على نتائج مطابقة" else if (currentType == PartyType.CUSTOMER) "لا يوجد عملاء مضافين بعد" else "لا يوجد موردين مضافين بعد",
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "اضغط على زر (+) في الأسفل لإضافة طرف جديد",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        items(filteredParties, key = { it.id }) { party ->
+                            PartyCardItem(
+                                party = party,
+                                currencySymbol = currencySymbol,
+                                onOpenStatement = onOpenStatement,
+                                onEdit = { partyToEdit = it },
+                                onDelete = { viewModel.deleteParty(it) },
+                                onQuickPayment = {
+                                    partyForTransaction = it
+                                    showTxDialog = true
+                                }
+                            )
+                        }
                     }
                 }
             }

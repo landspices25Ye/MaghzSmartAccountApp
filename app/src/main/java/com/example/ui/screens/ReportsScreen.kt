@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.DatePickerDialog
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -96,6 +97,9 @@ import com.example.data.model.TransactionType
 import com.example.ui.components.EditTransactionDialog
 import com.example.ui.components.TransactionCardItem
 import com.example.ui.components.TransactionDetailsDialog
+import com.example.ui.components.common.ModernSearchFilterBar
+import com.example.ui.components.common.ModernSegmentedTabBar
+import com.example.ui.components.common.SegmentedTabItem
 import com.example.ui.components.reports.CategoryAndTypeSummaryTable
 import com.example.ui.components.reports.CompactCustomReportTable
 import com.example.ui.components.reports.CompactPartiesTrialBalanceTable
@@ -357,41 +361,30 @@ fun ReportsScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Tab Navigation
-        TabRow(selectedTabIndex = selectedTabIndex) {
-            Tab(
-                selected = selectedTabIndex == 0,
-                onClick = { selectedTabIndex = 0 },
-                text = { Text("التقارير المخصصة", fontWeight = if (selectedTabIndex == 0) FontWeight.Bold else FontWeight.Normal, fontSize = 11.sp) }
-            )
-            Tab(
-                selected = selectedTabIndex == 1,
-                onClick = { selectedTabIndex = 1 },
-                text = { Text("كشف حساب", fontWeight = if (selectedTabIndex == 1) FontWeight.Bold else FontWeight.Normal, fontSize = 11.sp) }
-            )
-            Tab(
-                selected = selectedTabIndex == 2,
-                onClick = { selectedTabIndex = 2 },
-                text = { Text("أرصدة الأطراف", fontWeight = if (selectedTabIndex == 2) FontWeight.Bold else FontWeight.Normal, fontSize = 11.sp) }
-            )
-            Tab(
-                selected = selectedTabIndex == 3,
-                onClick = {
-                    selectedTabIndex = 3
+        ModernSegmentedTabBar(
+            tabs = listOf(
+                SegmentedTabItem(title = "مخصص"),
+                SegmentedTabItem(title = "كشف حساب"),
+                SegmentedTabItem(title = "الأطراف"),
+                SegmentedTabItem(title = "القوائم")
+            ),
+            selectedIndex = selectedTabIndex,
+            onTabSelected = { idx ->
+                selectedTabIndex = idx
+                if (idx == 3) {
                     viewModel.refreshFinancialStatements()
-                },
-                text = { Text("القوائم والميزان", fontWeight = if (selectedTabIndex == 3) FontWeight.Bold else FontWeight.Normal, fontSize = 11.sp) }
-            )
-        }
+                }
+            }
+        )
 
         if (selectedTabIndex == 0) {
             // === TAB 0: Customizable Reports & Saved Templates ===
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 16.dp),
-                contentPadding = PaddingValues(top = 16.dp, bottom = 80.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                    .padding(horizontal = 12.dp),
+                contentPadding = PaddingValues(top = 8.dp, bottom = 80.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // Saved Report Templates Carousel
                 item {
@@ -802,28 +795,11 @@ fun ReportsScreen(
                             }
                         }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            OutlinedTextField(
-                                value = inReportSearchQuery,
-                                onValueChange = { inReportSearchQuery = it },
-                                placeholder = { Text("بحث سريع في الصفوف (بيان، طرف، تصنيف، #)...", fontSize = 12.sp) },
-                                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = PrimaryGreen, modifier = Modifier.size(18.dp)) },
-                                trailingIcon = {
-                                    if (inReportSearchQuery.isNotBlank()) {
-                                        IconButton(onClick = { inReportSearchQuery = "" }) {
-                                            Icon(Icons.Default.Clear, contentDescription = "مسح")
-                                        }
-                                    }
-                                },
-                                singleLine = true,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
+                        ModernSearchFilterBar(
+                            query = inReportSearchQuery,
+                            onQueryChange = { inReportSearchQuery = it },
+                            placeholder = "بحث سريع في الصفوف (بيان، طرف، تصنيف، #)..."
+                        )
 
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(ReportSortOrder.values()) { order ->
@@ -932,8 +908,10 @@ fun ReportsScreen(
 
                     Card(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Row(
@@ -1008,8 +986,10 @@ fun ReportsScreen(
 
                     Card(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Text(
@@ -1392,10 +1372,12 @@ fun ReportsScreen(
             ) {
                 // Header KPIs Summary Card
                 item {
-                    ElevatedCard(
+                    Card(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Row(
@@ -1534,21 +1516,10 @@ fun ReportsScreen(
                 // Search & Filter Toolbar
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = trialSearchQuery,
-                            onValueChange = { trialSearchQuery = it },
-                            placeholder = { Text("بحث باسم الطرف أو الهاتف...") },
-                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = PrimaryGreen) },
-                            trailingIcon = {
-                                if (trialSearchQuery.isNotBlank()) {
-                                    IconButton(onClick = { trialSearchQuery = "" }) {
-                                        Icon(Icons.Default.Clear, contentDescription = "مسح")
-                                    }
-                                }
-                            },
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
+                        ModernSearchFilterBar(
+                            query = trialSearchQuery,
+                            onQueryChange = { trialSearchQuery = it },
+                            placeholder = "بحث باسم الطرف أو الهاتف..."
                         )
 
                         Row(

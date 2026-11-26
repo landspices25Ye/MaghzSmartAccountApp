@@ -1,10 +1,9 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.ScrollableTabRow
-import androidx.compose.material3.Tab
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -12,11 +11,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.data.model.Party
+import com.example.ui.components.common.ModernSegmentedTabBar
+import com.example.ui.components.common.SegmentedTabItem
 import com.example.ui.viewmodel.AccountingViewModel
 
 @Composable
@@ -33,51 +30,43 @@ fun FinanceHubScreen(
         selectedTab = initialTab.coerceIn(0, 3)
     }
 
-    Column(modifier = modifier.fillMaxSize()) {
-        ScrollableTabRow(
-            selectedTabIndex = selectedTab,
-            edgePadding = 12.dp
-        ) {
-            Tab(
-                selected = selectedTab == 0,
-                onClick = { selectedTab = 0 },
-                modifier = Modifier.testTag("finance_tab_transactions"),
-                text = { Text("الحركات والقيود", fontSize = 12.sp, fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Normal) }
-            )
-            Tab(
-                selected = selectedTab == 1,
-                onClick = { selectedTab = 1 },
-                modifier = Modifier.testTag("finance_tab_parties"),
-                text = { Text("العملاء والموردين", fontSize = 12.sp, fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Normal) }
-            )
-            Tab(
-                selected = selectedTab == 2,
-                onClick = { selectedTab = 2 },
-                modifier = Modifier.testTag("finance_tab_cashboxes"),
-                text = { Text("الصناديق والخزائن", fontSize = 12.sp, fontWeight = if (selectedTab == 2) FontWeight.Bold else FontWeight.Normal) }
-            )
-            Tab(
-                selected = selectedTab == 3,
-                onClick = { selectedTab = 3 },
-                modifier = Modifier.testTag("finance_tab_reports"),
-                text = { Text("التقارير والقوائم", fontSize = 12.sp, fontWeight = if (selectedTab == 3) FontWeight.Bold else FontWeight.Normal) }
-            )
-        }
+    val tabs = remember {
+        listOf(
+            SegmentedTabItem(title = "الحركات", testTag = "finance_tab_transactions"),
+            SegmentedTabItem(title = "الأطراف", testTag = "finance_tab_parties"),
+            SegmentedTabItem(title = "الصناديق", testTag = "finance_tab_cashboxes"),
+            SegmentedTabItem(title = "التقارير", testTag = "finance_tab_reports")
+        )
+    }
 
-        when (selectedTab) {
-            0 -> TransactionsScreen(viewModel = viewModel)
-            1 -> PartiesScreen(
-                viewModel = viewModel,
-                onOpenStatement = { party ->
-                    onOpenStatement(party)
-                    selectedTab = 3
-                }
-            )
-            2 -> CashBoxesScreen(viewModel = viewModel)
-            else -> ReportsScreen(
-                viewModel = viewModel,
-                preselectedParty = preselectedParty
-            )
+    Column(modifier = modifier.fillMaxSize()) {
+        ModernSegmentedTabBar(
+            tabs = tabs,
+            selectedIndex = selectedTab,
+            onTabSelected = { selectedTab = it }
+        )
+
+        Crossfade(
+            targetState = selectedTab,
+            animationSpec = tween(150),
+            label = "finance_tab_crossfade",
+            modifier = Modifier.weight(1f)
+        ) { tab ->
+            when (tab) {
+                0 -> TransactionsScreen(viewModel = viewModel)
+                1 -> PartiesScreen(
+                    viewModel = viewModel,
+                    onOpenStatement = { party ->
+                        onOpenStatement(party)
+                        selectedTab = 3
+                    }
+                )
+                2 -> CashBoxesScreen(viewModel = viewModel)
+                else -> ReportsScreen(
+                    viewModel = viewModel,
+                    preselectedParty = preselectedParty
+                )
+            }
         }
     }
 }

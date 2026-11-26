@@ -394,6 +394,83 @@ object ExcelExportHelper {
         }
     }
 
+    fun exportStructuredChatReportToExcel(
+        context: Context,
+        payload: com.example.ai.ChatReportPayload
+    ): File? {
+        try {
+            val exportDir = File(context.cacheDir, "reports")
+            if (!exportDir.exists()) exportDir.mkdirs()
+
+            val safeTitle = payload.title.replace(Regex("[^a-zA-Z0-9\\u0600-\\u06FF_]"), "_").ifBlank { "تقرير_مالي" }
+            val fileName = "${safeTitle}_${fileDateFormat.format(Date())}.csv"
+            val file = File(exportDir, fileName)
+
+            fun csvCell(value: String): String = "\"${value.replace("\"", "\"\"")}\""
+
+            FileOutputStream(file).use { fos ->
+                fos.write(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()))
+                OutputStreamWriter(fos, StandardCharsets.UTF_8).use { writer ->
+                    writer.write("${csvCell("محاسبي الذكي - ${payload.title}")}\n")
+                    writer.write("${csvCell("الوصف:")},${csvCell(payload.subtitle)}\n")
+                    writer.write("${csvCell("الفترة الزمنية:")},${csvCell(payload.dateRangeLabel)}\n")
+                    writer.write("${csvCell("تاريخ الاستخراج:")},${csvCell(dateFormat.format(Date(payload.generatedAtMillis)))}\n\n")
+
+                    if (payload.kpis.isNotEmpty()) {
+                        writer.write("${csvCell("المؤشرات الرئيسية (KPIs):")}\n")
+                        payload.kpis.forEach { kpi ->
+                            val note = kpi.subtitle?.let { " ($it)" } ?: ""
+                            writer.write("${csvCell(kpi.label)},${csvCell(kpi.value + note)}\n")
+                        }
+                        writer.write("\n")
+                    }
+
+                    if (payload.highlights.isNotEmpty()) {
+                        writer.write("${csvCell("التنبيهات والملاحظات:")}\n")
+                        payload.highlights.forEach { h ->
+                            writer.write("${csvCell(h)}\n")
+                        }
+                        writer.write("\n")
+                    }
+
+                    if (payload.breakdown.isNotEmpty()) {
+                        writer.write("${csvCell(payload.breakdownTitle ?: "التفصيل التحليلي")}\n")
+                        writer.write(listOf("البند", "العدد", "المبلغ", "النسبة %", "حد الميزانية", "استهلاك الميزانية %").joinToString(",") { csvCell(it) } + "\n")
+                        payload.breakdown.forEach { b ->
+                            writer.write(
+                                listOf(
+                                    b.label,
+                                    b.count.toString(),
+                                    b.amountFormatted,
+                                    String.format(Locale.ENGLISH, "%.1f%%", b.sharePercent),
+                                    b.budgetLimitFormatted ?: "-",
+                                    b.budgetUsagePercent?.let { String.format(Locale.ENGLISH, "%.1f%%", it) } ?: "-"
+                                ).joinToString(",") { csvCell(it) } + "\n"
+                            )
+                        }
+                        writer.write("\n")
+                    }
+
+                    if (payload.columns.isNotEmpty()) {
+                        writer.write(payload.columns.joinToString(",") { csvCell(it) } + "\n")
+                        payload.rows.forEach { row ->
+                            writer.write(row.cells.joinToString(",") { csvCell(it) } + "\n")
+                        }
+                        if (payload.totalsRow.isNotEmpty()) {
+                            writer.write(payload.totalsRow.joinToString(",") { csvCell(it) } + "\n")
+                        }
+                    }
+
+                    writer.flush()
+                }
+            }
+            return file
+        } catch (e: Exception) {
+            e.printStackTrace()
+            return null
+        }
+    }
+
     fun shareFile(context: Context, file: File, mimeType: String = "text/csv") {
         val uri = FileProvider.getUriForFile(
             context,

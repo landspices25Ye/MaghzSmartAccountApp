@@ -32,6 +32,7 @@ class AccountingRepository(val database: AppDatabase) {
     private val currencyDao = database.currencyDao()
     private val expenseCategoryDao = database.expenseCategoryDao()
     private val aiMemoryDao = database.aiMemoryDao()
+    private val aiChatSessionDao = database.aiChatSessionDao()
     private val aiChatMessageDao = database.aiChatMessageDao()
     private val journalEntryDao = database.journalEntryDao()
     private val productDao = database.productDao()
@@ -49,6 +50,7 @@ class AccountingRepository(val database: AppDatabase) {
     val allCurrencies: Flow<List<AppCurrency>> = currencyDao.getAllCurrenciesFlow()
     val allExpenseCategories: Flow<List<ExpenseCategory>> = expenseCategoryDao.getAllCategoriesFlow()
     val allAiMemories: Flow<List<com.example.data.model.AiMemoryFact>> = aiMemoryDao.getAllMemoriesFlow()
+    val allChatSessions: Flow<List<com.example.data.model.AiChatSessionEntity>> = aiChatSessionDao.getAllSessionsFlow()
     val allAiChatMessages: Flow<List<com.example.data.model.AiChatMessageEntity>> = aiChatMessageDao.getAllMessagesFlow()
     val activeAiMemoriesCount: Flow<Int> = aiMemoryDao.getActiveCountFlow()
     val allJournalEntries: Flow<List<com.example.data.model.JournalEntry>> = journalEntryDao.getAllJournalEntriesFlow()
@@ -68,12 +70,173 @@ class AccountingRepository(val database: AppDatabase) {
     suspend fun toggleAiMemoryActive(id: Long, isActive: Boolean) = aiMemoryDao.setActiveStatus(id, isActive)
     suspend fun clearAllAiMemories() = aiMemoryDao.clearAll()
 
-    // AI Chat Messages
+    // AI Chat Sessions & Messages
+    fun getMessagesForSessionFlow(sessionId: String): Flow<List<com.example.data.model.AiChatMessageEntity>> =
+        aiChatMessageDao.getMessagesForSessionFlow(sessionId)
+
+    suspend fun getAllChatSessionsList(): List<com.example.data.model.AiChatSessionEntity> =
+        aiChatSessionDao.getAllSessions()
+
+    suspend fun getChatSessionById(sessionId: String): com.example.data.model.AiChatSessionEntity? =
+        aiChatSessionDao.getSessionById(sessionId)
+
+    suspend fun createChatSession(
+        title: String = "محادثة جديدة",
+        welcomeMessage: String? = DEFAULT_CHAT_WELCOME_MESSAGE
+    ): com.example.data.model.AiChatSessionEntity {
+        val now = System.currentTimeMillis()
+        val sessionId = java.util.UUID.randomUUID().toString()
+        val preview = welcomeMessage?.lineSequence()?.firstOrNull { it.isNotBlank() }?.take(80) ?: ""
+        val session = com.example.data.model.AiChatSessionEntity(
+            id = sessionId,
+            title = title,
+            lastMessagePreview = preview,
+            messageCount = if (welcomeMessage != null) 1 else 0,
+            createdAt = now,
+            updatedAt = now
+        )
+        database.withTransaction {
+            aiChatSessionDao.insert(session)
+            if (welcomeMessage != null) {
+                aiChatMessageDao.insert(
+                    com.example.data.model.AiChatMessageEntity(
+                        sessionId = sessionId,
+                        text = welcomeMessage,
+                        isUser = false,
+                        timestamp = now
+                    )
+                )
+            }
+        }
+        return session
+    }
+
+    suspend fun ensureActiveChatSession(preferredSessionId: String? = null): com.example.data.model.AiChatSessionEntity {
+        if (!preferredSessionId.isNullOrBlank()) {
+            aiChatSessionDao.getSessionById(preferredSessionId)?.let { return it }
+        }
+        aiChatSessionDao.getAllSessions().firstOrNull()?.let { return it }
+
+        val existingMessages = aiChatMessageDao.getAllMessages()
+        if (existingMessages.isNotEmpty()) {
+            val firstSid = existingMessages.first().sessionId.ifBlank { "legacy_default" }
+            val firstUser = existingMessages.firstOrNull { it.isUser }?.text
+                ?.removePrefix("🎙️ ")?.trim()?.replace(Regex("\\s+"), " ")
+            val derivedTitle = if (!firstUser.isNullOrBlank()) {
+                if (firstUser.length > 36) firstUser.take(36) + "..." else firstUser
+            } else {
+                "المحادثة السابقة"
+            }
+            val latest = existingMessages.maxByOrNull { it.timestamp }
+            val recovered = com.example.data.model.AiChatSessionEntity(
+                id = firstSid,
+                title = derivedTitle,
+                lastMessagePreview = latest?.text?.lineSequence()?.firstOrNull { it.isNotBlank() }?.take(80) ?: "",
+                messageCount = existingMessages.size,
+                createdAt = existingMessages.minOf { it.timestamp },
+                updatedAt = latest?.timestamp ?: System.currentTimeMillis()
+            )
+            aiChatSessionDao.insert(recovered)
+            return recovered
+        }
+
+        return createChatSession()
+    }
+
+    suspend fun renameChatSession(sessionId: String, newTitle: String) {
+        val clean = newTitle.trim()
+        if (clean.isEmpty()) return
+        val existing = aiChatSessionDao.getSessionById(sessionId) ?: return
+        aiChatSessionDao.update(existing.copy(title = clean))
+    }
+
+    suspend fun togglePinChatSession(sessionId: String) {
+        val existing = aiChatSessionDao.getSessionById(sessionId) ?: return
+        aiChatSessionDao.update(existing.copy(isPinned = !existing.isPinned))
+    }
+
+    suspend fun deleteChatSession(sessionId: String) {
+        database.withTransaction {
+            aiChatMessageDao.deleteMessagesForSession(sessionId)
+            aiChatSessionDao.deleteById(sessionId)
+        }
+    }
+
+    suspend fun clearChatSessionMessages(
+        sessionId: String,
+        welcomeMessage: String = "تم بدء جلسة محادثة جديدة! يمكنك سؤالي أو إعطائي أي عملية أو قاعدة محاسبية وسأتذكرها فوراً."
+    ) {
+        val now = System.currentTimeMillis()
+        database.withTransaction {
+            aiChatMessageDao.deleteMessagesForSession(sessionId)
+            aiChatMessageDao.insert(
+                com.example.data.model.AiChatMessageEntity(
+                    sessionId = sessionId,
+                    text = welcomeMessage,
+                    isUser = false,
+                    timestamp = now
+                )
+            )
+            val session = aiChatSessionDao.getSessionById(sessionId)
+            if (session != null) {
+                aiChatSessionDao.update(
+                    session.copy(
+                        title = "محادثة جديدة",
+                        lastMessagePreview = welcomeMessage.take(80),
+                        messageCount = 1,
+                        updatedAt = now
+                    )
+                )
+            }
+        }
+    }
+
     suspend fun getAllAiChatMessagesList(): List<com.example.data.model.AiChatMessageEntity> = aiChatMessageDao.getAllMessages()
     suspend fun getRecentAiChatMessages(limit: Int = 20): List<com.example.data.model.AiChatMessageEntity> = aiChatMessageDao.getRecentMessages(limit)
-    suspend fun saveAiChatMessage(message: com.example.data.model.AiChatMessageEntity) = aiChatMessageDao.insert(message)
+    suspend fun getRecentAiChatMessagesForSession(sessionId: String, limit: Int = 20): List<com.example.data.model.AiChatMessageEntity> =
+        aiChatMessageDao.getRecentMessagesForSession(sessionId, limit)
+
+    suspend fun saveAiChatMessage(message: com.example.data.model.AiChatMessageEntity) {
+        database.withTransaction {
+            val existingSession = aiChatSessionDao.getSessionById(message.sessionId)
+            val baseSession = existingSession ?: com.example.data.model.AiChatSessionEntity(
+                id = message.sessionId,
+                title = "محادثة جديدة",
+                createdAt = message.timestamp,
+                updatedAt = message.timestamp
+            ).also { aiChatSessionDao.insert(it) }
+
+            aiChatMessageDao.insert(message)
+
+            val count = aiChatMessageDao.getMessageCountForSession(message.sessionId)
+            val preview = message.text.lineSequence().firstOrNull { it.isNotBlank() }?.trim()?.take(80) ?: baseSession.lastMessagePreview
+            val cleanUserTitle = if (message.isUser && (baseSession.title == "محادثة جديدة" || baseSession.title == "المحادثة السابقة")) {
+                val clean = message.text.removePrefix("🎙️ ").trim().replace(Regex("\\s+"), " ")
+                if (clean.isNotBlank()) {
+                    if (clean.length > 36) clean.take(36) + "..." else clean
+                } else baseSession.title
+            } else {
+                baseSession.title
+            }
+
+            aiChatSessionDao.update(
+                baseSession.copy(
+                    title = cleanUserTitle,
+                    lastMessagePreview = preview,
+                    messageCount = count,
+                    updatedAt = maxOf(baseSession.updatedAt, message.timestamp)
+                )
+            )
+        }
+    }
+
     suspend fun clearAllAiChatMessages() = aiChatMessageDao.clearAll()
     suspend fun deleteAiChatMessage(id: String) = aiChatMessageDao.deleteById(id)
+
+    companion object {
+        const val DEFAULT_CHAT_WELCOME_MESSAGE =
+            "مرحباً بك! أنا محاسبك المالي ومستشارك الذكي 🤖\nأفهم حديثك المالي بالنص أو الصوت وأسجل المبيعات والمشتريات والمخازن تلقائياً:\n• 'بعت 5 قهوة عربية للعميل خالد نقداً'\n• 'اشتريت 10 هيل بسعر 80 للمخزن الرئيسي'\n• 'حول 4 قهوة من المخزن الرئيسي إلى مخزن جدة'\n• 'استلمت 500 من العميل محمد'\nوسأتولى الفوترة وتحديث المخزون والقيود المزدوجة!"
+    }
 
     // Currencies
     suspend fun getAllCurrenciesList(): List<AppCurrency> = currencyDao.getAllCurrencies()

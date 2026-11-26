@@ -1,19 +1,15 @@
 package com.example.ui.screens
 
 import android.app.Activity
-import android.content.Intent
-import android.speech.RecognizerIntent
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,18 +19,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.FilterList
-import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.PictureAsPdf
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -43,21 +37,19 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -72,10 +64,12 @@ import com.example.search.IntelligentSearchEngine
 import com.example.ui.components.AddTransactionDialog
 import com.example.ui.components.TransactionCardItem
 import com.example.ui.components.TransactionDetailsDialog
+import com.example.ui.components.common.ModernSearchFilterBar
+import com.example.ui.components.common.ModernSegmentedTabBar
+import com.example.ui.components.common.SegmentedTabItem
 import com.example.ui.components.transactions.JournalEntriesView
 import com.example.ui.theme.MoneyExpenseRed
 import com.example.ui.theme.MoneyIncomeGreen
-import com.example.ui.theme.PrimaryGreen
 import com.example.ui.viewmodel.AccountingViewModel
 import java.text.DecimalFormat
 import java.text.SimpleDateFormat
@@ -97,16 +91,16 @@ fun TransactionsScreen(viewModel: AccountingViewModel) {
     val currencySymbol = defaultCurrency?.symbol?.ifBlank { "ر.س" } ?: "ر.س"
     val journalEntriesWithLines by viewModel.journalEntriesWithLines.collectAsStateWithLifecycle()
 
-    var activeTab by remember { mutableStateOf(0) } // 0: الحركات, 1: دفتر اليومية المزدوج
+    var activeTab by remember { mutableIntStateOf(0) } // 0: الحركات, 1: دفتر اليومية المزدوج
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategoryFilter by remember { mutableStateOf("الكل") }
+    var isQuickFiltersExpanded by remember { mutableStateOf(false) }
     var showFilterSheet by remember { mutableStateOf(false) }
     var showAddDialog by remember { mutableStateOf(false) }
     var showVoiceDialog by remember { mutableStateOf(false) }
     var selectedTxForDetails by remember { mutableStateOf<com.example.data.model.TransactionRecord?>(null) }
     var txToEdit by remember { mutableStateOf<com.example.data.model.TransactionRecord?>(null) }
 
-    // Advanced manual filters (can be combined with intelligent search)
     var filterDatePreset by remember { mutableStateOf("ALL") }
     var filterMinAmount by remember { mutableStateOf<Double?>(null) }
     var filterMaxAmount by remember { mutableStateOf<Double?>(null) }
@@ -114,33 +108,10 @@ fun TransactionsScreen(viewModel: AccountingViewModel) {
     val currencyFormat = remember { DecimalFormat("#,##0.##") }
     val timeFormat = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()) }
 
-    // Voice recognition launcher
-    val speechLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val spokenText = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-            if (!spokenText.isNullOrBlank()) {
-                searchQuery = spokenText
-            }
-        } else {
-            showVoiceDialog = true
-        }
-    }
+    val activeFilterCount = (if (selectedCategoryFilter != "الكل") 1 else 0) +
+        (if (filterMinAmount != null || filterMaxAmount != null || filterDatePreset != "ALL") 1 else 0)
 
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { isGranted ->
-        if (isGranted) {
-            showVoiceDialog = true
-        } else {
-            showVoiceDialog = true
-        }
-    }
-
-    // Execute Intelligent Search
     val searchSummary = remember(transactions, parties, cashBoxes, searchQuery, selectedCategoryFilter, filterDatePreset, filterMinAmount, filterMaxAmount) {
-        // First run intelligent NLP search
         val initialSummary = IntelligentSearchEngine.executeSearch(
             query = searchQuery,
             transactions = transactions,
@@ -150,7 +121,6 @@ fun TransactionsScreen(viewModel: AccountingViewModel) {
 
         var list = initialSummary.transactions
 
-        // Apply quick category tab filter if not 'الكل'
         if (selectedCategoryFilter != "الكل") {
             list = list.filter { tx ->
                 when (selectedCategoryFilter) {
@@ -166,7 +136,6 @@ fun TransactionsScreen(viewModel: AccountingViewModel) {
             }
         }
 
-        // Apply extra min/max amount if set from filter sheet
         if (filterMinAmount != null) {
             list = list.filter { it.amount >= filterMinAmount!! }
         }
@@ -199,6 +168,7 @@ fun TransactionsScreen(viewModel: AccountingViewModel) {
     val boxMap = remember(cashBoxes) { cashBoxes.associateBy { it.id } }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
             FloatingActionButton(
                 onClick = { showAddDialog = true },
@@ -215,49 +185,26 @@ fun TransactionsScreen(viewModel: AccountingViewModel) {
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            // Mode Switcher: Operational Transactions vs Double-Entry Ledger
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-                    .padding(4.dp)
-            ) {
-                Surface(
-                    onClick = { activeTab = 0 },
-                    color = if (activeTab == 0) MaterialTheme.colorScheme.primary else Color.Transparent,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Box(modifier = Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                        Text(
-                            text = "الحركات والعمليات",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = if (activeTab == 0) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                Surface(
-                    onClick = {
-                        activeTab = 1
+            ModernSegmentedTabBar(
+                tabs = listOf(
+                    SegmentedTabItem(
+                        title = "الحركات والعمليات",
+                        icon = Icons.AutoMirrored.Filled.ReceiptLong,
+                        badgeCount = transactions.size
+                    ),
+                    SegmentedTabItem(
+                        title = "دفتر اليومية المزدوج",
+                        icon = Icons.Default.MenuBook
+                    )
+                ),
+                selectedIndex = activeTab,
+                onTabSelected = { idx ->
+                    activeTab = idx
+                    if (idx == 1) {
                         viewModel.refreshFinancialStatements()
-                    },
-                    color = if (activeTab == 1) MaterialTheme.colorScheme.primary else Color.Transparent,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Box(modifier = Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                        Text(
-                            text = "دفتر اليومية (قيد مزدوج)",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = if (activeTab == 1) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
                 }
-            }
+            )
 
             if (activeTab == 1) {
                 JournalEntriesView(
@@ -265,299 +212,299 @@ fun TransactionsScreen(viewModel: AccountingViewModel) {
                     currencySymbol = currencySymbol
                 )
             } else {
-                // Intelligent Search Input Bar
-                Surface(
-                    tonalElevation = 2.dp,
-                    modifier = Modifier.fillMaxWidth()
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("intelligent_search_input"),
-                            placeholder = { Text("بحث ذكي (كلمة، تاريخ، مبلغ > 500، شخص)...") },
-                            leadingIcon = {
-                                Icon(Icons.Default.Search, contentDescription = "بحث", tint = PrimaryGreen)
-                            },
-                            trailingIcon = {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    if (searchQuery.isNotEmpty()) {
-                                        IconButton(onClick = { searchQuery = "" }) {
-                                            Icon(Icons.Default.Clear, contentDescription = "مسح")
-                                        }
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            showVoiceDialog = true
-                                        }
-                                    ) {
-                                        Icon(Icons.Default.Mic, contentDescription = "بحث صوتي", tint = PrimaryGreen)
+                    ModernSearchFilterBar(
+                        query = searchQuery,
+                        onQueryChange = { searchQuery = it },
+                        placeholder = "بحث ذكي (كلمة، تاريخ، مبلغ > 500، شخص)...",
+                        searchTestTag = "intelligent_search_input",
+                        onVoiceClick = { showVoiceDialog = true },
+                        showFilterButton = true,
+                        activeFilterCount = activeFilterCount,
+                        isFilterExpanded = isQuickFiltersExpanded,
+                        onFilterClick = { isQuickFiltersExpanded = !isQuickFiltersExpanded }
+                    )
+
+                    AnimatedVisibility(visible = isQuickFiltersExpanded) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "استعلامات ذكية سريعة",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    val smartQueries = listOf(
+                                        "> 500 $currencySymbol",
+                                        "اليوم",
+                                        "أمس",
+                                        "هذا الأسبوع",
+                                        "هذا الشهر",
+                                        "بنزين",
+                                        "مقبوضات",
+                                        "مصروف"
+                                    )
+                                    items(smartQueries) { queryExample ->
+                                        AssistChip(
+                                            onClick = { searchQuery = queryExample },
+                                            label = { Text(queryExample, fontSize = 11.sp) }
+                                        )
                                     }
                                 }
-                            },
-                            singleLine = true,
-                            shape = RoundedCornerShape(24.dp)
-                        )
 
-                        Spacer(modifier = Modifier.width(8.dp))
-
-                        IconButton(
-                            onClick = { showFilterSheet = true },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (filterMinAmount != null || filterMaxAmount != null || filterDatePreset != "ALL") {
-                                        MaterialTheme.colorScheme.primaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceVariant
+                                Text(
+                                    text = "نوع الحركة",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    val filters = listOf("الكل", "مبيعات", "مشتريات", "مقبوضات", "مدفوعات", "ديون", "مصروفات", "تحويلات")
+                                    items(filters) { filter ->
+                                        FilterChip(
+                                            selected = selectedCategoryFilter == filter,
+                                            onClick = { selectedCategoryFilter = filter },
+                                            label = { Text(filter, fontSize = 11.sp) }
+                                        )
                                     }
-                                )
-                        ) {
-                            Icon(
-                                Icons.Default.FilterList,
-                                contentDescription = "تصفية متقدمة",
-                                tint = if (filterMinAmount != null || filterMaxAmount != null || filterDatePreset != "ALL") PrimaryGreen else MaterialTheme.colorScheme.outline
-                            )
-                        }
-                    }
+                                }
 
-                    // Smart Examples Chips
-                    AnimatedVisibility(visible = searchQuery.isEmpty()) {
-                        LazyRow(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            val smartQueries = listOf(
-                                "> 500 $currencySymbol",
-                                "اليوم",
-                                "أمس",
-                                "هذا الأسبوع",
-                                "هذا الشهر",
-                                "بنزين",
-                                "مقبوضات",
-                                "مصروف"
-                            )
-                            items(smartQueries) { queryExample ->
-                                AssistChip(
-                                    onClick = { searchQuery = queryExample },
-                                    label = { Text(queryExample, fontSize = 11.sp) }
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { showFilterSheet = true },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        shape = RoundedCornerShape(10.dp)
+                                    ) {
+                                        Icon(Icons.Default.FilterList, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text(
+                                            text = if (filterMinAmount != null || filterMaxAmount != null) "نطاق المبلغ (مفعّل)" else "تصفية متقدمة بالمبلغ",
+                                            fontSize = 11.5.sp
+                                        )
+                                    }
+
+                                    if (activeFilterCount > 0 || searchQuery.isNotBlank()) {
+                                        TextButton(
+                                            onClick = {
+                                                searchQuery = ""
+                                                selectedCategoryFilter = "الكل"
+                                                filterMinAmount = null
+                                                filterMaxAmount = null
+                                                filterDatePreset = "ALL"
+                                            }
+                                        ) {
+                                            Icon(Icons.Default.Clear, contentDescription = null, modifier = Modifier.size(14.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("مسح الكل", fontSize = 11.5.sp)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
 
                     // Active Search Criteria Badge
                     if (searchQuery.isNotBlank() && searchSummary.matchedCriteriaDescription.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(4.dp))
                         Surface(
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
-                            shape = RoundedCornerShape(8.dp)
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                            shape = RoundedCornerShape(10.dp)
                         ) {
-                            Row(
+                            Text(
+                                text = "🔍 تحليل البحث: ${searchSummary.matchedCriteriaDescription}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                fontWeight = FontWeight.Medium,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "🔍 تحليل البحث: ${searchSummary.matchedCriteriaDescription}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Quick Category Chips
-            LazyRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                val filters = listOf("الكل", "مبيعات", "مشتريات", "مقبوضات", "مدفوعات", "ديون", "مصروفات", "تحويلات")
-                items(filters) { filter ->
-                    FilterChip(
-                        selected = selectedCategoryFilter == filter,
-                        onClick = { selectedCategoryFilter = filter },
-                        label = { Text(filter) }
-                    )
-                }
-            }
-
-            // Live Search Metrics & Export Actions Bar
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text(
-                            text = "النتائج: ${searchSummary.count} حركة",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (searchSummary.totalInflow > 0) {
-                                Text(
-                                    text = "+${currencyFormat.format(searchSummary.totalInflow)} $currencySymbol",
-                                    color = MoneyIncomeGreen,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            if (searchSummary.totalOutflow > 0) {
-                                Text(
-                                    text = "-${currencyFormat.format(searchSummary.totalOutflow)} $currencySymbol",
-                                    color = MoneyExpenseRed,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
                         }
                     }
 
-                    // Direct Export Buttons for current search results
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        IconButton(
-                            onClick = {
-                                val file = ExcelExportHelper.exportCustomReportToExcel(
-                                    context = context,
-                                    reportTitle = if (searchQuery.isNotBlank()) "بحث_$searchQuery" else "العمليات_المالية",
-                                    dateRangeText = "حسب البحث والفلترة",
-                                    accountsText = "كافة الحسابات المطابقة",
-                                    typesText = selectedCategoryFilter,
-                                    transactions = searchSummary.transactions,
-                                    parties = partyMap,
-                                    cashBoxes = boxMap,
-                                    totalInflow = searchSummary.totalInflow,
-                                    totalOutflow = searchSummary.totalOutflow,
-                                    netBalance = searchSummary.netBalance
-                                )
-                                if (file != null) {
-                                    ExcelExportHelper.shareFile(context, file)
-                                } else {
-                                    Toast.makeText(context, "فشل إنشاء ملف إكسل", Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Icon(Icons.Default.TableChart, contentDescription = "تصدير نتائج البحث إكسل", tint = Color(0xFF107C41))
-                        }
-
-                        IconButton(
-                            onClick = {
-                                if (activity != null) {
-                                    PdfExportHelper.printCustomReport(
-                                        activity = activity,
-                                        reportTitle = if (searchQuery.isNotBlank()) "نتائج البحث: $searchQuery" else "كشف العمليات المالية",
-                                        dateRangeText = "حسب معايير البحث",
-                                        accountsText = "الحسابات المطابقة",
-                                        typesText = selectedCategoryFilter,
-                                        transactions = searchSummary.transactions,
-                                        parties = partyMap,
-                                        cashBoxes = boxMap,
-                                        totalInflow = searchSummary.totalInflow,
-                                        totalOutflow = searchSummary.totalOutflow,
-                                        netBalance = searchSummary.netBalance
-                                    )
-                                }
-                            },
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Icon(Icons.Default.PictureAsPdf, contentDescription = "طباعة نتائج البحث PDF", tint = Color(0xFFD32F2F))
-                        }
-                    }
-                }
-            }
-
-            // Transactions List
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 16.dp),
-                contentPadding = PaddingValues(top = 8.dp, bottom = 80.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                if (searchSummary.transactions.isEmpty()) {
-                    item {
-                        Card(
+                    // Slim Single-Line Results Metrics & Export Bar
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 32.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(24.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
                             ) {
-                                Text("لا توجد حركات مالية مطابقة للبحث", fontWeight = FontWeight.Bold)
-                                Spacer(modifier = Modifier.height(6.dp))
                                 Text(
-                                    "جرّب البحث بكلمة أخرى، أو مسح الفلاتر، أو التحدث بالصوت",
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.outline
+                                    text = "${searchSummary.count} حركة",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.5.sp
                                 )
-                                if (searchQuery.isNotEmpty() || filterMinAmount != null || filterMaxAmount != null) {
-                                    Spacer(modifier = Modifier.height(12.dp))
-                                    OutlinedButton(
-                                        onClick = {
-                                            searchQuery = ""
-                                            selectedCategoryFilter = "الكل"
-                                            filterMinAmount = null
-                                            filterMaxAmount = null
+                                if (searchSummary.totalInflow > 0) {
+                                    Text(
+                                        text = "+${currencyFormat.format(searchSummary.totalInflow)}",
+                                        color = MoneyIncomeGreen,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                if (searchSummary.totalOutflow > 0) {
+                                    Text(
+                                        text = "-${currencyFormat.format(searchSummary.totalOutflow)}",
+                                        color = MoneyExpenseRed,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                IconButton(
+                                    onClick = {
+                                        val file = ExcelExportHelper.exportCustomReportToExcel(
+                                            context = context,
+                                            reportTitle = if (searchQuery.isNotBlank()) "بحث_$searchQuery" else "العمليات_المالية",
+                                            dateRangeText = "حسب البحث والفلترة",
+                                            accountsText = "كافة الحسابات المطابقة",
+                                            typesText = selectedCategoryFilter,
+                                            transactions = searchSummary.transactions,
+                                            parties = partyMap,
+                                            cashBoxes = boxMap,
+                                            totalInflow = searchSummary.totalInflow,
+                                            totalOutflow = searchSummary.totalOutflow,
+                                            netBalance = searchSummary.netBalance
+                                        )
+                                        if (file != null) {
+                                            ExcelExportHelper.shareFile(context, file)
+                                        } else {
+                                            Toast.makeText(context, "فشل إنشاء ملف إكسل", Toast.LENGTH_SHORT).show()
                                         }
+                                    },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(Icons.Default.TableChart, contentDescription = "تصدير نتائج البحث إكسل", tint = Color(0xFF107C41), modifier = Modifier.size(19.dp))
+                                }
+
+                                IconButton(
+                                    onClick = {
+                                        if (activity != null) {
+                                            PdfExportHelper.printCustomReport(
+                                                activity = activity,
+                                                reportTitle = if (searchQuery.isNotBlank()) "نتائج البحث: $searchQuery" else "كشف العمليات المالية",
+                                                dateRangeText = "حسب معايير البحث",
+                                                accountsText = "الحسابات المطابقة",
+                                                typesText = selectedCategoryFilter,
+                                                transactions = searchSummary.transactions,
+                                                parties = partyMap,
+                                                cashBoxes = boxMap,
+                                                totalInflow = searchSummary.totalInflow,
+                                                totalOutflow = searchSummary.totalOutflow,
+                                                netBalance = searchSummary.netBalance
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(Icons.Default.PictureAsPdf, contentDescription = "طباعة نتائج البحث PDF", tint = Color(0xFFD32F2F), modifier = Modifier.size(19.dp))
+                                }
+                            }
+                        }
+                    }
+
+                    // Transactions List taking full remaining viewport height
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        contentPadding = PaddingValues(top = 2.dp, bottom = 84.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (searchSummary.transactions.isEmpty()) {
+                            item {
+                                Card(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 24.dp),
+                                    shape = RoundedCornerShape(16.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(24.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
-                                        Text("إعادة ضبط معايير البحث")
+                                        Text("لا توجد حركات مالية مطابقة للبحث", fontWeight = FontWeight.Bold)
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Text(
+                                            "جرّب البحث بكلمة أخرى، أو مسح الفلاتر، أو التحدث بالصوت",
+                                            fontSize = 12.sp,
+                                            color = MaterialTheme.colorScheme.outline
+                                        )
+                                        if (searchQuery.isNotEmpty() || activeFilterCount > 0) {
+                                            Spacer(modifier = Modifier.height(12.dp))
+                                            OutlinedButton(
+                                                onClick = {
+                                                    searchQuery = ""
+                                                    selectedCategoryFilter = "الكل"
+                                                    filterMinAmount = null
+                                                    filterMaxAmount = null
+                                                }
+                                            ) {
+                                                Text("إعادة ضبط معايير البحث")
+                                            }
+                                        }
                                     }
                                 }
                             }
-                        }
-                    }
-                } else {
-                    items(searchSummary.transactions, key = { it.id }) { tx ->
-                        val partyName = tx.partyId?.let { id -> parties.firstOrNull { it.id == id }?.name }
-                        val boxName = tx.cashBoxId?.let { id -> cashBoxes.firstOrNull { it.id == id }?.name }
+                        } else {
+                            items(searchSummary.transactions, key = { it.id }) { tx ->
+                                val partyName = tx.partyId?.let { id -> parties.firstOrNull { it.id == id }?.name }
+                                val boxName = tx.cashBoxId?.let { id -> cashBoxes.firstOrNull { it.id == id }?.name }
 
-                        TransactionCardItem(
-                            tx = tx,
-                            partyName = partyName,
-                            boxName = boxName,
-                            timeString = timeFormat.format(Date(tx.timestamp)),
-                            currencyFormat = currencyFormat,
-                            defaultCurrencySymbol = currencySymbol,
-                            onClick = { selectedTxForDetails = tx },
-                            onEdit = { txToEdit = tx },
-                            onDelete = { viewModel.deleteTransaction(tx) }
-                        )
+                                TransactionCardItem(
+                                    tx = tx,
+                                    partyName = partyName,
+                                    boxName = boxName,
+                                    timeString = timeFormat.format(Date(tx.timestamp)),
+                                    currencyFormat = currencyFormat,
+                                    defaultCurrencySymbol = currencySymbol,
+                                    onClick = { selectedTxForDetails = tx },
+                                    onEdit = { txToEdit = tx },
+                                    onDelete = { viewModel.deleteTransaction(tx) }
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
     }
-    }
 
-    // Advanced Filter Modal Bottom Sheet
     if (showFilterSheet) {
         com.example.ui.components.transactions.TransactionFilterSheet(
             currencySymbol = currencySymbol,
@@ -601,9 +548,7 @@ fun TransactionsScreen(viewModel: AccountingViewModel) {
         com.example.ui.components.VoiceTransactionDialog(
             viewModel = viewModel,
             onDismiss = { showVoiceDialog = false },
-            onSuccess = { reply ->
-                showVoiceDialog = false
-            }
+            onSuccess = { _ -> showVoiceDialog = false }
         )
     }
 

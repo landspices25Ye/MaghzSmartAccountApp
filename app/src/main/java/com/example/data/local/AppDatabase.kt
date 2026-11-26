@@ -6,7 +6,9 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.example.data.model.AccountCategory
 import com.example.data.model.AiChatMessageEntity
+import com.example.data.model.AiChatSessionEntity
 import com.example.data.model.AiMemoryFact
 import com.example.data.model.AppCurrency
 import com.example.data.model.CashBox
@@ -35,6 +37,7 @@ import kotlinx.coroutines.launch
         AppCurrency::class,
         ExpenseCategory::class,
         AiMemoryFact::class,
+        AiChatSessionEntity::class,
         AiChatMessageEntity::class,
         JournalEntry::class,
         JournalLineItem::class,
@@ -45,7 +48,7 @@ import kotlinx.coroutines.launch
         Invoice::class,
         InvoiceLineItem::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -56,6 +59,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun currencyDao(): CurrencyDao
     abstract fun expenseCategoryDao(): ExpenseCategoryDao
     abstract fun aiMemoryDao(): AiMemoryDao
+    abstract fun aiChatSessionDao(): AiChatSessionDao
     abstract fun aiChatMessageDao(): AiChatMessageDao
     abstract fun journalEntryDao(): JournalEntryDao
     abstract fun productDao(): ProductDao
@@ -164,6 +168,49 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `ai_chat_sessions` (
+                        `id` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `lastMessagePreview` TEXT NOT NULL,
+                        `messageCount` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        `isPinned` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("ALTER TABLE `ai_chat_messages` ADD COLUMN `sessionId` TEXT NOT NULL DEFAULT 'legacy_default'")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_ai_chat_messages_sessionId` ON `ai_chat_messages` (`sessionId`)")
+
+                db.execSQL(
+                    """
+                    INSERT OR IGNORE INTO `ai_chat_sessions` (`id`, `title`, `lastMessagePreview`, `messageCount`, `createdAt`, `updatedAt`, `isPinned`)
+                    SELECT
+                        'legacy_default',
+                        COALESCE(
+                            (SELECT SUBSTR(TRIM(text), 1, 36) FROM `ai_chat_messages` WHERE isUser = 1 ORDER BY timestamp ASC LIMIT 1),
+                            'المحادثة السابقة'
+                        ),
+                        COALESCE(
+                            (SELECT SUBSTR(TRIM(text), 1, 80) FROM `ai_chat_messages` ORDER BY timestamp DESC LIMIT 1),
+                            ''
+                        ),
+                        COUNT(*),
+                        MIN(timestamp),
+                        MAX(timestamp),
+                        0
+                    FROM `ai_chat_messages`
+                    HAVING COUNT(*) > 0
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -171,7 +218,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "smart_accountant.db"
                 )
-                    .addMigrations(MIGRATION_7_8)
+                    .addMigrations(MIGRATION_7_8, MIGRATION_8_9)
                     .fallbackToDestructiveMigration(dropAllTables = false)
                     .addCallback(object : Callback() {
                         override fun onCreate(db: SupportSQLiteDatabase) {

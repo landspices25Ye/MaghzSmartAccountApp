@@ -10,6 +10,7 @@ import androidx.room.withTransaction
 import com.example.data.local.AppDatabase
 import com.example.data.model.AccountCategory
 import com.example.data.model.AiChatMessageEntity
+import com.example.data.model.AiChatSessionEntity
 import com.example.data.model.AiMemoryFact
 import com.example.data.model.AppCurrency
 import com.example.data.model.CashBox
@@ -402,6 +403,7 @@ object LocalDatabaseBackupManager {
         val currencies = repository.getAllCurrenciesList()
         val categories = repository.getAllExpenseCategoriesList()
         val memories = repository.getAllAiMemoriesList()
+        val chatSessions = repository.getAllChatSessionsList()
         val chatMessages = repository.getAllAiChatMessagesList()
         val warehouses = repository.getAllWarehousesList()
         val warehouseStocks = repository.getAllWarehouseStocksList()
@@ -520,10 +522,25 @@ object LocalDatabaseBackupManager {
             }
             put("aiMemories", memArray)
 
+            val sessionArray = JSONArray()
+            chatSessions.forEach { s ->
+                sessionArray.put(JSONObject().apply {
+                    put("id", s.id)
+                    put("title", s.title)
+                    put("lastMessagePreview", s.lastMessagePreview)
+                    put("messageCount", s.messageCount)
+                    put("createdAt", s.createdAt)
+                    put("updatedAt", s.updatedAt)
+                    put("isPinned", s.isPinned)
+                })
+            }
+            put("aiChatSessions", sessionArray)
+
             val chatArray = JSONArray()
             chatMessages.forEach { msg ->
                 chatArray.put(JSONObject().apply {
                     put("id", msg.id)
+                    put("sessionId", msg.sessionId)
                     put("text", msg.text)
                     put("isUser", msg.isUser)
                     put("timestamp", msg.timestamp)
@@ -865,6 +882,7 @@ object LocalDatabaseBackupManager {
             val currencies = if ("currencies" in existingTables) readCurrencies(sourceDb) else emptyList()
             val categories = if ("expense_categories" in existingTables) readExpenseCategories(sourceDb) else emptyList()
             val memories = if ("ai_memory_facts" in existingTables) readAiMemories(sourceDb) else emptyList()
+            val chatSessions = if ("ai_chat_sessions" in existingTables) readAiChatSessions(sourceDb) else emptyList()
             val chatMessages = if ("ai_chat_messages" in existingTables) readAiChatMessages(sourceDb) else emptyList()
             val warehouses = if ("warehouses" in existingTables) readWarehouses(sourceDb) else emptyList()
             val products = if ("products" in existingTables) readProducts(sourceDb) else emptyList()
@@ -874,6 +892,23 @@ object LocalDatabaseBackupManager {
             val movements = if ("inventory_movements" in existingTables) readInventoryMovements(sourceDb) else emptyList()
             val journalEntries = if ("journal_entries" in existingTables) readJournalEntries(sourceDb) else emptyList()
             val journalLines = if ("journal_line_items" in existingTables) readJournalLineItems(sourceDb) else emptyList()
+
+            val effectiveSessions = if (chatSessions.isEmpty() && chatMessages.isNotEmpty()) {
+                val firstUser = chatMessages.firstOrNull { it.isUser }?.text?.take(36)?.ifBlank { "المحادثة السابقة" } ?: "المحادثة السابقة"
+                val lastMsg = chatMessages.maxByOrNull { it.timestamp }?.text?.take(80) ?: ""
+                listOf(
+                    AiChatSessionEntity(
+                        id = chatMessages.first().sessionId,
+                        title = firstUser,
+                        lastMessagePreview = lastMsg,
+                        messageCount = chatMessages.size,
+                        createdAt = chatMessages.minOf { it.timestamp },
+                        updatedAt = chatMessages.maxOf { it.timestamp }
+                    )
+                )
+            } else {
+                chatSessions
+            }
 
             val db = repository.database
             db.withTransaction {
@@ -893,6 +928,7 @@ object LocalDatabaseBackupManager {
                 db.expenseCategoryDao().deleteAll()
                 db.aiMemoryDao().clearAll()
                 db.aiChatMessageDao().clearAll()
+                db.aiChatSessionDao().clearAll()
 
                 if (boxes.isNotEmpty()) db.cashBoxDao().insertAll(boxes)
                 if (parties.isNotEmpty()) db.partyDao().insertAll(parties)
@@ -901,6 +937,7 @@ object LocalDatabaseBackupManager {
                 if (currencies.isNotEmpty()) db.currencyDao().insertAll(currencies)
                 if (categories.isNotEmpty()) db.expenseCategoryDao().insertAll(categories)
                 if (memories.isNotEmpty()) db.aiMemoryDao().insertAll(memories)
+                if (effectiveSessions.isNotEmpty()) db.aiChatSessionDao().insertAll(effectiveSessions)
                 if (chatMessages.isNotEmpty()) db.aiChatMessageDao().insertAll(chatMessages)
                 if (warehouses.isNotEmpty()) db.warehouseDao().insertAll(warehouses)
                 if (products.isNotEmpty()) db.productDao().insertAll(products)
@@ -1116,12 +1153,31 @@ object LocalDatabaseBackupManager {
         }
     }
 
+    private fun readAiChatSessions(db: SQLiteDatabase): List<AiChatSessionEntity> = buildList {
+        db.rawQuery("SELECT * FROM ai_chat_sessions", null).use { c ->
+            while (c.moveToNext()) {
+                add(
+                    AiChatSessionEntity(
+                        id = c.stringOrDefault("id", java.util.UUID.randomUUID().toString()),
+                        title = c.stringOrDefault("title", "محادثة سابقة"),
+                        lastMessagePreview = c.stringOrDefault("lastMessagePreview"),
+                        messageCount = c.longOrDefault("messageCount", 0L).toInt(),
+                        createdAt = c.longOrDefault("createdAt", System.currentTimeMillis()),
+                        updatedAt = c.longOrDefault("updatedAt", System.currentTimeMillis()),
+                        isPinned = c.boolOrDefault("isPinned", false)
+                    )
+                )
+            }
+        }
+    }
+
     private fun readAiChatMessages(db: SQLiteDatabase): List<AiChatMessageEntity> = buildList {
         db.rawQuery("SELECT * FROM ai_chat_messages", null).use { c ->
             while (c.moveToNext()) {
                 add(
                     AiChatMessageEntity(
                         id = c.stringOrDefault("id", java.util.UUID.randomUUID().toString()),
+                        sessionId = c.stringOrDefault("sessionId", "legacy_default"),
                         text = c.stringOrDefault("text"),
                         isUser = c.boolOrDefault("isUser"),
                         timestamp = c.longOrDefault("timestamp", System.currentTimeMillis()),
@@ -1460,6 +1516,23 @@ object LocalDatabaseBackupManager {
             )
         }
 
+        val sessionsJson = json.optJSONArray("aiChatSessions") ?: JSONArray()
+        val chatSessions = mutableListOf<AiChatSessionEntity>()
+        for (i in 0 until sessionsJson.length()) {
+            val cs = sessionsJson.getJSONObject(i)
+            chatSessions.add(
+                AiChatSessionEntity(
+                    id = cs.optString("id", java.util.UUID.randomUUID().toString()),
+                    title = cs.optString("title", "محادثة سابقة"),
+                    lastMessagePreview = cs.optString("lastMessagePreview", ""),
+                    messageCount = cs.optInt("messageCount", 0),
+                    createdAt = cs.optLong("createdAt", System.currentTimeMillis()),
+                    updatedAt = cs.optLong("updatedAt", System.currentTimeMillis()),
+                    isPinned = cs.optBoolean("isPinned", false)
+                )
+            )
+        }
+
         val chatJson = json.optJSONArray("aiChatMessages") ?: JSONArray()
         val chatMessages = mutableListOf<AiChatMessageEntity>()
         for (i in 0 until chatJson.length()) {
@@ -1467,6 +1540,7 @@ object LocalDatabaseBackupManager {
             chatMessages.add(
                 AiChatMessageEntity(
                     id = cm.optString("id", java.util.UUID.randomUUID().toString()),
+                    sessionId = cm.optString("sessionId", "legacy_default").ifBlank { "legacy_default" },
                     text = cm.optString("text", ""),
                     isUser = cm.optBoolean("isUser", false),
                     timestamp = cm.optLong("timestamp", System.currentTimeMillis()),
@@ -1476,6 +1550,23 @@ object LocalDatabaseBackupManager {
                     learnedMemoryText = if (cm.isNull("learnedMemoryText")) null else cm.optString("learnedMemoryText")
                 )
             )
+        }
+
+        val effectiveJsonSessions = if (chatSessions.isEmpty() && chatMessages.isNotEmpty()) {
+            val firstUser = chatMessages.firstOrNull { it.isUser }?.text?.take(36)?.ifBlank { "المحادثة السابقة" } ?: "المحادثة السابقة"
+            val lastMsg = chatMessages.maxByOrNull { it.timestamp }?.text?.take(80) ?: ""
+            listOf(
+                AiChatSessionEntity(
+                    id = chatMessages.first().sessionId,
+                    title = firstUser,
+                    lastMessagePreview = lastMsg,
+                    messageCount = chatMessages.size,
+                    createdAt = chatMessages.minOf { it.timestamp },
+                    updatedAt = chatMessages.maxOf { it.timestamp }
+                )
+            )
+        } else {
+            chatSessions
         }
 
         val whJson = json.optJSONArray("warehouses") ?: JSONArray()
@@ -1628,6 +1719,7 @@ object LocalDatabaseBackupManager {
             db.expenseCategoryDao().deleteAll()
             db.aiMemoryDao().clearAll()
             db.aiChatMessageDao().clearAll()
+            db.aiChatSessionDao().clearAll()
 
             if (boxes.isNotEmpty()) db.cashBoxDao().insertAll(boxes)
             if (parties.isNotEmpty()) db.partyDao().insertAll(parties)
@@ -1636,6 +1728,7 @@ object LocalDatabaseBackupManager {
             if (currencies.isNotEmpty()) db.currencyDao().insertAll(currencies)
             if (categories.isNotEmpty()) db.expenseCategoryDao().insertAll(categories)
             if (memories.isNotEmpty()) db.aiMemoryDao().insertAll(memories)
+            if (effectiveJsonSessions.isNotEmpty()) db.aiChatSessionDao().insertAll(effectiveJsonSessions)
             if (chatMessages.isNotEmpty()) db.aiChatMessageDao().insertAll(chatMessages)
             if (warehouses.isNotEmpty()) db.warehouseDao().insertAll(warehouses)
             if (products.isNotEmpty()) db.productDao().insertAll(products)

@@ -140,17 +140,22 @@ class GeminiAccountingService(
                 • ممنوع دمج عمليتين أو أكثر في كائن JSON واحد! إذا احتوى طلب المستخدم على عمليتين مستقلتين أو أكثر (مثل: فاتورة ومصروف، أو إضافة عميل ثم بيع له، أو قبض من عميل وسداد لمورد، أو مصروفين منفصلين، أو تحويلين، أو جدول/توجيهات لدفعة أوامر)، فاختر "action": "MULTI_COMMAND" وأعد قائمة الأوامر الفردية مكتملة السياق في مصفوفة "subCommands" ليعالجها محرك الدفعات بدقة تامة. أما الفاتورة الواحدة متعددة الأصناف لنفس العميل/المورد فتظل عملية واحدة ("SALE_INVOICE" أو "PURCHASE_INVOICE").
                 • التواريخ: إذا ذكر المستخدم تاريخاً صريحاً أو نسبياً (مثل: 27-8-2026، أمس، قبل يومين، بتاريخ 15 أغسطس 2026) للأرصدة الافتتاحية أو لأي عملية، استخرجه في الحقل "transactionDate" بصيغة YYYY-MM-DD بناءً على تاريخ اليوم ($todayIso). وإذا لم يذكر المستخدم تاريخاً فضعه null ليُعتمد وقت الجهاز تلقائياً.
 
+                • تقارير الدردشة ومنع هلوسة الأرقام: عند طلب أي تقرير أو كشف حساب أو جرد أو أرباح أو ميزان مراجعة أو استعلام أرصدة أو أي سؤال/استفسار عن الأموال أو الصناديق أو المخزون أو حركة الأصناف أو العملاء أو الموردين أو المبيعات أو المشتريات أو الفترات الزمنية، ممنوع تخمين أو كتابة أرقام من ذاكرتك أو اختيار "CHAT"؛ اختر دائماً "action": "REPORT" وحدد "reportType" والفلاتر الدقيقة (partyName, warehouseName, cashBoxName, items[0].productName, category, reportStartDate, reportEndDate) وسيتولى محرك التقارير المحلي الحتمي استخراج الأرقام الحقيقية 100% من قاعدة البيانات.
+
                 قدراتك ومهامك:
                 1. "SALE_INVOICE": تسجيل فاتورة مبيعات (صنف واحد أو عدة أصناف). حدد warehouseName (الافتراضي: $defaultWarehouseName)، partyName (العميل إن وجد)، isCash (true للنقد، false للآجل أو الدفع الجزئي)، paidAmount (إن كان دفعاً جزئياً)، discount، ومصفوفة items. إذا ذكر المستخدم صنفاً غير موجود يتم إنشاؤه تلقائياً عند التنفيذ.
                 2. "PURCHASE_INVOICE": تسجيل فاتورة مشتريات وتوريد للمخزن (صنف واحد أو عدة أصناف). حدد warehouseName، partyName (المورد إن وجد)، isCash، paidAmount، discount، ومصفوفة items.
                 3. "WAREHOUSE_TRANSFER": تحويل كمية بضاعة من مخزن إلى مخزن آخر. حدد warehouseName (المصدر)، targetWarehouseName (المستلم)، ومصفوفة items (المنتج والكمية).
                 4. "ADJUST_STOCK": جرد وتسوية كمية منتج في مخزن معين. حدد warehouseName، items[0].productName، و amount (الكمية الفعلية الجديدة).
-                5. "INVENTORY_QUERY": الاستعلام عن أرصدة المخازن، المنتجات المتوفرة، النواقص، أو إحصائيات المبيعات والمشتريات.
-                6. "TRANSACTION": تسجيل عملية مالية عامة (قبض، صرف، دين، مصروف، إيراد، تحويل بين صناديق).
-                7. "MANAGE_ENTITY": إدارة وإضافة وتعديل وحذف أي كيان:
+                5. "REPORT": توليد أي تقرير احترافي تفصيلي من قاعدة البيانات:
+                   - reportType المسموحة: "DAILY" (تقرير اليوم), "PERIOD_SUMMARY" (ملخص فترة زمنية أو التقرير المالي والتشغيلي الشامل للأموال والأصناف والمخازن والأطراف), "PARTY" (كشف حساب عميل أو مورد معين في partyName), "PARTIES_TRIAL_BALANCE" (تقرير الديون وأرصدة العملاء/الموردين), "CASH" (تقرير الصناديق والسيولة أو صندوق محدد في cashBoxName), "EXPENSE_ANALYSIS" (تحليل المصروفات والميزانيات أو بند محدد في category), "PROFIT_LOSS" (قائمة الأرباح والخسائر), "SALES_PURCHASES_DETAILED" (تقرير فواتير المبيعات والمشتريات التفصيلي مفلتر بعميل/مورد أو مخزن أو صنف أو نقدي/آجل), "INVENTORY" (جرد وتقييم المخزون والنواقص عبر filterLowStockOnly), "INVENTORY_MOVEMENTS" (تقرير حركة المخزون والوارد والصادر والتحويلات والتسويات بالمستودعات), "PRODUCT_PARTY_MOVEMENTS" (تقرير حركة الأصناف والمنتجات مع العملاء والموردين والمبيعات والمشتريات والمرتجعات), "AUDIT" (ميزان المراجعة والتدقيق المالي الشامل), "CUSTOM_LEDGER" (سجل عمليات مفلتر بحد أدنى minAmount أو أعلى maxAmount).
+                   - حدد reportStartDate و reportEndDate بصيغة YYYY-MM-DD (أو null إن لم تحدد فترة) و reportDateRangeLabel.
+                6. "INVENTORY_QUERY": الاستعلام المباشر عن رصيد صنف معين أو حالة المخازن.
+                7. "TRANSACTION": تسجيل عملية مالية عامة (قبض، صرف، دين، مصروف، إيراد، تحويل بين صناديق).
+                8. "MANAGE_ENTITY": إدارة وإضافة وتعديل وحذف أي كيان:
                    - entityOperation: "ADD_PARTY", "UPDATE_PARTY", "DELETE_PARTY", "ADD_CASH_BOX", "UPDATE_CASH_BOX", "DELETE_CASH_BOX", "TRANSFER_CASH", "ADD_EXPENSE_CATEGORY", "UPDATE_EXPENSE_CATEGORY", "DELETE_EXPENSE_CATEGORY", "SET_DEFAULT_CURRENCY", "ADD_CURRENCY", "DELETE_TRANSACTION", "ADD_PRODUCT", "UPDATE_PRODUCT", "DELETE_PRODUCT", "ADD_WAREHOUSE", "UPDATE_WAREHOUSE", "DELETE_WAREHOUSE", "SET_DEFAULT_WAREHOUSE"
-                8. "MULTI_COMMAND": تفكيك الرسالة إلى أوامر فردية صريحة داخل "subCommands" عند وجود أكثر من عملية.
-                9. "QUERY" / "ADVICE" / "QUESTION" / "REPORT" / "REMEMBER" / "CHAT" / "AUDIT" / "RECONCILE" / "FINANCIAL_STATEMENTS".
+                9. "MULTI_COMMAND": تفكيك الرسالة إلى أوامر فردية صريحة داخل "subCommands" عند وجود أكثر من عملية.
+                10. "QUERY" / "ADVICE" / "QUESTION" / "REMEMBER" / "CHAT" / "AUDIT" / "RECONCILE" / "FINANCIAL_STATEMENTS".
 
                 يجب أن يكون الرد بصيغة JSON حصراً بدون markdown code block بهذا الشكل:
                 {
@@ -186,7 +191,14 @@ class GeminiAccountingService(
                   "amount": 0.0,
                   "newName": "الاسم الجديد كاملاً عند التعديل أو إضافة منتج",
                   "description": "بيان كامل وواضح دون اختصار",
-                  "reportType": "DAILY" أو "PARTY" أو "CASH" أو "CUSTOM" أو null,
+                  "reportType": "DAILY" أو "PERIOD_SUMMARY" أو "PARTY" أو "PARTIES_TRIAL_BALANCE" أو "CASH" أو "EXPENSE_ANALYSIS" أو "PROFIT_LOSS" أو "SALES_PURCHASES_DETAILED" أو "INVENTORY" أو "INVENTORY_MOVEMENTS" أو "PRODUCT_PARTY_MOVEMENTS" أو "AUDIT" أو "CUSTOM_LEDGER" أو null,
+                  "reportStartDate": "YYYY-MM-DD أو null",
+                  "reportEndDate": "YYYY-MM-DD أو null",
+                  "reportDateRangeLabel": "وصف الفترة بالعربية أو null",
+                  "minAmount": null,
+                  "maxAmount": null,
+                  "sortBy": "NEWEST" أو "OLDEST" أو "HIGHEST" أو null,
+                  "filterLowStockOnly": false,
                   "replyMessage": "رسالتك التفاعلية للمستخدم باللغة العربية",
                   "newMemory": null
                 }
@@ -288,6 +300,25 @@ class GeminiAccountingService(
             val resolvedDateMillis = explicitDateInfo?.timestampMillis ?: geminiDatePair?.first
             val resolvedDateLabel = explicitDateInfo?.formattedLabel ?: geminiDatePair?.second
 
+            val geminiReportStart = ArabicDateParser.parseIsoDate(parsedJson.optString("reportStartDate", ""))?.first
+                ?.let { ArabicDateParser.startOfDayMillis(it) }
+            val geminiReportEnd = ArabicDateParser.parseIsoDate(parsedJson.optString("reportEndDate", ""))?.first
+                ?.let { ArabicDateParser.endOfDayMillis(it) }
+            val localRange = ArabicDateParser.extractDateRange(userInput)
+            val resolvedReportStart = localRange.startMillis ?: geminiReportStart
+            val resolvedReportEnd = localRange.endMillis ?: geminiReportEnd
+            val resolvedReportDateLabel = localRange.label
+                ?: parsedJson.optString("reportDateRangeLabel", "").takeIf { it.isNotBlank() && it != "null" }
+
+            val minAmtVal = if (parsedJson.has("minAmount") && !parsedJson.isNull("minAmount")) {
+                parsedJson.optDouble("minAmount").takeIf { !it.isNaN() && it >= 0.0 }
+            } else null
+            val maxAmtVal = if (parsedJson.has("maxAmount") && !parsedJson.isNull("maxAmount")) {
+                parsedJson.optDouble("maxAmount").takeIf { !it.isNaN() && it >= 0.0 }
+            } else null
+            val sortByVal = parsedJson.optString("sortBy", "").takeIf { it.isNotBlank() && it != "null" }
+            val filterLowStockVal = parsedJson.optBoolean("filterLowStockOnly", false)
+
             val subCommandsList = mutableListOf<String>()
             val subArr = parsedJson.optJSONArray("subCommands")
             if (subArr != null) {
@@ -296,13 +327,36 @@ class GeminiAccountingService(
                 }
             }
 
+            val isReadOnlyReportAction = action in listOf(
+                "REPORT", "AUDIT", "FINANCIAL_STATEMENTS", "TRIAL_BALANCE", "INVENTORY_QUERY", "QUERY"
+            )
+            val rawCashBoxName = parsedJson.optString("cashBoxName", "").takeIf { it.isNotBlank() && it != "null" }
+            val resolvedCashBoxName = if (isReadOnlyReportAction) {
+                rawCashBoxName?.takeIf {
+                    !it.equals(defaultCashBoxName, ignoreCase = true) ||
+                        userInput.contains(it, ignoreCase = true)
+                }
+            } else {
+                rawCashBoxName ?: defaultCashBoxName.takeIf { it.isNotBlank() }
+            }
+
+            val rawWarehouseName = parsedJson.optString("warehouseName", "").takeIf { it.isNotBlank() && it != "null" }
+            val resolvedWarehouseName = if (isReadOnlyReportAction) {
+                rawWarehouseName?.takeIf {
+                    !it.equals(defaultWarehouseName, ignoreCase = true) ||
+                        userInput.contains(it, ignoreCase = true)
+                }
+            } else {
+                rawWarehouseName
+            }
+
             ParsedAccountingIntent(
                 action = action,
                 transactionType = type,
                 partyName = parsedJson.optString("partyName", "").takeIf { it.isNotBlank() && it != "null" },
                 partyType = partyType,
                 partyPhone = parsedJson.optString("phone", "").takeIf { it.isNotBlank() && it != "null" },
-                cashBoxName = parsedJson.optString("cashBoxName", defaultCashBoxName).takeIf { it.isNotBlank() && it != "null" },
+                cashBoxName = resolvedCashBoxName,
                 targetCashBoxName = parsedJson.optString("targetCashBoxName", "").takeIf { it.isNotBlank() && it != "null" },
                 category = parsedJson.optString("category", "").takeIf { it.isNotBlank() && it != "null" } ?: "",
                 currency = parsedJson.optString("currency", defaultCurrencySymbol).takeIf { it.isNotBlank() && it != "null" } ?: defaultCurrencySymbol,
@@ -334,7 +388,7 @@ class GeminiAccountingService(
                 },
                 newName = parsedJson.optString("newName", "").takeIf { it.isNotBlank() && it != "null" },
                 initialBalance = parsedJson.optDouble("initialBalance", parsedJson.optDouble("amount", 0.0)),
-                warehouseName = parsedJson.optString("warehouseName", "").takeIf { it.isNotBlank() && it != "null" },
+                warehouseName = resolvedWarehouseName,
                 targetWarehouseName = parsedJson.optString("targetWarehouseName", "").takeIf { it.isNotBlank() && it != "null" },
                 productItems = itemsList,
                 isCash = isCashVal,
@@ -346,7 +400,15 @@ class GeminiAccountingService(
                 initialQuantity = parsedJson.optDouble("initialQuantity", 0.0).takeIf { !it.isNaN() } ?: 0.0,
                 transactionDateMillis = resolvedDateMillis,
                 transactionDateLabel = resolvedDateLabel,
-                subCommands = subCommandsList
+                subCommands = subCommandsList,
+                reportStartDateMillis = resolvedReportStart,
+                reportEndDateMillis = resolvedReportEnd,
+                reportDateRangeLabel = resolvedReportDateLabel,
+                minAmount = minAmtVal,
+                maxAmount = maxAmtVal,
+                sortBy = sortByVal,
+                filterLowStockOnly = filterLowStockVal,
+                filterPartyTypeOnly = partyType
             )
         } catch (e: Exception) {
             e.printStackTrace()

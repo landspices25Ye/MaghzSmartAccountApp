@@ -1,11 +1,13 @@
 package com.example.ui.components.chat
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -13,66 +15,87 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddComment
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.ElectricBolt
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.theme.MoneyGold
 import com.example.ui.theme.PrimaryGreen
 
 @Composable
 fun AiChatHeader(
+    sessionTitle: String,
+    isPinned: Boolean = false,
+    sessionsCount: Int,
     selectedModel: String,
     activeMemoriesCount: Int,
+    onNewChat: () -> Unit,
+    onOpenHistory: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenMemory: () -> Unit,
     onClearChat: () -> Unit,
     onOpenBatchCommands: () -> Unit = {},
+    onOpenVisualAnalytics: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    Card(
+    var showOverflowMenu by remember { mutableStateOf(false) }
+
+    Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .padding(horizontal = 12.dp, vertical = 4.dp)
             .testTag("ai_chat_header_card"),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-        )
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+        tonalElevation = 1.dp
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            // Model & Status
+            // Active Session Title + Model Pill
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable { onOpenSettings() }
-                    .padding(4.dp)
+                    .weight(1f)
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { onOpenHistory() }
+                    .padding(horizontal = 4.dp, vertical = 2.dp)
             ) {
                 Surface(
-                    color = PrimaryGreen.copy(alpha = 0.15f),
+                    color = PrimaryGreen.copy(alpha = 0.14f),
                     shape = CircleShape,
                     modifier = Modifier.size(32.dp)
                 ) {
@@ -81,113 +104,183 @@ fun AiChatHeader(
                             imageVector = Icons.Default.AutoAwesome,
                             contentDescription = null,
                             tint = PrimaryGreen,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(17.dp)
                         )
                     }
                 }
 
                 Spacer(modifier = Modifier.width(8.dp))
 
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (isPinned) {
+                            Icon(
+                                imageVector = Icons.Default.PushPin,
+                                contentDescription = "مثبتة",
+                                tint = MoneyGold,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                        }
+                        Text(
+                            text = sessionTitle.ifBlank { "محادثة جديدة" },
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     Text(
-                        text = "Gemini AI",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = selectedModel.replace("gemini-", "").replace("-preview", ""),
+                        text = selectedModel.replace("gemini-", "").replace("-preview", "") + " • $activeMemoriesCount ذاكرة",
                         fontSize = 10.sp,
                         color = PrimaryGreen,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
-            // Right Action Badges (Memories counter, Settings, Clear)
+            Spacer(modifier = Modifier.width(4.dp))
+
+            // Primary Chat Session Controls + Compact Overflow
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                // Batch Commands Badge
+                // History / Previous Chats Button
                 Surface(
-                    color = Color(0xFFF59E0B).copy(alpha = 0.15f),
+                    onClick = onOpenHistory,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
                     shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
                     modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable { onOpenBatchCommands() }
-                        .testTag("ai_header_batch_button")
+                        .minimumInteractiveComponentSize()
+                        .defaultMinSize(minHeight = 36.dp)
+                        .testTag("ai_chat_history_button")
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.ElectricBolt,
-                            contentDescription = "حزمة أوامر",
-                            tint = Color(0xFFD97706),
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Text(
-                            text = "حزمة ⚡",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFFD97706)
-                        )
-                    }
-                }
-
-                // Memories Badge
-                Surface(
-                    color = PrimaryGreen.copy(alpha = 0.12f),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable { onOpenMemory() }
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Psychology,
-                            contentDescription = null,
-                            tint = PrimaryGreen,
-                            modifier = Modifier.size(14.dp)
+                            imageVector = Icons.Default.History,
+                            contentDescription = "الدردشات السابقة",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "$activeMemoriesCount ذاكرة",
+                            text = if (sessionsCount > 1) "السجل ($sessionsCount)" else "السجل",
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = PrimaryGreen
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
 
+                // New Chat Button
+                Surface(
+                    onClick = onNewChat,
+                    color = MaterialTheme.colorScheme.primary,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .defaultMinSize(minHeight = 36.dp)
+                        .testTag("ai_new_chat_button")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AddComment,
+                            contentDescription = "فتح دردشة جديدة",
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "جديدة",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                    }
+                }
+
+                // Visual Analytics quick button
                 IconButton(
-                    onClick = onOpenSettings,
-                    modifier = Modifier.size(34.dp)
+                    onClick = onOpenVisualAnalytics,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(36.dp)
+                        .testTag("ai_header_recharts_analytics_btn")
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Tune,
-                        contentDescription = "إعدادات الذكاء الاصطناعي",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
+                        imageVector = Icons.Default.Insights,
+                        contentDescription = "تحليلات الصناديق والديون",
+                        tint = PrimaryGreen,
+                        modifier = Modifier.size(19.dp)
                     )
                 }
 
-                IconButton(
-                    onClick = onClearChat,
-                    modifier = Modifier.size(34.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.DeleteSweep,
-                        contentDescription = "مسح المحادثة",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
+                // Overflow menu for secondary AI tools
+                Box {
+                    IconButton(
+                        onClick = { showOverflowMenu = true },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(36.dp)
+                            .testTag("ai_header_more_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MoreVert,
+                            contentDescription = "خيارات المحادثة",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+
+                    DropdownMenu(
+                        expanded = showOverflowMenu,
+                        onDismissRequest = { showOverflowMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("تنفيذ حزمة أوامر ⚡") },
+                            leadingIcon = { Icon(Icons.Default.ElectricBolt, contentDescription = null, tint = MoneyGold) },
+                            onClick = {
+                                showOverflowMenu = false
+                                onOpenBatchCommands()
+                            },
+                            modifier = Modifier.testTag("ai_header_batch_button")
+                        )
+                        DropdownMenuItem(
+                            text = { Text("ذاكرة المحاسب ($activeMemoriesCount)") },
+                            leadingIcon = { Icon(Icons.Default.Psychology, contentDescription = null, tint = PrimaryGreen) },
+                            onClick = {
+                                showOverflowMenu = false
+                                onOpenMemory()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("إعدادات النموذج (Gemini)") },
+                            leadingIcon = { Icon(Icons.Default.Tune, contentDescription = null) },
+                            onClick = {
+                                showOverflowMenu = false
+                                onOpenSettings()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("مسح رسائل الجلسة الحالية") },
+                            leadingIcon = { Icon(Icons.Default.DeleteSweep, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                            onClick = {
+                                showOverflowMenu = false
+                                onClearChat()
+                            }
+                        )
+                    }
                 }
             }
         }

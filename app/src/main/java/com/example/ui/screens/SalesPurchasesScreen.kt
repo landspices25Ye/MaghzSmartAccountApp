@@ -1,12 +1,14 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,24 +21,18 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.Receipt
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warehouse
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -59,6 +55,10 @@ import com.example.data.model.InvoiceWithLines
 import com.example.data.model.PaymentStatus
 import com.example.ui.components.commerce.CreateInvoiceDialog
 import com.example.ui.components.commerce.InvoiceDetailsDialog
+import com.example.ui.components.common.ModernSearchFilterBar
+import com.example.ui.components.common.ModernSegmentedTabBar
+import com.example.ui.components.common.SegmentedTabItem
+import com.example.ui.theme.InfoCyan
 import com.example.ui.theme.MoneyDebtBlue
 import com.example.ui.theme.MoneyExpenseRed
 import com.example.ui.theme.MoneyGold
@@ -97,6 +97,7 @@ fun SalesPurchasesScreen(
 
     var searchQuery by remember { mutableStateOf("") }
     var paymentFilter by remember { mutableStateOf<PaymentStatus?>(null) }
+    var isFilterExpanded by remember { mutableStateOf(false) }
     var createDialogType by remember { mutableStateOf<InvoiceType?>(null) }
     var selectedInvoiceForDetails by remember { mutableStateOf<InvoiceWithLines?>(null) }
 
@@ -123,12 +124,13 @@ fun SalesPurchasesScreen(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
             FloatingActionButton(
                 onClick = {
                     createDialogType = if (selectedTab == 0) InvoiceType.SALE else InvoiceType.PURCHASE
                 },
-                containerColor = if (selectedTab == 0) MoneyIncomeGreen else Color(0xFF0284C7),
+                containerColor = if (selectedTab == 0) MoneyIncomeGreen else InfoCyan,
                 contentColor = Color.White,
                 modifier = Modifier.testTag("create_invoice_fab")
             ) {
@@ -151,144 +153,150 @@ fun SalesPurchasesScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            TabRow(selectedTabIndex = selectedTab) {
-                Tab(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    modifier = Modifier.testTag("sales_tab_btn"),
-                    text = {
-                        Text(
-                            text = "فواتير المبيعات (${salesInvoices.size})",
-                            fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Normal
-                        )
-                    }
-                )
-                Tab(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    modifier = Modifier.testTag("purchases_tab_btn"),
-                    text = {
-                        Text(
-                            text = "فواتير المشتريات (${purchaseInvoices.size})",
-                            fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Normal
-                        )
-                    }
-                )
-            }
+            ModernSegmentedTabBar(
+                tabs = listOf(
+                    SegmentedTabItem(
+                        title = "فواتير المبيعات",
+                        icon = Icons.Default.Receipt,
+                        badgeCount = salesInvoices.size,
+                        testTag = "sales_tab_btn"
+                    ),
+                    SegmentedTabItem(
+                        title = "فواتير المشتريات",
+                        icon = Icons.Default.LocalShipping,
+                        badgeCount = purchaseInvoices.size,
+                        testTag = "purchases_tab_btn"
+                    )
+                ),
+                selectedIndex = selectedTab,
+                onTabSelected = { selectedTab = it }
+            )
 
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(horizontal = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Spacer(modifier = Modifier.height(4.dp))
-
-                // KPI Summary Strip
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    CommerceKpiTile(
-                        title = "إجمالي المبيعات",
-                        value = "${decimalFormat.format(totalSalesRevenue)} $currencySymbol",
-                        sub = "الربح: ${decimalFormat.format(totalSalesGrossProfit)} $currencySymbol",
-                        color = MoneyIncomeGreen,
-                        modifier = Modifier.weight(1f)
-                    )
-                    CommerceKpiTile(
-                        title = "إجمالي المشتريات",
-                        value = "${decimalFormat.format(totalPurchasesAmount)} $currencySymbol",
-                        sub = "متبقي آجل: ${decimalFormat.format(pendingCreditAmount)} $currencySymbol",
-                        color = Color(0xFF0284C7),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                // Quick Opposite Action Button + Search
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text("ابحث برقم الفاتورة، العميل/المورد، الصنف، المخزن...") },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = PrimaryGreen) },
-                    trailingIcon = {
-                        if (searchQuery.isNotBlank()) {
-                            IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Default.Clear, contentDescription = "مسح البحث")
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("invoices_search_input")
+                ModernSearchFilterBar(
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    placeholder = "ابحث برقم الفاتورة، العميل/المورد، الصنف، المخزن...",
+                    searchTestTag = "invoices_search_input",
+                    showFilterButton = true,
+                    activeFilterCount = if (paymentFilter != null) 1 else 0,
+                    isFilterExpanded = isFilterExpanded,
+                    onFilterClick = { isFilterExpanded = !isFilterExpanded }
                 )
 
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item {
-                        FilterChip(
-                            selected = paymentFilter == null,
-                            onClick = { paymentFilter = null },
-                            label = { Text("الكل (${activeInvoices.size})", fontSize = 11.sp) }
-                        )
-                    }
-                    PaymentStatus.entries.forEach { status ->
-                        item {
-                            FilterChip(
-                                selected = paymentFilter == status,
-                                onClick = { paymentFilter = if (paymentFilter == status) null else status },
-                                label = { Text(status.titleAr, fontSize = 11.sp) }
-                            )
+                AnimatedVisibility(visible = isFilterExpanded || paymentFilter != null) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            item {
+                                FilterChip(
+                                    selected = paymentFilter == null,
+                                    onClick = { paymentFilter = null },
+                                    label = { Text("الكل (${activeInvoices.size})", fontSize = 11.sp) }
+                                )
+                            }
+                            PaymentStatus.entries.forEach { status ->
+                                item {
+                                    FilterChip(
+                                        selected = paymentFilter == status,
+                                        onClick = { paymentFilter = if (paymentFilter == status) null else status },
+                                        label = { Text(status.titleAr, fontSize = 11.sp) }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
 
-                if (filteredInvoices.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(
-                                imageVector = if (selectedTab == 0) Icons.Default.Receipt else Icons.Default.LocalShipping,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.outline,
-                                modifier = Modifier.size(52.dp)
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(top = 2.dp, bottom = 84.dp)
+                ) {
+                    // Scrollable KPI Summary Header (frees space while browsing invoices)
+                    item(key = "commerce_kpi_summary") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CommerceKpiTile(
+                                title = "إجمالي المبيعات",
+                                value = "${decimalFormat.format(totalSalesRevenue)} $currencySymbol",
+                                sub = "الربح: ${decimalFormat.format(totalSalesGrossProfit)} $currencySymbol",
+                                color = MoneyIncomeGreen,
+                                modifier = Modifier.weight(1f)
                             )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text(
-                                text = if (selectedTab == 0) "لا توجد فواتير مبيعات مسجلة بعد" else "لا توجد فواتير مشتريات مسجلة بعد",
-                                fontWeight = FontWeight.Bold
+                            CommerceKpiTile(
+                                title = "إجمالي المشتريات",
+                                value = "${decimalFormat.format(totalPurchasesAmount)} $currencySymbol",
+                                sub = "متبقي آجل: ${decimalFormat.format(pendingCreditAmount)} $currencySymbol",
+                                color = InfoCyan,
+                                modifier = Modifier.weight(1f)
                             )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "أصدر فاتورة جديدة بالضغط على الزر أدناه أو عبر المحاسب الذكي",
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.outline
-                            )
-                            Spacer(modifier = Modifier.height(12.dp))
-                            OutlinedButton(
-                                onClick = {
-                                    createDialogType = if (selectedTab == 0) InvoiceType.SALE else InvoiceType.PURCHASE
-                                }
-                            ) {
-                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(if (selectedTab == 0) "إصدار أول فاتورة بيع" else "تسجيل أول فاتورة شراء")
-                            }
                         }
                     }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(bottom = 84.dp)
-                    ) {
+
+                    if (filteredInvoices.isEmpty()) {
+                        item(key = "empty_invoices_state") {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surface,
+                                shape = RoundedCornerShape(16.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 24.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Icon(
+                                        imageVector = if (selectedTab == 0) Icons.Default.Receipt else Icons.Default.LocalShipping,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.outline,
+                                        modifier = Modifier.size(48.dp)
+                                    )
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Text(
+                                        text = if (selectedTab == 0) "لا توجد فواتير مبيعات مسجلة بعد" else "لا توجد فواتير مشتريات مسجلة بعد",
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = "أصدر فاتورة جديدة بالضغط على الزر أدناه أو عبر المحاسب الذكي",
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.outline
+                                    )
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    OutlinedButton(
+                                        onClick = {
+                                            createDialogType = if (selectedTab == 0) InvoiceType.SALE else InvoiceType.PURCHASE
+                                        }
+                                    ) {
+                                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(if (selectedTab == 0) "إصدار أول فاتورة بيع" else "تسجيل أول فاتورة شراء")
+                                    }
+                                }
+                            }
+                        }
+                    } else {
                         items(filteredInvoices, key = { it.invoice.id }) { item ->
                             InvoiceCardItem(
                                 item = item,
@@ -344,14 +352,15 @@ private fun CommerceKpiTile(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        color = color.copy(alpha = 0.1f),
+        color = color.copy(alpha = 0.09f),
         shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.25f)),
         modifier = modifier
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(modifier = Modifier.padding(11.dp)) {
             Text(title, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(modifier = Modifier.height(2.dp))
-            Text(value, fontSize = 15.sp, fontWeight = FontWeight.Black, color = color, maxLines = 1)
+            Text(value, fontSize = 14.5.sp, fontWeight = FontWeight.Black, color = color, maxLines = 1)
             Text(sub, fontSize = 10.sp, color = MaterialTheme.colorScheme.outline, maxLines = 1)
         }
     }
@@ -367,7 +376,7 @@ private fun InvoiceCardItem(
 ) {
     val inv = item.invoice
     val isSale = inv.type == InvoiceType.SALE
-    val accent = if (isSale) MoneyIncomeGreen else Color(0xFF0284C7)
+    val accent = if (isSale) MoneyIncomeGreen else InfoCyan
     val payBadgeColor = when (inv.paymentStatus) {
         PaymentStatus.CASH -> PrimaryGreen
         PaymentStatus.CREDIT -> MoneyExpenseRed
@@ -382,7 +391,8 @@ private fun InvoiceCardItem(
             .testTag("invoice_card_${inv.id}"),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp)
     ) {
         Column(
             modifier = Modifier

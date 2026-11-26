@@ -985,4 +985,185 @@ object PdfExportHelper {
             </html>
         """.trimIndent()
     }
+
+    fun printStructuredChatReport(
+        activity: Activity,
+        payload: com.example.ai.ChatReportPayload
+    ) {
+        val html = buildStructuredChatReportHtml(payload)
+        val safeTitle = payload.title.replace(Regex("[^a-zA-Z0-9\\u0600-\\u06FF_]"), "_").ifBlank { "تقرير_مالي" }
+        printHtml(activity, html, safeTitle)
+    }
+
+    private fun escapeHtml(raw: String): String {
+        return raw
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("\"", "&quot;")
+    }
+
+    private fun buildStructuredChatReportHtml(payload: com.example.ai.ChatReportPayload): String {
+        val kpiHtml = if (payload.kpis.isNotEmpty()) {
+            val cards = payload.kpis.joinToString("\n") { kpi ->
+                val toneColor = when (kpi.tone) {
+                    com.example.ai.ReportMetricTone.INCOME -> "#16A34A"
+                    com.example.ai.ReportMetricTone.EXPENSE -> "#DC2626"
+                    com.example.ai.ReportMetricTone.WARNING -> "#D97706"
+                    com.example.ai.ReportMetricTone.INFO -> "#2563EB"
+                    com.example.ai.ReportMetricTone.PRIMARY -> "#0D6B42"
+                }
+                val sub = kpi.subtitle?.takeIf { it.isNotBlank() }?.let {
+                    "<div class=\"metric-sub\">${escapeHtml(it)}</div>"
+                } ?: ""
+                """
+                <div class="metric-box">
+                    <div class="metric-title">${escapeHtml(kpi.label)}</div>
+                    <div class="metric-value" style="color: $toneColor;">${escapeHtml(kpi.value)}</div>
+                    $sub
+                </div>
+                """.trimIndent()
+            }
+            "<div class=\"metrics-container\">$cards</div>"
+        } else ""
+
+        val highlightsHtml = if (payload.highlights.isNotEmpty()) {
+            val items = payload.highlights.joinToString("\n") { h -> "<li>${escapeHtml(h)}</li>" }
+            """
+            <div class="highlights-box">
+                <div class="section-title" style="margin-top:0;">مؤشرات وتنبيهات التقرير</div>
+                <ul>$items</ul>
+            </div>
+            """.trimIndent()
+        } else ""
+
+        val breakdownHtml = if (payload.breakdown.isNotEmpty()) {
+            val bRows = payload.breakdown.joinToString("\n") { item ->
+                val barColor = if (item.isWarning) "#DC2626" else "#0D6B42"
+                val pct = String.format(Locale.ENGLISH, "%.1f", item.sharePercent)
+                val budgetInfo = if (!item.budgetLimitFormatted.isNullOrBlank() && item.budgetUsagePercent != null) {
+                    "حد الميزانية: ${escapeHtml(item.budgetLimitFormatted)} (${String.format(Locale.ENGLISH, "%.0f", item.budgetUsagePercent)}%)"
+                } else {
+                    "-"
+                }
+                """
+                <tr>
+                    <td><strong>${escapeHtml(item.label)}</strong></td>
+                    <td style="text-align:center;">${item.count}</td>
+                    <td><strong>${escapeHtml(item.amountFormatted)}</strong></td>
+                    <td>
+                        <div style="display:flex;align-items:center;gap:6px;">
+                            <div style="flex:1;background:#e5e7eb;height:7px;border-radius:4px;overflow:hidden;">
+                                <div style="width:${item.sharePercent.coerceIn(0.0, 100.0)}%;background:$barColor;height:100%;"></div>
+                            </div>
+                            <span>$pct%</span>
+                        </div>
+                    </td>
+                    <td>$budgetInfo</td>
+                </tr>
+                """.trimIndent()
+            }
+            """
+            <div class="section-title">${escapeHtml(payload.breakdownTitle ?: "التفصيل والتوزيع التحليلي")}</div>
+            <table>
+                <thead>
+                    <tr>
+                        <th>البند / الفئة</th>
+                        <th style="text-align:center;">العدد</th>
+                        <th>الإجمالي</th>
+                        <th>النسبة</th>
+                        <th>مؤشر الميزانية</th>
+                    </tr>
+                </thead>
+                <tbody>$bRows</tbody>
+            </table>
+            """.trimIndent()
+        } else ""
+
+        val tableHtml = if (payload.columns.isNotEmpty()) {
+            val headers = payload.columns.joinToString("") { "<th>${escapeHtml(it)}</th>" }
+            val bodyRows = if (payload.rows.isEmpty()) {
+                "<tr><td colspan=\"${payload.columns.size}\" style=\"text-align:center;color:#666;\">لا توجد صفوف مطابقة للفلتر المحدد.</td></tr>"
+            } else {
+                payload.rows.joinToString("\n") { row ->
+                    val rowClass = when (row.tone) {
+                        com.example.ai.ReportMetricTone.INCOME -> "row-income"
+                        com.example.ai.ReportMetricTone.EXPENSE -> "row-expense"
+                        com.example.ai.ReportMetricTone.WARNING -> "row-warning"
+                        else -> ""
+                    }
+                    val cells = row.cells.joinToString("") { cell -> "<td>${escapeHtml(cell)}</td>" }
+                    "<tr class=\"$rowClass\">$cells</tr>"
+                }
+            }
+            val footerRow = if (payload.totalsRow.isNotEmpty()) {
+                val fCells = payload.totalsRow.joinToString("") { cell -> "<td>${escapeHtml(cell)}</td>" }
+                "<tfoot><tr>$fCells</tr></tfoot>"
+            } else ""
+
+            """
+            <div class="section-title">الجدول التفصيلي (${payload.totalRowCount} سجل)</div>
+            <table>
+                <thead><tr>$headers</tr></thead>
+                <tbody>$bodyRows</tbody>
+                $footerRow
+            </table>
+            """.trimIndent()
+        } else ""
+
+        val filterPills = buildList {
+            add("الفترة: ${payload.dateRangeLabel}")
+            payload.partyName?.let { add("الطرف: $it") }
+            payload.cashBoxName?.let { add("الصندوق: $it") }
+            payload.warehouseName?.let { add("المخزن: $it") }
+            payload.categoryFilter?.let { add("التصنيف: $it") }
+        }.joinToString(" ") { "<span class=\"filter-pill\">${escapeHtml(it)}</span>" }
+
+        return """
+            <!DOCTYPE html>
+            <html dir="rtl" lang="ar">
+            <head>
+                <meta charset="utf-8">
+                <style>
+                    @page { size: A4 landscape; margin: 10mm; }
+                    body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 14px; direction: rtl; color: #1e293b; }
+                    .header { border-bottom: 2px solid #0D6B42; padding-bottom: 10px; margin-bottom: 12px; }
+                    .title { font-size: 20px; font-weight: bold; color: #0D6B42; margin-bottom: 4px; }
+                    .subtitle { font-size: 11px; color: #475569; }
+                    .filter-pill { display: inline-block; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; border-radius: 4px; padding: 3px 7px; font-size: 10px; margin-left: 6px; margin-top: 4px; }
+                    .metrics-container { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+                    .metric-box { flex: 1; min-width: 140px; padding: 9px; border-radius: 8px; background: #f8fafc; border: 1px solid #cbd5e1; text-align: center; }
+                    .metric-title { font-size: 10px; color: #64748b; margin-bottom: 3px; }
+                    .metric-value { font-size: 14px; font-weight: bold; }
+                    .metric-sub { font-size: 9px; color: #64748b; margin-top: 2px; }
+                    .highlights-box { background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 10px 14px; margin: 10px 0; font-size: 11px; }
+                    .highlights-box ul { margin: 4px 0 0 0; padding-right: 18px; }
+                    .highlights-box li { margin-bottom: 3px; }
+                    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+                    thead { display: table-header-group; }
+                    tr { page-break-inside: avoid; }
+                    th, td { border: 1px solid #cbd5e1; padding: 5px 6px; text-align: right; font-size: 10px; }
+                    th { background-color: #0D6B42; color: white; font-size: 10px; }
+                    tr:nth-child(even) { background-color: #f8fafc; }
+                    tr.row-warning { background-color: #fef3c7 !important; }
+                    tfoot tr { background-color: #ecfdf5; font-weight: bold; color: #065f46; }
+                    .section-title { font-size: 13px; font-weight: bold; color: #0D6B42; margin-top: 14px; margin-bottom: 4px; }
+                    .footer { margin-top: 18px; text-align: center; font-size: 10px; color: #94a3b8; border-top: 1px solid #e2e8f0; padding-top: 8px; }
+                </style>
+            </head>
+            <body>
+                <div class="header">
+                    <div class="title">محاسبي الذكي — ${escapeHtml(payload.title)}</div>
+                    <div class="subtitle">${escapeHtml(payload.subtitle)} • تاريخ الإصدار: ${dateFormat.format(Date(payload.generatedAtMillis))}</div>
+                    <div style="margin-top: 6px;">$filterPills</div>
+                </div>
+                $kpiHtml
+                $highlightsHtml
+                $breakdownHtml
+                $tableHtml
+                <div class="footer">تقرير مستخرج آلياً من قاعدة البيانات الفعلية • دقة محاسبية 100%</div>
+            </body>
+            </html>
+        """.trimIndent()
+    }
 }

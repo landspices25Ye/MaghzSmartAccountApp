@@ -13,11 +13,20 @@ interface AiChatMessageDao {
     @Query("SELECT * FROM ai_chat_messages ORDER BY timestamp ASC")
     fun getAllMessagesFlow(): Flow<List<AiChatMessageEntity>>
 
+    @Query("SELECT * FROM ai_chat_messages WHERE sessionId = :sessionId ORDER BY timestamp ASC")
+    fun getMessagesForSessionFlow(sessionId: String): Flow<List<AiChatMessageEntity>>
+
     @Query("SELECT * FROM ai_chat_messages ORDER BY timestamp ASC")
     suspend fun getAllMessages(): List<AiChatMessageEntity>
 
+    @Query("SELECT * FROM ai_chat_messages WHERE sessionId = :sessionId ORDER BY timestamp ASC")
+    suspend fun getMessagesForSession(sessionId: String): List<AiChatMessageEntity>
+
     @Query("SELECT * FROM ai_chat_messages ORDER BY timestamp DESC LIMIT :limit")
     suspend fun getRecentMessages(limit: Int): List<AiChatMessageEntity>
+
+    @Query("SELECT * FROM ai_chat_messages WHERE sessionId = :sessionId ORDER BY timestamp DESC LIMIT :limit")
+    suspend fun getRecentMessagesForSession(sessionId: String, limit: Int): List<AiChatMessageEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(message: AiChatMessageEntity)
@@ -31,9 +40,15 @@ interface AiChatMessageDao {
     @Query("DELETE FROM ai_chat_messages WHERE id = :id")
     suspend fun deleteById(id: String)
 
+    @Query("DELETE FROM ai_chat_messages WHERE sessionId = :sessionId")
+    suspend fun deleteMessagesForSession(sessionId: String)
+
     @Query("DELETE FROM ai_chat_messages")
     suspend fun clearAll()
 
     @Query("SELECT COUNT(*) FROM ai_chat_messages")
     suspend fun getMessageCount(): Int
+
+    @Query("SELECT COUNT(*) FROM ai_chat_messages WHERE sessionId = :sessionId")
+    suspend fun getMessageCountForSession(sessionId: String): Int
 }

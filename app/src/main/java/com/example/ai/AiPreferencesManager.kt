@@ -24,6 +24,7 @@ class AiPreferencesManager(context: Context) {
         private const val KEY_SELECTED_MODEL = "selected_gemini_model"
         private const val KEY_USE_CUSTOM_KEY = "use_custom_api_key"
         private const val KEY_TEMPERATURE = "ai_temperature"
+        private const val KEY_ACTIVE_CHAT_SESSION_ID = "active_chat_session_id"
 
         const val DEFAULT_MODEL = "gemini-3.5-flash"
         const val DEFAULT_TEMPERATURE = 0.1f
@@ -127,5 +128,13 @@ class AiPreferencesManager(context: Context) {
         prefs.edit().remove(KEY_CUSTOM_API_KEY).putBoolean(KEY_USE_CUSTOM_KEY, false).apply()
         _customApiKey.value = ""
         _useCustomKey.value = false
+    }
+
+    fun getActiveChatSessionId(): String {
+        return prefs.getString(KEY_ACTIVE_CHAT_SESSION_ID, "") ?: ""
+    }
+
+    fun setActiveChatSessionId(sessionId: String) {
+        prefs.edit().putString(KEY_ACTIVE_CHAT_SESSION_ID, sessionId).apply()
     }
 }

@@ -160,8 +160,26 @@ class AccountingAssistant(
                 activeMemories = activeMemories,
                 availableProducts = productNames,
                 availableWarehouses = warehouseNames,
-                defaultWarehouseName = defaultWarehouse.name
+                defaultWarehouseName = defaultWarehouse.name,
+                availableParties = partyNames,
+                availableCashBoxes = boxNames
             )
+        } else if (intent.action in listOf("CHAT", "ADVICE", "QUESTION")) {
+            val localInquiry = LocalAccountingNLP.parse(
+                input = expandedInput,
+                defaultCurrencySymbol = defaultCurrencySymbol,
+                defaultCashBoxName = defaultBox.name,
+                availableCategories = categoryNames,
+                activeMemories = activeMemories,
+                availableProducts = productNames,
+                availableWarehouses = warehouseNames,
+                defaultWarehouseName = defaultWarehouse.name,
+                availableParties = partyNames,
+                availableCashBoxes = boxNames
+            )
+            if (localInquiry.action in listOf("REPORT", "QUERY", "INVENTORY_QUERY", "AUDIT", "FINANCIAL_STATEMENTS", "TRIAL_BALANCE")) {
+                intent = localInquiry
+            }
         }
 
         val resolvedIntent = SessionContextResolver.applyContextFallback(intent, expandedInput, sessionContext)
@@ -288,58 +306,34 @@ class AccountingAssistant(
             )
         }
 
-        // 3. Financial Query or Advice
-        if (intent.action == "QUERY" || intent.action == "ADVICE") {
-            val replyText = if (intent.replyMessage.isNotBlank() && !intent.replyMessage.contains("استعلام عن الأرصدة والموقف")) {
-                intent.replyMessage
-            } else {
-                val totalCash = existingBoxes.sumOf { it.balance }
-                val totalReceivables = existingParties.filter { it.type == PartyType.CUSTOMER && it.balance > 0 }.sumOf { it.balance }
-                val totalPayables = existingParties.filter { it.type == PartyType.SUPPLIER && it.balance > 0 }.sumOf { it.balance }
-                val netWorth = totalCash + totalReceivables - totalPayables
-
-                """
-                📊 ملخص موقفك المالي الحالي:
-                💰 النقدية في الصناديق: ${currencyFormat.format(totalCash)} $defaultCurrencySymbol
-                🟢 ما لك عند العملاء: ${currencyFormat.format(totalReceivables)} $defaultCurrencySymbol
-                🔴 ما عليك للموردين: ${currencyFormat.format(totalPayables)} $defaultCurrencySymbol
-                ⚖️ صافي القيمة المالية: ${currencyFormat.format(netWorth)} $defaultCurrencySymbol
-                """.trimIndent()
+        // 3. Financial Advice vs Deterministic Balance/Summary Query
+        if (intent.action == "ADVICE") {
+            val replyText = intent.replyMessage.ifBlank {
+                "💡 نصيحة محاسبية: حافظ على مطابقة الصندوق أسبوعياً ومراجعة ذمم العملاء المتأخرة بانتظام."
             }
             return AssistantResult(
                 reply = replyText,
                 isSuccess = true,
                 learnedMemory = savedMemoryFact,
-                actionType = intent.action
+                actionType = "ADVICE"
             )
         }
 
-        // 3.1 Comprehensive Audit Engine (التدقيق المالي الشامل وكشف الأخطاء)
-        if (intent.action == "AUDIT") {
-            val auditResult = repository.runAudit()
-            val auditStatus = if (auditResult.isBalanced) "✅ ميزان المراجعة متوازن تماماً (${currencyFormat.format(auditResult.totalDebit)} $defaultCurrencySymbol)" else "⚠️ فارق غير متوازن: ${currencyFormat.format(auditResult.debitCreditDifference)} $defaultCurrencySymbol"
-            val anomalyText = if (auditResult.anomalies.isEmpty()) {
-                "🎉 الفحص المالي ممتاز: لا توجد أي أخطاء أو شذوذ حسابي أو صناديق مكشوفة!"
-            } else {
-                "🔍 تم رصد الملاحظات التالية:\n" + auditResult.anomalies.mapIndexed { idx, an ->
-                    "${idx + 1}. [${an.severity.titleAr}] ${an.title}:\n   ${an.description}\n   💡 الإجراء المقترح: ${an.suggestedFix}"
-                }.joinToString("\n\n")
-            }
-            val auditReply = """
-                📋 تقرير التدقيق المالي الآلي (Audit Report):
-                • الصناديق المفحوصة: ${auditResult.totalCashBoxesChecked}
-                • الأطراف (العملاء والموردين): ${auditResult.totalPartiesChecked}
-                • الحركات التشغيلية: ${auditResult.totalTransactionsAudited}
-                • القيود المحاسبية المزدوجة: ${auditResult.totalJournalEntriesAudited}
-                • توازن دفتر اليومية: $auditStatus
-
-                $anomalyText
-            """.trimIndent()
-            return AssistantResult(
-                reply = auditReply,
-                isSuccess = true,
-                learnedMemory = savedMemoryFact,
-                actionType = "AUDIT"
+        if (intent.action == "QUERY" || intent.action == "AUDIT" ||
+            intent.action == "FINANCIAL_STATEMENTS" || intent.action == "TRIAL_BALANCE"
+        ) {
+            return executeRichReport(
+                intent = intent,
+                rawInput = trimmed,
+                repository = repository,
+                existingParties = existingParties,
+                existingBoxes = existingBoxes,
+                existingCategories = existingCategories,
+                resolvedProducts = resolvedProducts,
+                resolvedWarehouses = resolvedWarehouses,
+                resolvedStocks = resolvedStocks,
+                defaultCurrencySymbol = defaultCurrencySymbol,
+                savedMemoryFact = savedMemoryFact
             )
         }
 
@@ -359,27 +353,6 @@ class AccountingAssistant(
                 isSuccess = true,
                 learnedMemory = savedMemoryFact,
                 actionType = "RECONCILE"
-            )
-        }
-
-        // 3.3 Financial Statements (القوائم المالية وميزان المراجعة)
-        if (intent.action == "FINANCIAL_STATEMENTS" || intent.action == "TRIAL_BALANCE") {
-            val summary = repository.getFinancialSummary()
-            val statementsReply = """
-                📊 القوائم والتقارير المالية (نظام القيد المزدوج):
-                • إجمالي الأصول المتداولة: ${currencyFormat.format(summary.totalAssets)} $defaultCurrencySymbol
-                • إجمالي الخصوم والالتزامات: ${currencyFormat.format(summary.totalLiabilities)} $defaultCurrencySymbol
-                • رأس المال العامل (الأصول - الخصوم): ${currencyFormat.format(summary.workingCapital)} $defaultCurrencySymbol
-                • الإيرادات والمبيعات: ${currencyFormat.format(summary.totalRevenue)} $defaultCurrencySymbol
-                • المصروفات التشغيلية: ${currencyFormat.format(summary.totalExpenses)} $defaultCurrencySymbol
-                • صافي الربح / الخسارة: ${currencyFormat.format(summary.netProfit)} $defaultCurrencySymbol
-                • نسبة السيولة والتغطية: ${String.format("%.2f", summary.liquidityRatio)}
-            """.trimIndent()
-            return AssistantResult(
-                reply = statementsReply,
-                isSuccess = true,
-                learnedMemory = savedMemoryFact,
-                actionType = "REPORT"
             )
         }
 
@@ -424,15 +397,18 @@ class AccountingAssistant(
                 )
             }
             "INVENTORY_QUERY" -> {
-                return SalesInventoryAssistantHelper.handleInventoryQuery(
+                return executeRichReport(
                     intent = intent,
+                    rawInput = trimmed,
                     repository = repository,
-                    existingProducts = resolvedProducts,
-                    existingWarehouses = resolvedWarehouses,
-                    existingWarehouseStocks = resolvedStocks,
+                    existingParties = existingParties,
+                    existingBoxes = existingBoxes,
+                    existingCategories = existingCategories,
+                    resolvedProducts = resolvedProducts,
+                    resolvedWarehouses = resolvedWarehouses,
+                    resolvedStocks = resolvedStocks,
                     defaultCurrencySymbol = defaultCurrencySymbol,
-                    savedMemoryFact = savedMemoryFact,
-                    fmt = currencyFormat
+                    savedMemoryFact = savedMemoryFact
                 )
             }
         }
@@ -848,202 +824,21 @@ class AccountingAssistant(
             }
         }
 
-        // 3.5 Financial Report Generation (Daily Summary, Party Statement, Cash in Hand, Custom)
+        // 3.5 Deterministic In-Chat Rich Reports Engine
         if (intent.action == "REPORT") {
-            when (intent.reportType) {
-                "DAILY" -> {
-                    val cal = java.util.Calendar.getInstance().apply {
-                        set(java.util.Calendar.HOUR_OF_DAY, 0)
-                        set(java.util.Calendar.MINUTE, 0)
-                        set(java.util.Calendar.SECOND, 0)
-                        set(java.util.Calendar.MILLISECOND, 0)
-                    }
-                    val startOfDay = cal.timeInMillis
-                    val endOfDay = System.currentTimeMillis()
-                    val dailyTx = repository.getTransactionsBetween(startOfDay, endOfDay)
-                    val totalIn = dailyTx.filter { it.type == TransactionType.CUSTOMER_RECEIPT || it.type == TransactionType.INCOME || it.type == TransactionType.PRODUCT_SALE }.sumOf { it.amount }
-                    val totalOut = dailyTx.filter { it.type == TransactionType.SUPPLIER_PAYMENT || it.type == TransactionType.EXPENSE || it.type == TransactionType.PRODUCT_PURCHASE }.sumOf { it.amount }
-                    val net = totalIn - totalOut
-
-                    val reportAction = com.example.ui.viewmodel.ChatReportAction(
-                        reportType = "DAILY",
-                        reportTitle = "تقرير حركة اليوم",
-                        totalIn = totalIn,
-                        totalOut = totalOut,
-                        netBalance = net,
-                        count = dailyTx.size
-                    )
-
-                    val replyText = """
-                        📊 **تقرير ملخص حركة اليوم:**
-                        🟢 إجمالي المقبوضات (+): ${currencyFormat.format(totalIn)} $defaultCurrencySymbol
-                        🔴 إجمالي المدفوعات والمصروفات (-): ${currencyFormat.format(totalOut)} $defaultCurrencySymbol
-                        ⚖️ صافي حركة اليوم: ${currencyFormat.format(net)} $defaultCurrencySymbol
-                        📝 عدد الحركات المنفذة اليوم: ${dailyTx.size} عملية
-
-                        💡 يمكنك الآن استخراج التقرير وتصديره فوراً بصيغة PDF للطباعة أو Excel (CSV) من الأزرار التفاعلية أدناه:
-                    """.trimIndent()
-
-                    return AssistantResult(
-                        reply = replyText,
-                        isSuccess = true,
-                        learnedMemory = savedMemoryFact,
-                        actionType = reportAction.toActionTypeString()
-                    )
-                }
-
-                "PARTY" -> {
-                    val matchedParty = if (!intent.partyName.isNullOrBlank()) {
-                        existingParties.firstOrNull { it.name.contains(intent.partyName, ignoreCase = true) }
-                    } else existingParties.firstOrNull()
-
-                    if (matchedParty != null) {
-                        val partyTx = repository.getTransactionsForParty(matchedParty.id)
-                        val isCustomer = matchedParty.type == PartyType.CUSTOMER
-                        var totalDebit = 0.0
-                        var totalCredit = 0.0
-
-                        partyTx.forEach { tx ->
-                            if (isCustomer) {
-                                when (tx.type) {
-                                    TransactionType.CUSTOMER_NEW_DEBIT, TransactionType.INCOME -> totalDebit += tx.amount
-                                    TransactionType.CUSTOMER_RECEIPT -> totalCredit += tx.amount
-                                    TransactionType.SETTLEMENT -> {
-                                        if (tx.amount >= 0) totalDebit += tx.amount else totalCredit += -tx.amount
-                                    }
-                                    else -> totalDebit += tx.amount
-                                }
-                            } else {
-                                when (tx.type) {
-                                    TransactionType.SUPPLIER_NEW_CREDIT, TransactionType.EXPENSE -> totalCredit += tx.amount
-                                    TransactionType.SUPPLIER_PAYMENT -> totalDebit += tx.amount
-                                    TransactionType.SETTLEMENT -> {
-                                        if (tx.amount >= 0) totalCredit += tx.amount else totalDebit += -tx.amount
-                                    }
-                                    else -> totalCredit += tx.amount
-                                }
-                            }
-                        }
-
-                        val role = if (isCustomer) "العميل" else "المورد"
-                        val balanceSide = if (isCustomer) {
-                            if (matchedParty.balance >= 0) "دين عليه (لنا عنده)" else "دين له (علينا له)"
-                        } else {
-                            if (matchedParty.balance >= 0) "دين له (علينا له)" else "دين عليه (لنا عنده)"
-                        }
-                        val balanceDesc = "${currencyFormat.format(Math.abs(matchedParty.balance))} $defaultCurrencySymbol ($balanceSide)"
-
-                        val reportAction = com.example.ui.viewmodel.ChatReportAction(
-                            reportType = "PARTY",
-                            reportTitle = "كشف حساب $role: ${matchedParty.name}",
-                            partyId = matchedParty.id,
-                            partyName = matchedParty.name,
-                            totalIn = totalDebit,
-                            totalOut = totalCredit,
-                            netBalance = matchedParty.balance,
-                            count = partyTx.size
-                        )
-
-                        val replyText = """
-                            👤 **كشف حساب $role: ${matchedParty.name}**
-                            🟢 إجمالي مدين (عليه): ${currencyFormat.format(totalDebit)} $defaultCurrencySymbol
-                            🔴 إجمالي دائن (له): ${currencyFormat.format(totalCredit)} $defaultCurrencySymbol
-                            ⚖️ الرصيد الصافي: $balanceDesc
-                            📝 إجمالي الحركات المسجلة: ${partyTx.size} حركة
-                            ${if (matchedParty.phone.isNotBlank()) "📞 رقم التواصل: ${matchedParty.phone}" else ""}
-
-                            💡 تم تجهيز كشف الحساب التفصيلي، يمكنك تصديره ومشاركته فوراً بملف PDF رسمي أو جدول Excel من الأزرار أدناه:
-                        """.trimIndent()
-
-                        return AssistantResult(
-                            reply = replyText,
-                            isSuccess = true,
-                            learnedMemory = savedMemoryFact,
-                            actionType = reportAction.toActionTypeString()
-                        )
-                    } else {
-                        val replyText = "لم أجد طرفاً مطابقاً بالاسم المطلوب، يرجى كتابة اسم العميل أو المورد بدقة، أو اختر من القائمة لتصدير كشف حسابه."
-                        return AssistantResult(
-                            reply = replyText,
-                            isSuccess = true,
-                            learnedMemory = savedMemoryFact,
-                            actionType = "CHAT"
-                        )
-                    }
-                }
-
-                "CASH" -> {
-                    val matchedBox = existingBoxes.firstOrNull { !intent.cashBoxName.isNullOrBlank() && it.name.contains(intent.cashBoxName, ignoreCase = true) } ?: defaultBox
-                    val boxTx = repository.getTransactionsForCashBox(matchedBox.id)
-                    val totalIn = boxTx.filter { it.type == TransactionType.CUSTOMER_RECEIPT || it.type == TransactionType.INCOME }.sumOf { it.amount }
-                    val totalOut = boxTx.filter { it.type == TransactionType.SUPPLIER_PAYMENT || it.type == TransactionType.EXPENSE }.sumOf { it.amount }
-
-                    val reportAction = com.example.ui.viewmodel.ChatReportAction(
-                        reportType = "CASH",
-                        reportTitle = "كشف نقدية ${matchedBox.name}",
-                        cashBoxId = matchedBox.id,
-                        cashBoxName = matchedBox.name,
-                        totalIn = totalIn,
-                        totalOut = totalOut,
-                        netBalance = matchedBox.balance,
-                        count = boxTx.size
-                    )
-
-                    val replyText = """
-                        💵 **كشف النقدية المتاحة في (${matchedBox.name}):**
-                        💰 الرصيد المتوفر حالياً: ${currencyFormat.format(matchedBox.balance)} $defaultCurrencySymbol
-                        🟢 إجمالي المقبوضات الواردة: ${currencyFormat.format(totalIn)} $defaultCurrencySymbol
-                        🔴 إجمالي المدفوعات الصادرة: ${currencyFormat.format(totalOut)} $defaultCurrencySymbol
-                        📝 عدد الحركات النقدية: ${boxTx.size} حركة
-
-                        💡 تم إعداد كشف النقدية وجاهز للتصدير والطباعة كـ PDF أو Excel عبر الأزرار أدناه:
-                    """.trimIndent()
-
-                    return AssistantResult(
-                        reply = replyText,
-                        isSuccess = true,
-                        learnedMemory = savedMemoryFact,
-                        actionType = reportAction.toActionTypeString()
-                    )
-                }
-
-                else -> {
-                    val allTx = repository.getAllTransactionsList()
-                    val totalIn = allTx.filter { it.type == TransactionType.CUSTOMER_RECEIPT || it.type == TransactionType.INCOME || it.type == TransactionType.PRODUCT_SALE }.sumOf { it.amount }
-                    val totalOut = allTx.filter { it.type == TransactionType.SUPPLIER_PAYMENT || it.type == TransactionType.EXPENSE || it.type == TransactionType.PRODUCT_PURCHASE }.sumOf { it.amount }
-                    val net = totalIn - totalOut
-                    val totalCash = existingBoxes.sumOf { it.balance }
-                    val totalReceivables = existingParties.filter { it.type == PartyType.CUSTOMER && it.balance > 0 }.sumOf { it.balance }
-                    val totalPayables = existingParties.filter { it.type == PartyType.SUPPLIER && it.balance > 0 }.sumOf { it.balance }
-
-                    val reportAction = com.example.ui.viewmodel.ChatReportAction(
-                        reportType = "CUSTOM",
-                        reportTitle = "التقرير المالي العام الشامل",
-                        totalIn = totalIn,
-                        totalOut = totalOut,
-                        netBalance = net,
-                        count = allTx.size
-                    )
-
-                    val replyText = """
-                        📑 **التقرير المالي العام الشامل:**
-                        💰 النقدية الإجمالية في الصناديق: ${currencyFormat.format(totalCash)} $defaultCurrencySymbol
-                        🟢 إجمالي ديون العملاء (ما لك): ${currencyFormat.format(totalReceivables)} $defaultCurrencySymbol
-                        🔴 إجمالي التزامات الموردين (ما عليك): ${currencyFormat.format(totalPayables)} $defaultCurrencySymbol
-                        ⚖️ صافي الموقف المالي: ${currencyFormat.format(totalCash + totalReceivables - totalPayables)} $defaultCurrencySymbol
-                        📝 إجمالي العمليات المسجلة: ${allTx.size} حركة
-
-                        💡 يمكنك تصدير هذا التقرير الشامل ومشاركته بملف PDF رسمي أو جدول Excel أدناه:
-                    """.trimIndent()
-
-                    return AssistantResult(
-                        reply = replyText,
-                        isSuccess = true,
-                        learnedMemory = savedMemoryFact,
-                        actionType = reportAction.toActionTypeString()
-                    )
-                }
-            }
+            return executeRichReport(
+                intent = intent,
+                rawInput = trimmed,
+                repository = repository,
+                existingParties = existingParties,
+                existingBoxes = existingBoxes,
+                existingCategories = existingCategories,
+                resolvedProducts = resolvedProducts,
+                resolvedWarehouses = resolvedWarehouses,
+                resolvedStocks = resolvedStocks,
+                defaultCurrencySymbol = defaultCurrencySymbol,
+                savedMemoryFact = savedMemoryFact
+            )
         }
 
         // 4. Executable Transaction
@@ -1301,6 +1096,40 @@ class AccountingAssistant(
             actionType = "BATCH_EXECUTION",
             batchItems = summary.executedItemResults,
             verificationReport = verificationReport
+        )
+    }
+
+    private suspend fun executeRichReport(
+        intent: ParsedAccountingIntent,
+        rawInput: String,
+        repository: AccountingRepository,
+        existingParties: List<Party>,
+        existingBoxes: List<CashBox>,
+        existingCategories: List<ExpenseCategory>,
+        resolvedProducts: List<Product>,
+        resolvedWarehouses: List<Warehouse>,
+        resolvedStocks: List<WarehouseStock>,
+        defaultCurrencySymbol: String,
+        savedMemoryFact: AiMemoryFact?
+    ): AssistantResult {
+        val reportRes = ChatReportEngine.executeReport(
+            intent = intent,
+            rawInput = rawInput,
+            repository = repository,
+            existingParties = existingParties,
+            existingBoxes = existingBoxes,
+            existingCategories = existingCategories,
+            existingProducts = resolvedProducts,
+            existingWarehouses = resolvedWarehouses,
+            existingWarehouseStocks = resolvedStocks,
+            defaultCurrencySymbol = defaultCurrencySymbol
+        )
+        return AssistantResult(
+            reply = reportRes.replyText,
+            partyName = reportRes.resolvedPartyName,
+            isSuccess = reportRes.isSuccess,
+            learnedMemory = savedMemoryFact,
+            actionType = reportRes.actionType
         )
     }
 }

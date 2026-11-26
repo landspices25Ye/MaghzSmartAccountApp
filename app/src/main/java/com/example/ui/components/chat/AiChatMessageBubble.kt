@@ -75,6 +75,7 @@ fun AiChatMessageBubble(
     defaultCurrencySymbol: String,
     batchItemsSnapshot: List<com.example.domain.BatchCommandItem>? = null,
     onOpenBatchInspector: ((List<com.example.domain.BatchCommandItem>) -> Unit)? = null,
+    onOpenTransactionById: ((Long) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -110,8 +111,9 @@ fun AiChatMessageBubble(
             Spacer(modifier = Modifier.width(8.dp))
         }
 
+        val bubbleMaxWidth = if (!isUser && message.reportAction?.payload != null) 340.dp else 310.dp
         Column(
-            modifier = Modifier.widthIn(max = 310.dp),
+            modifier = Modifier.widthIn(max = bubbleMaxWidth),
             horizontalAlignment = if (isUser) Alignment.End else Alignment.Start
         ) {
             Surface(
@@ -163,17 +165,25 @@ fun AiChatMessageBubble(
                         }
                     }
 
-                    // Interactive Report Export Card
+                    // Interactive Rich Report Card (or legacy summary fallback)
                     message.reportAction?.let { report ->
                         Spacer(modifier = Modifier.height(10.dp))
-                        ChatReportExportCard(
-                            report = report,
-                            context = context,
-                            parties = parties,
-                            cashBoxes = cashBoxes,
-                            transactions = transactions,
-                            currencySymbol = defaultCurrencySymbol
-                        )
+                        val structuredPayload = report.payload
+                        if (structuredPayload != null) {
+                            AiChatRichReportCard(
+                                payload = structuredPayload,
+                                onOpenTransactionById = onOpenTransactionById
+                            )
+                        } else {
+                            ChatReportExportCard(
+                                report = report,
+                                context = context,
+                                parties = parties,
+                                cashBoxes = cashBoxes,
+                                transactions = transactions,
+                                currencySymbol = defaultCurrencySymbol
+                            )
+                        }
                     }
 
                     // Batch Inspector Bridge for multi-command chat responses

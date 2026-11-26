@@ -58,16 +58,16 @@ fun DashboardHeroBanner(
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
+                .clip(RoundedCornerShape(20.dp))
                 .clickable { onNavigateToAi() }
                 .testTag("ai_assistant_hero_banner"),
-            shape = RoundedCornerShape(22.dp),
-            elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+            shape = RoundedCornerShape(20.dp),
+            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(136.dp)
+                    .height(116.dp)
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.img_dashboard_hero_1790549054953),
@@ -94,7 +94,7 @@ fun DashboardHeroBanner(
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -131,9 +131,10 @@ fun DashboardHeroBanner(
                         )
 
                         Text(
-                            text = "يتنبأ ببند المصروف والصندوق الافتراضي ويسجل المعاملات",
+                            text = "يسجل الفواتير والمخزون والتقارير الفورية بالذكاء الاصطناعي",
                             color = Color(0xEEFFFFFF),
-                            fontSize = 11.sp
+                            fontSize = 11.sp,
+                            maxLines = 1
                         )
                     }
 
@@ -141,17 +142,17 @@ fun DashboardHeroBanner(
                     IconButton(
                         onClick = onVoiceClick,
                         modifier = Modifier
-                            .size(50.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .background(Color(0xFF00C853))
-                            .shadow(6.dp, CircleShape)
+                            .shadow(4.dp, CircleShape)
                             .testTag("dashboard_hero_voice_button")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Mic,
                             contentDescription = "تسجيل بالصوت",
                             tint = Color.Black,
-                            modifier = Modifier.size(26.dp)
+                            modifier = Modifier.size(24.dp)
                         )
                     }
                 }
@@ -162,12 +163,12 @@ fun DashboardHeroBanner(
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(14.dp))
                 .clickable { onMemoryClick() }
                 .testTag("dashboard_memory_status_card"),
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = PrimaryGreen.copy(alpha = 0.08f)),
-            border = androidx.compose.foundation.BorderStroke(1.dp, PrimaryGreen.copy(alpha = 0.2f))
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = androidx.compose.foundation.BorderStroke(1.dp, PrimaryGreen.copy(alpha = 0.28f))
         ) {
             Row(
                 modifier = Modifier

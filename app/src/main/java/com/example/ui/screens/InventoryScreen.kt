@@ -1,13 +1,15 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,14 +23,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Balance
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.LocalShipping
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material.icons.filled.Warehouse
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -41,11 +44,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -64,16 +64,21 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.Product
 import com.example.data.model.Warehouse
+import com.example.ui.components.common.ModernSearchFilterBar
+import com.example.ui.components.common.ModernSegmentedTabBar
+import com.example.ui.components.common.SegmentedTabItem
 import com.example.ui.components.inventory.AddEditProductDialog
 import com.example.ui.components.inventory.AddEditWarehouseDialog
 import com.example.ui.components.inventory.ProductAdjustmentDialog
 import com.example.ui.components.inventory.ProductHistoryDialog
 import com.example.ui.components.inventory.ProductPurchaseDialog
 import com.example.ui.components.inventory.ProductSaleDialog
+import com.example.ui.components.inventory.WarehouseMovementsTab
 import com.example.ui.components.inventory.WarehouseTransferDialog
 import com.example.ui.components.inventory.WarehousesOverviewTab
-import com.example.ui.components.inventory.WarehouseMovementsTab
+import com.example.ui.theme.InfoCyan
 import com.example.ui.theme.MoneyExpenseRed
+import com.example.ui.theme.MoneyGold
 import com.example.ui.theme.MoneyIncomeGreen
 import com.example.ui.theme.PrimaryGreen
 import com.example.ui.viewmodel.AccountingViewModel
@@ -105,6 +110,7 @@ fun InventoryScreen(
     var selectedWarehouseFilterId by remember { mutableStateOf<Long?>(null) }
     var selectedStockFilter by remember { mutableStateOf("ALL") }
     var selectedCategoryFilter by remember { mutableStateOf("ALL") }
+    var isFilterExpanded by remember { mutableStateOf(false) }
 
     var showAddProductDialog by remember { mutableStateOf(false) }
     var productToEdit by remember { mutableStateOf<Product?>(null) }
@@ -125,6 +131,10 @@ fun InventoryScreen(
     }
 
     val warehouseNameMap = remember(warehouses) { warehouses.associate { it.id to it.name } }
+
+    val activeFilterCount = (if (selectedWarehouseFilterId != null) 1 else 0) +
+        (if (selectedStockFilter != "ALL") 1 else 0) +
+        (if (selectedCategoryFilter != "ALL") 1 else 0)
 
     fun displayQtyForProduct(p: Product): Double {
         val wId = selectedWarehouseFilterId ?: return p.quantity
@@ -153,6 +163,7 @@ fun InventoryScreen(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
             FloatingActionButton(
                 onClick = {
@@ -195,26 +206,30 @@ fun InventoryScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
-            TabRow(selectedTabIndex = activeTab) {
-                Tab(
-                    selected = activeTab == 0,
-                    onClick = { activeTab = 0 },
-                    modifier = Modifier.testTag("warehouses_tab_btn"),
-                    text = { Text("المخازن (${warehouses.size})", fontSize = 12.sp, fontWeight = if (activeTab == 0) FontWeight.Bold else FontWeight.Normal) }
-                )
-                Tab(
-                    selected = activeTab == 1,
-                    onClick = { activeTab = 1 },
-                    modifier = Modifier.testTag("products_tab_btn"),
-                    text = { Text("الأصناف (${products.size})", fontSize = 12.sp, fontWeight = if (activeTab == 1) FontWeight.Bold else FontWeight.Normal) }
-                )
-                Tab(
-                    selected = activeTab == 2,
-                    onClick = { activeTab = 2 },
-                    modifier = Modifier.testTag("movements_tab_btn"),
-                    text = { Text("التحويلات والحركات", fontSize = 12.sp, fontWeight = if (activeTab == 2) FontWeight.Bold else FontWeight.Normal) }
-                )
-            }
+            ModernSegmentedTabBar(
+                tabs = listOf(
+                    SegmentedTabItem(
+                        title = "المخازن",
+                        icon = Icons.Default.Warehouse,
+                        badgeCount = warehouses.size,
+                        testTag = "warehouses_tab_btn"
+                    ),
+                    SegmentedTabItem(
+                        title = "الأصناف",
+                        icon = Icons.Default.Inventory2,
+                        badgeCount = products.size,
+                        testTag = "products_tab_btn"
+                    ),
+                    SegmentedTabItem(
+                        title = "الحركات",
+                        icon = Icons.Default.CompareArrows,
+                        badgeCount = movements.size,
+                        testTag = "movements_tab_btn"
+                    )
+                ),
+                selectedIndex = activeTab,
+                onTabSelected = { activeTab = it }
+            )
 
             when (activeTab) {
                 0 -> WarehousesOverviewTab(
@@ -240,150 +255,311 @@ fun InventoryScreen(
                 1 -> Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .padding(horizontal = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    // Inventory KPI Summary
-                    Card(
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Surface(color = PrimaryGreen.copy(alpha = 0.12f), shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) {
-                                Column(modifier = Modifier.padding(8.dp)) {
-                                    Text("قيمة المخزون بالتكلفة", fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
-                                    Text("${decimalFormat.format(totalCostValue)} $currencySymbol", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = PrimaryGreen)
-                                }
-                            }
-                            Surface(color = MoneyIncomeGreen.copy(alpha = 0.12f), shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) {
-                                Column(modifier = Modifier.padding(8.dp)) {
-                                    Text("القيمة البيعية", fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
-                                    Text("${decimalFormat.format(totalSellingValue)} $currencySymbol", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MoneyIncomeGreen)
-                                }
-                            }
-                            Surface(
-                                color = if (lowStockCount > 0) MoneyExpenseRed.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.weight(0.8f)
-                            ) {
-                                Column(modifier = Modifier.padding(8.dp)) {
-                                    Text("النواقص", fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
-                                    Text(
-                                        text = if (lowStockCount > 0) "⚠️ $lowStockCount" else "سليم ✓",
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (lowStockCount > 0) MoneyExpenseRed else MoneyIncomeGreen
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = { Text("بحث باسم الصنف، الباركود، أو التصنيف...") },
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("inventory_search_bar"),
-                        shape = RoundedCornerShape(12.dp)
+                    ModernSearchFilterBar(
+                        query = searchQuery,
+                        onQueryChange = { searchQuery = it },
+                        placeholder = "بحث باسم الصنف، الباركود، التصنيف...",
+                        searchTestTag = "inventory_search_bar",
+                        showFilterButton = true,
+                        activeFilterCount = activeFilterCount,
+                        isFilterExpanded = isFilterExpanded,
+                        onFilterClick = { isFilterExpanded = !isFilterExpanded }
                     )
 
-                    // Warehouse filter strip
-                    if (warehouses.isNotEmpty()) {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            item {
-                                FilterChip(
-                                    selected = selectedWarehouseFilterId == null,
-                                    onClick = { selectedWarehouseFilterId = null },
-                                    label = { Text("كل المخازن", fontSize = 11.sp) }
-                                )
-                            }
-                            items(warehouses, key = { it.id }) { wh ->
-                                FilterChip(
-                                    selected = selectedWarehouseFilterId == wh.id,
-                                    onClick = { selectedWarehouseFilterId = if (selectedWarehouseFilterId == wh.id) null else wh.id },
-                                    label = { Text(wh.name, fontSize = 11.sp) }
-                                )
-                            }
-                        }
-                    }
-
-                    // Stock Filter Strip
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        item {
-                            FilterChip(
-                                selected = selectedStockFilter == "ALL",
-                                onClick = { selectedStockFilter = "ALL" },
-                                label = { Text("الكل (${products.size})", fontSize = 11.sp) }
-                            )
-                        }
-                        item {
-                            FilterChip(
-                                selected = selectedStockFilter == "AVAILABLE",
-                                onClick = { selectedStockFilter = "AVAILABLE" },
-                                label = { Text("متوفر", fontSize = 11.sp) },
-                                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MoneyIncomeGreen.copy(alpha = 0.2f), selectedLabelColor = MoneyIncomeGreen)
-                            )
-                        }
-                        item {
-                            FilterChip(
-                                selected = selectedStockFilter == "LOW_STOCK",
-                                onClick = { selectedStockFilter = "LOW_STOCK" },
-                                label = { Text("نواقص ⚠️", fontSize = 11.sp) },
-                                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Color(0xFFFEF3C7), selectedLabelColor = Color(0xFFD97706))
-                            )
-                        }
-                        item {
-                            FilterChip(
-                                selected = selectedStockFilter == "OUT_OF_STOCK",
-                                onClick = { selectedStockFilter = "OUT_OF_STOCK" },
-                                label = { Text("نفد ❌", fontSize = 11.sp) },
-                                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MoneyExpenseRed.copy(alpha = 0.2f), selectedLabelColor = MoneyExpenseRed)
-                            )
-                        }
-                    }
-
-                    if (categories.size > 2) {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            categories.forEach { cat ->
-                                FilterChip(
-                                    selected = selectedCategoryFilter == cat,
-                                    onClick = { selectedCategoryFilter = cat },
-                                    label = { Text(if (cat == "ALL") "جميع التصنيفات" else cat, fontSize = 10.sp) }
-                                )
-                            }
-                        }
-                    }
-
-                    if (filteredProducts.isEmpty()) {
-                        Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Icon(Icons.Default.Inventory2, contentDescription = null, modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.outline)
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = if (products.isEmpty()) "لا توجد منتجات مسجلة بعد. أضف منتجك الأول!" else "لا توجد أصناف تطابق معايير البحث.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.outline
-                                )
-                            }
-                        }
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxWidth().weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            contentPadding = PaddingValues(bottom = 84.dp)
+                    AnimatedVisibility(visible = isFilterExpanded) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (warehouses.isNotEmpty()) {
+                                    Text(
+                                        text = "المخزن",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        item {
+                                            FilterChip(
+                                                selected = selectedWarehouseFilterId == null,
+                                                onClick = { selectedWarehouseFilterId = null },
+                                                label = { Text("كل المخازن", fontSize = 11.sp) }
+                                            )
+                                        }
+                                        items(warehouses, key = { it.id }) { wh ->
+                                            FilterChip(
+                                                selected = selectedWarehouseFilterId == wh.id,
+                                                onClick = {
+                                                    selectedWarehouseFilterId = if (selectedWarehouseFilterId == wh.id) null else wh.id
+                                                },
+                                                label = { Text(wh.name, fontSize = 11.sp) }
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Text(
+                                    text = "حالة المخزون",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    item {
+                                        FilterChip(
+                                            selected = selectedStockFilter == "ALL",
+                                            onClick = { selectedStockFilter = "ALL" },
+                                            label = { Text("الكل (${products.size})", fontSize = 11.sp) }
+                                        )
+                                    }
+                                    item {
+                                        FilterChip(
+                                            selected = selectedStockFilter == "AVAILABLE",
+                                            onClick = { selectedStockFilter = "AVAILABLE" },
+                                            label = { Text("متوفر", fontSize = 11.sp) },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = MoneyIncomeGreen.copy(alpha = 0.2f),
+                                                selectedLabelColor = MoneyIncomeGreen
+                                            )
+                                        )
+                                    }
+                                    item {
+                                        FilterChip(
+                                            selected = selectedStockFilter == "LOW_STOCK",
+                                            onClick = { selectedStockFilter = "LOW_STOCK" },
+                                            label = { Text("نواقص", fontSize = 11.sp) },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = MoneyGold.copy(alpha = 0.2f),
+                                                selectedLabelColor = MoneyGold
+                                            )
+                                        )
+                                    }
+                                    item {
+                                        FilterChip(
+                                            selected = selectedStockFilter == "OUT_OF_STOCK",
+                                            onClick = { selectedStockFilter = "OUT_OF_STOCK" },
+                                            label = { Text("نفد", fontSize = 11.sp) },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = MoneyExpenseRed.copy(alpha = 0.2f),
+                                                selectedLabelColor = MoneyExpenseRed
+                                            )
+                                        )
+                                    }
+                                }
+
+                                if (categories.size > 2) {
+                                    Text(
+                                        text = "التصنيف",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        categories.forEach { cat ->
+                                            FilterChip(
+                                                selected = selectedCategoryFilter == cat,
+                                                onClick = { selectedCategoryFilter = cat },
+                                                label = { Text(if (cat == "ALL") "جميع التصنيفات" else cat, fontSize = 10.5.sp) }
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (activeFilterCount > 0) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End
+                                    ) {
+                                        TextButton(
+                                            onClick = {
+                                                selectedWarehouseFilterId = null
+                                                selectedStockFilter = "ALL"
+                                                selectedCategoryFilter = "ALL"
+                                            }
+                                        ) {
+                                            Icon(Icons.Default.Clear, contentDescription = null, modifier = Modifier.size(15.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("إعادة ضبط الفلاتر", fontSize = 11.5.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Slim active filters indicator when drawer is collapsed
+                    AnimatedVisibility(visible = !isFilterExpanded && activeFilterCount > 0) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val summaryParts = buildList {
+                                selectedWarehouseFilterId?.let { id ->
+                                    warehouseNameMap[id]?.let { add("المخزن: $it") }
+                                }
+                                if (selectedStockFilter != "ALL") {
+                                    add(
+                                        when (selectedStockFilter) {
+                                            "AVAILABLE" -> "متوفر"
+                                            "LOW_STOCK" -> "نواقص"
+                                            "OUT_OF_STOCK" -> "نفد"
+                                            else -> ""
+                                        }
+                                    )
+                                }
+                                if (selectedCategoryFilter != "ALL") add(selectedCategoryFilter)
+                            }
+                            Text(
+                                text = "تصفية: ${summaryParts.joinToString(" • ")}",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Medium
+                            )
+                            TextButton(
+                                onClick = {
+                                    selectedWarehouseFilterId = null
+                                    selectedStockFilter = "ALL"
+                                    selectedCategoryFilter = "ALL"
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text("مسح", fontSize = 11.sp)
+                            }
+                        }
+                    }
+
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(top = 2.dp, bottom = 84.dp)
+                    ) {
+                        // Scrollable Inventory KPI Summary inside LazyColumn
+                        item(key = "inventory_kpi_summary") {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Surface(
+                                        color = PrimaryGreen.copy(alpha = 0.1f),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Column(modifier = Modifier.padding(8.dp)) {
+                                            Text("قيمة التكلفة", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(
+                                                "${decimalFormat.format(totalCostValue)} $currencySymbol",
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = PrimaryGreen,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                    Surface(
+                                        color = MoneyIncomeGreen.copy(alpha = 0.1f),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Column(modifier = Modifier.padding(8.dp)) {
+                                            Text("القيمة البيعية", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(
+                                                "${decimalFormat.format(totalSellingValue)} $currencySymbol",
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MoneyIncomeGreen,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                    Surface(
+                                        color = if (lowStockCount > 0) MoneyExpenseRed.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.weight(0.8f)
+                                    ) {
+                                        Column(modifier = Modifier.padding(8.dp)) {
+                                            Text("النواقص", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(
+                                                text = if (lowStockCount > 0) "⚠️ $lowStockCount" else "سليم ✓",
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (lowStockCount > 0) MoneyExpenseRed else MoneyIncomeGreen,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (filteredProducts.isEmpty()) {
+                            item(key = "empty_products_state") {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surface,
+                                    shape = RoundedCornerShape(16.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 24.dp)
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(24.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Inventory2,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(48.dp),
+                                            tint = MaterialTheme.colorScheme.outline
+                                        )
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Text(
+                                            text = if (products.isEmpty()) "لا توجد منتجات مسجلة بعد. أضف منتجك الأول!" else "لا توجد أصناف تطابق معايير البحث.",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        if (searchQuery.isNotBlank() || activeFilterCount > 0) {
+                                            Spacer(modifier = Modifier.height(10.dp))
+                                            OutlinedButton(
+                                                onClick = {
+                                                    searchQuery = ""
+                                                    selectedWarehouseFilterId = null
+                                                    selectedStockFilter = "ALL"
+                                                    selectedCategoryFilter = "ALL"
+                                                }
+                                            ) {
+                                                Text("إعادة ضبط البحث والفلاتر")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
                             items(filteredProducts, key = { it.id }) { product ->
                                 val stocksForProd = warehouseStocks.filter { it.productId == product.id && it.quantity > 0.0 }
                                 ProductCardItem(
@@ -597,7 +773,7 @@ private fun ProductCardItem(
     onEditClick: () -> Unit,
     onDeleteClick: () -> Unit
 ) {
-    val stockBadgeColor = if (displayQty <= 0.0) MoneyExpenseRed else if (displayQty <= product.minAlertQuantity) Color(0xFFD97706) else MoneyIncomeGreen
+    val stockBadgeColor = if (displayQty <= 0.0) MoneyExpenseRed else if (displayQty <= product.minAlertQuantity) MoneyGold else MoneyIncomeGreen
     val stockStatusText = if (displayQty <= 0.0) "نفد ❌" else if (displayQty <= product.minAlertQuantity) "نواقص ⚠️" else "متوفر ✓"
 
     Card(
@@ -606,7 +782,8 @@ private fun ProductCardItem(
             .testTag("product_card_${product.id}"),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
             Row(
@@ -620,8 +797,14 @@ private fun ProductCardItem(
                         Text("التصنيف: ${product.category}", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
                     }
                 }
-                Surface(color = stockBadgeColor.copy(alpha = 0.15f), shape = RoundedCornerShape(8.dp)) {
-                    Text(stockStatusText, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = stockBadgeColor, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                Surface(color = stockBadgeColor.copy(alpha = 0.14f), shape = RoundedCornerShape(8.dp)) {
+                    Text(
+                        stockStatusText,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = stockBadgeColor,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
                 }
             }
 
@@ -671,7 +854,7 @@ private fun ProductCardItem(
                     onClick = onPurchaseClick,
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
+                    colors = ButtonDefaults.buttonColors(containerColor = InfoCyan),
                     contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
                 ) {
                     Icon(Icons.Default.LocalShipping, contentDescription = null, modifier = Modifier.size(14.dp))

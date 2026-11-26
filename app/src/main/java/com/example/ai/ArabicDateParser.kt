@@ -11,6 +11,13 @@ data class ExtractedDateResult(
     val strippedText: String
 )
 
+data class ExtractedDateRange(
+    val startMillis: Long?,
+    val endMillis: Long?,
+    val label: String?,
+    val strippedText: String
+)
+
 data class TabularRowParseResult(
     val entityName: String,
     val balance: Double,
@@ -212,6 +219,250 @@ object ArabicDateParser {
             return extracted.timestampMillis to extracted.formattedLabel
         }
         return null
+    }
+
+    fun startOfDayMillis(millis: Long): Long {
+        return Calendar.getInstance().apply {
+            timeInMillis = millis
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+    }
+
+    fun endOfDayMillis(millis: Long): Long {
+        return Calendar.getInstance().apply {
+            timeInMillis = millis
+            set(Calendar.HOUR_OF_DAY, 23)
+            set(Calendar.MINUTE, 59)
+            set(Calendar.SECOND, 59)
+            set(Calendar.MILLISECOND, 999)
+        }.timeInMillis
+    }
+
+    fun extractDateRange(
+        input: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): ExtractedDateRange {
+        if (input.isBlank()) return ExtractedDateRange(null, null, null, input)
+        val norm = normalizeDigits(input)
+
+        // 1. Explicit dual range: "من <date1> إلى/الى/حتى <date2>"
+        val betweenRegex = Regex(
+            """من\s+(?:تاريخ\s+)?(.+?)\s+(?:إلى|الى|إلي|الي|حتى|to|-)\s+(?:تاريخ\s+)?(.+?)(?=\s+(?:للعميل|للمورد|في|على|فوق|تحت|أكبر|أقل|من|$)|$)""",
+            RegexOption.IGNORE_CASE
+        )
+        betweenRegex.find(norm)?.let { match ->
+            val leftPart = match.groupValues[1].trim()
+            val rightPart = match.groupValues[2].trim()
+            val leftDate = resolveFlexibleBoundDate(leftPart, nowMillis)
+            val rightDate = resolveFlexibleBoundDate(rightPart, nowMillis)
+            if (leftDate != null && rightDate != null) {
+                val start = startOfDayMillis(minOf(leftDate, rightDate))
+                val end = endOfDayMillis(maxOf(leftDate, rightDate))
+                val label = "من ${formatDateLabel(start)} إلى ${formatDateLabel(end)}"
+                return ExtractedDateRange(start, end, label, removeMatchCleanly(input, match.range))
+            }
+        }
+
+        // 2. Last N days / weeks / months: "آخر 7 أيام", "خلال 30 يوم", "آخر شهرين"
+        val lastNRegex = Regex(
+            """(?:خلال|في\s+آخر|آخر|اخر|last)\s+(\d+)\s+(أيام|ايام|يوم|أسابيع|اسابيع|أسبوع|اسبوع|أشهر|اشهر|شهور|شهر|days|day|weeks|week|months|month)""",
+            RegexOption.IGNORE_CASE
+        )
+        lastNRegex.find(norm)?.let { match ->
+            val n = match.groupValues[1].toIntOrNull()?.coerceIn(1, 3650)
+            val unit = match.groupValues[2].lowercase()
+            if (n != null) {
+                val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+                val labelAr = when {
+                    unit.contains("أسبوع") || unit.contains("اسبوع") || unit.contains("أسابيع") || unit.contains("اسابيع") || unit.contains("week") -> {
+                        cal.add(Calendar.DAY_OF_YEAR, -(n * 7 - 1))
+                        "آخر $n أسابيع"
+                    }
+                    unit.contains("شهر") || unit.contains("أشهر") || unit.contains("اشهر") || unit.contains("month") -> {
+                        cal.add(Calendar.MONTH, -n)
+                        "آخر $n أشهر"
+                    }
+                    else -> {
+                        cal.add(Calendar.DAY_OF_YEAR, -(n - 1))
+                        "آخر $n أيام"
+                    }
+                }
+                val start = startOfDayMillis(cal.timeInMillis)
+                val end = endOfDayMillis(nowMillis)
+                return ExtractedDateRange(start, end, labelAr, removeMatchCleanly(input, match.range))
+            }
+        }
+
+        // 3. Presets: Yesterday / Day before yesterday / Today
+        val twoDaysRegex = Regex("""(?<![\p{L}])(?:أول أمس|اول امس|أول امس|day before yesterday)(?![\p{L}])""", RegexOption.IGNORE_CASE)
+        twoDaysRegex.find(norm)?.let { match ->
+            val cal = Calendar.getInstance().apply {
+                timeInMillis = nowMillis
+                add(Calendar.DAY_OF_YEAR, -2)
+            }
+            val start = startOfDayMillis(cal.timeInMillis)
+            val end = endOfDayMillis(cal.timeInMillis)
+            return ExtractedDateRange(start, end, "أول أمس (${formatDateLabel(start)})", removeMatchCleanly(input, match.range))
+        }
+
+        val yesterdayRegex = Regex("""(?<![\p{L}])(?:أمس|امس|البارحة|yesterday)(?![\p{L}])""", RegexOption.IGNORE_CASE)
+        yesterdayRegex.find(norm)?.let { match ->
+            val cal = Calendar.getInstance().apply {
+                timeInMillis = nowMillis
+                add(Calendar.DAY_OF_YEAR, -1)
+            }
+            val start = startOfDayMillis(cal.timeInMillis)
+            val end = endOfDayMillis(cal.timeInMillis)
+            return ExtractedDateRange(start, end, "أمس (${formatDateLabel(start)})", removeMatchCleanly(input, match.range))
+        }
+
+        val todayRegex = Regex("""(?<![\p{L}])(?:اليوم|اليومية|today|daily)(?![\p{L}])""", RegexOption.IGNORE_CASE)
+        todayRegex.find(norm)?.let { match ->
+            val start = startOfDayMillis(nowMillis)
+            val end = endOfDayMillis(nowMillis)
+            return ExtractedDateRange(start, end, "اليوم (${formatDateLabel(start)})", removeMatchCleanly(input, match.range))
+        }
+
+        // 4. Week presets (Saturday-based Arabic business week)
+        val lastWeekRegex = Regex("""(?:الأسبوع الماضي|الاسبوع الماضي|الأسبوع السابق|الاسبوع السابق|last week)""", RegexOption.IGNORE_CASE)
+        lastWeekRegex.find(norm)?.let { match ->
+            val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+            val daysSinceSaturday = (cal.get(Calendar.DAY_OF_WEEK) - Calendar.SATURDAY + 7) % 7
+            cal.add(Calendar.DAY_OF_YEAR, -(daysSinceSaturday + 7))
+            val start = startOfDayMillis(cal.timeInMillis)
+            cal.add(Calendar.DAY_OF_YEAR, 6)
+            val end = endOfDayMillis(cal.timeInMillis)
+            return ExtractedDateRange(start, end, "الأسبوع الماضي", removeMatchCleanly(input, match.range))
+        }
+
+        val thisWeekRegex = Regex("""(?:هذا الأسبوع|هذا الاسبوع|الأسبوع الحالي|الاسبوع الحالي|خلال الأسبوع|خلال الاسبوع|this week)""", RegexOption.IGNORE_CASE)
+        thisWeekRegex.find(norm)?.let { match ->
+            val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+            val daysSinceSaturday = (cal.get(Calendar.DAY_OF_WEEK) - Calendar.SATURDAY + 7) % 7
+            cal.add(Calendar.DAY_OF_YEAR, -daysSinceSaturday)
+            val start = startOfDayMillis(cal.timeInMillis)
+            val end = endOfDayMillis(nowMillis)
+            return ExtractedDateRange(start, end, "هذا الأسبوع", removeMatchCleanly(input, match.range))
+        }
+
+        // 5. Month & Year presets
+        val lastMonthRegex = Regex("""(?:الشهر الماضي|الشهر السابق|الشهر الفائت|الشهر الي فات|الشهر اللي فات|last month)""", RegexOption.IGNORE_CASE)
+        lastMonthRegex.find(norm)?.let { match ->
+            val cal = Calendar.getInstance().apply {
+                timeInMillis = nowMillis
+                add(Calendar.MONTH, -1)
+                set(Calendar.DAY_OF_MONTH, 1)
+            }
+            val start = startOfDayMillis(cal.timeInMillis)
+            cal.set(Calendar.DAY_OF_MONTH, cal.getActualMaximum(Calendar.DAY_OF_MONTH))
+            val end = endOfDayMillis(cal.timeInMillis)
+            return ExtractedDateRange(start, end, "الشهر الماضي", removeMatchCleanly(input, match.range))
+        }
+
+        val thisMonthRegex = Regex("""(?:هذا الشهر|الشهر الحالي|الشهر الجاري|خلال الشهر|تقرير الشهر|مصروفات الشهر|مبيعات الشهر|this month)""", RegexOption.IGNORE_CASE)
+        thisMonthRegex.find(norm)?.let { match ->
+            val cal = Calendar.getInstance().apply {
+                timeInMillis = nowMillis
+                set(Calendar.DAY_OF_MONTH, 1)
+            }
+            val start = startOfDayMillis(cal.timeInMillis)
+            val end = endOfDayMillis(nowMillis)
+            return ExtractedDateRange(start, end, "هذا الشهر", removeMatchCleanly(input, match.range))
+        }
+
+        val lastYearRegex = Regex("""(?:السنة الماضية|العام الماضي|السنة السابقة|العام السابق|last year)""", RegexOption.IGNORE_CASE)
+        lastYearRegex.find(norm)?.let { match ->
+            val cal = Calendar.getInstance().apply {
+                timeInMillis = nowMillis
+                add(Calendar.YEAR, -1)
+                set(Calendar.MONTH, Calendar.JANUARY)
+                set(Calendar.DAY_OF_MONTH, 1)
+            }
+            val start = startOfDayMillis(cal.timeInMillis)
+            cal.set(Calendar.MONTH, Calendar.DECEMBER)
+            cal.set(Calendar.DAY_OF_MONTH, 31)
+            val end = endOfDayMillis(cal.timeInMillis)
+            return ExtractedDateRange(start, end, "العام الماضي (${cal.get(Calendar.YEAR)})", removeMatchCleanly(input, match.range))
+        }
+
+        val thisYearRegex = Regex("""(?:هذه السنة|هذا العام|السنة الحالية|العام الحالي|خلال العام|خلال السنة|this year)""", RegexOption.IGNORE_CASE)
+        thisYearRegex.find(norm)?.let { match ->
+            val cal = Calendar.getInstance().apply {
+                timeInMillis = nowMillis
+                set(Calendar.MONTH, Calendar.JANUARY)
+                set(Calendar.DAY_OF_MONTH, 1)
+            }
+            val start = startOfDayMillis(cal.timeInMillis)
+            val end = endOfDayMillis(nowMillis)
+            return ExtractedDateRange(start, end, "هذا العام (${cal.get(Calendar.YEAR)})", removeMatchCleanly(input, match.range))
+        }
+
+        // 6. Named or numeric month: "شهر أغسطس 2026" or "شهر 8"
+        val monthNamesPattern = GREGORIAN_MONTHS.keys
+            .sortedByDescending { it.length }
+            .joinToString("|") { Regex.escape(it) }
+        val namedMonthOnlyRegex = Regex(
+            """(?:شهر|خلال|في)\s+($monthNamesPattern)(?:\s+(\d{4}))?""",
+            RegexOption.IGNORE_CASE
+        )
+        namedMonthOnlyRegex.find(norm)?.let { match ->
+            val monthName = match.groupValues[1].lowercase().trim()
+            val monthNum = GREGORIAN_MONTHS[monthName]
+            if (monthNum != null) {
+                val nowCal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+                val year = match.groupValues[2].toIntOrNull() ?: nowCal.get(Calendar.YEAR)
+                val cal = Calendar.getInstance().apply {
+                    isLenient = false
+                    set(Calendar.YEAR, year)
+                    set(Calendar.MONTH, monthNum - 1)
+                    set(Calendar.DAY_OF_MONTH, 1)
+                }
+                val start = startOfDayMillis(cal.timeInMillis)
+                cal.set(Calendar.DAY_OF_MONTH, cal.getActualMaximum(Calendar.DAY_OF_MONTH))
+                val end = endOfDayMillis(cal.timeInMillis)
+                return ExtractedDateRange(start, end, "شهر ${match.groupValues[1]} $year", removeMatchCleanly(input, match.range))
+            }
+        }
+
+        val numericMonthRegex = Regex("""شهر\s+(\d{1,2})(?:\s+(\d{4}))?""")
+        numericMonthRegex.find(norm)?.let { match ->
+            val monthNum = match.groupValues[1].toIntOrNull()
+            if (monthNum != null && monthNum in 1..12) {
+                val nowCal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+                val year = match.groupValues[2].toIntOrNull() ?: nowCal.get(Calendar.YEAR)
+                val cal = Calendar.getInstance().apply {
+                    isLenient = false
+                    set(Calendar.YEAR, year)
+                    set(Calendar.MONTH, monthNum - 1)
+                    set(Calendar.DAY_OF_MONTH, 1)
+                }
+                val start = startOfDayMillis(cal.timeInMillis)
+                cal.set(Calendar.DAY_OF_MONTH, cal.getActualMaximum(Calendar.DAY_OF_MONTH))
+                val end = endOfDayMillis(cal.timeInMillis)
+                return ExtractedDateRange(start, end, "شهر $monthNum/$year", removeMatchCleanly(input, match.range))
+            }
+        }
+
+        // 7. Single explicit date
+        val singleDate = extractDateInfo(input, nowMillis)
+        if (singleDate.timestampMillis != null && singleDate.formattedLabel != null) {
+            val start = startOfDayMillis(singleDate.timestampMillis)
+            val end = endOfDayMillis(singleDate.timestampMillis)
+            return ExtractedDateRange(start, end, "يوم ${singleDate.formattedLabel}", singleDate.strippedText)
+        }
+
+        return ExtractedDateRange(null, null, null, input)
+    }
+
+    private fun resolveFlexibleBoundDate(token: String, nowMillis: Long): Long? {
+        val clean = normalizeDigits(token).trim()
+        if (clean.equals("اليوم", ignoreCase = true) || clean.equals("today", ignoreCase = true)) {
+            return nowMillis
+        }
+        return extractDateInfo(clean, nowMillis).timestampMillis
     }
 
     /**

@@ -199,9 +199,23 @@ object BatchCommandsEngine {
 
     private fun isProtectedNonSplitSentence(text: String): Boolean {
         val lower = text.trim().lowercase()
-        return lower.startsWith("تذكر ان") || lower.startsWith("تذكر أن") ||
+        val isMemoryOrSplit = lower.startsWith("تذكر ان") || lower.startsWith("تذكر أن") ||
             lower.startsWith("احفظ عندك") || lower.startsWith("remember") ||
             lower.startsWith("اقسم") || lower.startsWith("قسم ")
+        if (isMemoryOrSplit) return true
+
+        val reportStarters = listOf(
+            "تقرير", "كشف حساب", "كشف ", "ملخص ", "تحليل ", "ميزان المراجعة",
+            "القوائم المالية", "قائمة الدخل", "الميزانية العمومية", "الأرباح والخسائر", "أرباح وخسائر",
+            "أرصدة المخازن", "ارصدة المخازن", "جرد المخازن", "جرد المخزون", "تدقيق", "فحص الحسابات",
+            "حركة المخزون", "حركات المخزون", "حركة المخازن", "حركات المخازن", "حركة المستودع",
+            "حركة الصنف", "حركة صنف", "حركة الأصناف", "حركة الاصناف", "حركة المنتجات",
+            "أعطني تقرير", "اعطني تقرير", "أعطني ملخص", "اعطني ملخص", "أعطني كشف", "اعطني كشف",
+            "أريد تقرير", "اريد تقرير", "أريد ملخص", "اريد ملخص", "استعرض ", "اعرض ",
+            "كم رصيد", "كم فواتير", "كم إجمالي", "كم اجمالي", "ما هي", "ما هو", "من هو", "هل يوجد",
+            "وريني", "هات ", "طلع لي", "report", "statement", "trial balance", "profit and loss"
+        )
+        return reportStarters.any { lower.startsWith(it) }
     }
 
     private fun containsMultipleSentenceCommands(text: String): Boolean {

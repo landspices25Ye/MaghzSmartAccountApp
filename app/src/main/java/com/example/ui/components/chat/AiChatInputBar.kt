@@ -1,5 +1,7 @@
 package com.example.ui.components.chat
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -10,21 +12,25 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -37,69 +43,132 @@ fun AiChatInputBar(
     onSendMessage: () -> Unit,
     onVoiceClick: () -> Unit,
     isThinking: Boolean,
+    showQuickPrompts: Boolean = false,
+    onToggleQuickPrompts: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val canSend = inputText.isNotBlank() && !isThinking
+    val sendBg by animateColorAsState(
+        targetValue = if (canSend) PrimaryGreen else MaterialTheme.colorScheme.surfaceContainerHigh,
+        label = "send_btn_bg"
+    )
+
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 6.dp
+        tonalElevation = 3.dp
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Voice action button
-            IconButton(
-                onClick = onVoiceClick,
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(PrimaryGreen.copy(alpha = 0.12f))
-                    .testTag("chat_voice_action_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Mic,
-                    contentDescription = "تسجيل بالصوت",
-                    tint = PrimaryGreen,
-                    modifier = Modifier.size(22.dp)
-                )
+            if (onToggleQuickPrompts != null) {
+                IconButton(
+                    onClick = onToggleQuickPrompts,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (showQuickPrompts) PrimaryGreen.copy(alpha = 0.16f)
+                            else MaterialTheme.colorScheme.surfaceContainer
+                        )
+                        .testTag("chat_toggle_prompts_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.AutoAwesome,
+                        contentDescription = if (showQuickPrompts) "إخفاء الاقتراحات" else "عرض الاقتراحات السريعة",
+                        tint = if (showQuickPrompts) PrimaryGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(6.dp))
             }
 
-            Spacer(modifier = Modifier.width(8.dp))
+            // Modern Floating Pill Composer
+            Surface(
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (inputText.isNotBlank()) PrimaryGreen.copy(alpha = 0.45f)
+                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(vertical = 6.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (inputText.isEmpty()) {
+                            Text(
+                                text = "اكتب معاملتك أو اطلب أي تقرير...",
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                            )
+                        }
+                        BasicTextField(
+                            value = inputText,
+                            onValueChange = onInputTextChanged,
+                            maxLines = 4,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 13.5.sp
+                            ),
+                            cursorBrush = SolidColor(PrimaryGreen),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("ai_chat_input_text")
+                        )
+                    }
 
-            // Text Input Field
-            OutlinedTextField(
-                value = inputText,
-                onValueChange = onInputTextChanged,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("ai_chat_input_text"),
-                placeholder = { Text("اكتب معاملتك أو أوامرك المتعددة...", fontSize = 13.sp) },
-                maxLines = 5,
-                shape = RoundedCornerShape(24.dp)
-            )
+                    IconButton(
+                        onClick = onVoiceClick,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(38.dp)
+                            .testTag("chat_voice_action_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Mic,
+                            contentDescription = "تسجيل بالصوت",
+                            tint = PrimaryGreen,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
 
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(6.dp))
 
             // Send / Thinking Button
             IconButton(
                 onClick = {
-                    if (inputText.isNotBlank() && !isThinking) {
+                    if (canSend) {
                         onSendMessage()
                     }
                 },
-                enabled = inputText.isNotBlank() && !isThinking,
+                enabled = canSend,
                 modifier = Modifier
-                    .size(42.dp)
+                    .minimumInteractiveComponentSize()
+                    .size(44.dp)
                     .clip(CircleShape)
-                    .background(if (inputText.isNotBlank() && !isThinking) PrimaryGreen else MaterialTheme.colorScheme.surfaceVariant)
+                    .background(sendBg)
                     .testTag("chat_send_button")
             ) {
                 if (isThinking) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(19.dp),
                         strokeWidth = 2.dp,
                         color = PrimaryGreen
                     )
@@ -107,8 +176,8 @@ fun AiChatInputBar(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.Send,
                         contentDescription = "إرسال",
-                        tint = if (inputText.isNotBlank()) Color.White else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                        modifier = Modifier.size(20.dp)
+                        tint = if (canSend) Color.White else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                        modifier = Modifier.size(19.dp)
                     )
                 }
             }

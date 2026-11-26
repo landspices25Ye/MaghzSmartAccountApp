@@ -1,15 +1,27 @@
 package com.example.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Assessment
@@ -32,6 +44,7 @@ import androidx.compose.material.icons.filled.Warehouse
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +57,7 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -55,7 +69,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -182,141 +198,184 @@ fun MainAppScreen(viewModel: AccountingViewModel) {
 
                 Scaffold(
                     modifier = Modifier.weight(1f),
+                    containerColor = MaterialTheme.colorScheme.background,
                     topBar = {
-                        TopAppBar(
-                            title = {
-                                Text(
-                                    text = currentScreen.title,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            },
-                            actions = {
-                                IconButton(
-                                    onClick = {
-                                        financeTab = 3
-                                        currentScreen = Screen.FINANCE
-                                    },
-                                    modifier = Modifier.testTag("topbar_reports_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Assessment,
-                                        contentDescription = "التقارير",
-                                        tint = if (currentScreen == Screen.FINANCE && financeTab == 3) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-
-                                IconButton(
-                                    onClick = {
-                                        val nextMode = when (currentThemeMode) {
-                                            AppThemeMode.LIGHT -> AppThemeMode.DARK
-                                            AppThemeMode.DARK -> AppThemeMode.SYSTEM
-                                            AppThemeMode.SYSTEM -> AppThemeMode.LIGHT
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            TopAppBar(
+                                expandedHeight = 56.dp,
+                                windowInsets = WindowInsets.statusBars,
+                                title = {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.primaryContainer,
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier.size(32.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = currentScreen.icon,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
                                         }
-                                        viewModel.setThemeMode(nextMode)
-                                    },
-                                    modifier = Modifier.testTag("topbar_theme_quick_toggle")
-                                ) {
-                                    val icon = when (currentThemeMode) {
-                                        AppThemeMode.LIGHT -> Icons.Default.LightMode
-                                        AppThemeMode.DARK -> Icons.Default.DarkMode
-                                        AppThemeMode.SYSTEM -> Icons.Default.Palette
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Text(
+                                            text = currentScreen.title,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
                                     }
-                                    Icon(icon, contentDescription = "تغيير المظهر", tint = MaterialTheme.colorScheme.primary)
-                                }
+                                },
+                                actions = {
+                                    IconButton(
+                                        onClick = {
+                                            financeTab = 3
+                                            currentScreen = Screen.FINANCE
+                                        },
+                                        modifier = Modifier.testTag("topbar_reports_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Assessment,
+                                            contentDescription = "التقارير",
+                                            tint = if (currentScreen == Screen.FINANCE && financeTab == 3) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
 
-                                IconButton(
-                                    onClick = { showVoiceDialog = true },
-                                    modifier = Modifier.testTag("topbar_voice_action_button")
-                                ) {
-                                    Icon(Icons.Default.Mic, contentDescription = "تسجيل بالصوت", tint = MaterialTheme.colorScheme.primary)
-                                }
+                                    IconButton(
+                                        onClick = {
+                                            val nextMode = when (currentThemeMode) {
+                                                AppThemeMode.LIGHT -> AppThemeMode.DARK
+                                                AppThemeMode.DARK -> AppThemeMode.SYSTEM
+                                                AppThemeMode.SYSTEM -> AppThemeMode.LIGHT
+                                            }
+                                            viewModel.setThemeMode(nextMode)
+                                        },
+                                        modifier = Modifier.testTag("topbar_theme_quick_toggle")
+                                    ) {
+                                        val icon = when (currentThemeMode) {
+                                            AppThemeMode.LIGHT -> Icons.Default.LightMode
+                                            AppThemeMode.DARK -> Icons.Default.DarkMode
+                                            AppThemeMode.SYSTEM -> Icons.Default.Palette
+                                        }
+                                        Icon(icon, contentDescription = "تغيير المظهر", tint = MaterialTheme.colorScheme.primary)
+                                    }
 
-                                IconButton(
-                                    onClick = { showTopMenu = true },
-                                    modifier = Modifier.testTag("topbar_settings_menu_button")
-                                ) {
-                                    Icon(Icons.Default.MoreVert, contentDescription = "قائمة الإعدادات", tint = MaterialTheme.colorScheme.onSurface)
-                                }
+                                    IconButton(
+                                        onClick = { showVoiceDialog = true },
+                                        modifier = Modifier.testTag("topbar_voice_action_button")
+                                    ) {
+                                        Icon(Icons.Default.Mic, contentDescription = "تسجيل بالصوت", tint = MaterialTheme.colorScheme.primary)
+                                    }
 
-                                DropdownMenu(
-                                    expanded = showTopMenu,
-                                    onDismissRequest = { showTopMenu = false }
-                                ) {
-                                    DropdownMenuItem(
-                                        text = { Text("🎨 مظهر التطبيق (فاتح / داكن / نظام)") },
-                                        onClick = { showTopMenu = false; showThemeDialog = true },
-                                        leadingIcon = { Icon(Icons.Default.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("💰 إعدادات العملات والعملة الافتراضية") },
-                                        onClick = { showTopMenu = false; showCurrenciesDialog = true },
-                                        leadingIcon = { Icon(Icons.Default.Payments, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("📂 إعداد بنود المصروفات (التصنيفات)") },
-                                        onClick = { showTopMenu = false; showExpenseCategoriesDialog = true },
-                                        leadingIcon = { Icon(Icons.Default.Category, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("📊 الميزانيات التقديرية وتنبيهات الإنفاق") },
-                                        onClick = { showTopMenu = false; showBudgetsDialog = true },
-                                        leadingIcon = { Icon(Icons.Default.Assessment, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("💾 النسخ الاحتياطي والتصدير") },
-                                        onClick = { showTopMenu = false; showBackupDialog = true },
-                                        leadingIcon = { Icon(Icons.Default.Backup, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("⏰ التذكيرات والإشعارات الدورية") },
-                                        onClick = { showTopMenu = false; showReminderSettingsDialog = true },
-                                        leadingIcon = { Icon(Icons.Default.NotificationsActive, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("🔐 الأمان وقفل البصمة/الوجه") },
-                                        onClick = { showTopMenu = false; showBiometricSettingsDialog = true },
-                                        leadingIcon = { Icon(Icons.Default.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("🧠 ذاكرة المحاسب الذكي") },
-                                        onClick = { showTopMenu = false; showAiMemoryDialog = true },
-                                        leadingIcon = { Icon(Icons.Default.Psychology, contentDescription = null, tint = PrimaryGreen) }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("🤖 إعدادات الذكاء الاصطناعي (Gemini)") },
-                                        onClick = { showTopMenu = false; showAiSettingsDialog = true },
-                                        leadingIcon = { Icon(Icons.Default.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
-                                    )
-                                }
-                            },
-                            colors = TopAppBarDefaults.topAppBarColors(
-                                containerColor = MaterialTheme.colorScheme.surface,
-                                titleContentColor = MaterialTheme.colorScheme.onSurface
+                                    IconButton(
+                                        onClick = { showTopMenu = true },
+                                        modifier = Modifier.testTag("topbar_settings_menu_button")
+                                    ) {
+                                        Icon(Icons.Default.MoreVert, contentDescription = "قائمة الإعدادات", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+
+                                    DropdownMenu(
+                                        expanded = showTopMenu,
+                                        onDismissRequest = { showTopMenu = false }
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text("🎨 مظهر التطبيق (فاتح / داكن / نظام)") },
+                                            onClick = { showTopMenu = false; showThemeDialog = true },
+                                            leadingIcon = { Icon(Icons.Default.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("💰 إعدادات العملات والعملة الافتراضية") },
+                                            onClick = { showTopMenu = false; showCurrenciesDialog = true },
+                                            leadingIcon = { Icon(Icons.Default.Payments, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("📂 إعداد بنود المصروفات (التصنيفات)") },
+                                            onClick = { showTopMenu = false; showExpenseCategoriesDialog = true },
+                                            leadingIcon = { Icon(Icons.Default.Category, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("📊 الميزانيات التقديرية وتنبيهات الإنفاق") },
+                                            onClick = { showTopMenu = false; showBudgetsDialog = true },
+                                            leadingIcon = { Icon(Icons.Default.Assessment, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("💾 النسخ الاحتياطي والتصدير") },
+                                            onClick = { showTopMenu = false; showBackupDialog = true },
+                                            leadingIcon = { Icon(Icons.Default.Backup, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("⏰ التذكيرات والإشعارات الدورية") },
+                                            onClick = { showTopMenu = false; showReminderSettingsDialog = true },
+                                            leadingIcon = { Icon(Icons.Default.NotificationsActive, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("🔐 الأمان وقفل البصمة/الوجه") },
+                                            onClick = { showTopMenu = false; showBiometricSettingsDialog = true },
+                                            leadingIcon = { Icon(Icons.Default.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("🧠 ذاكرة المحاسب الذكي") },
+                                            onClick = { showTopMenu = false; showAiMemoryDialog = true },
+                                            leadingIcon = { Icon(Icons.Default.Psychology, contentDescription = null, tint = PrimaryGreen) }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("🤖 إعدادات الذكاء الاصطناعي (Gemini)") },
+                                            onClick = { showTopMenu = false; showAiSettingsDialog = true },
+                                            leadingIcon = { Icon(Icons.Default.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
+                                        )
+                                    }
+                                },
+                                colors = TopAppBarDefaults.topAppBarColors(
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                    titleContentColor = MaterialTheme.colorScheme.onSurface
+                                )
                             )
-                        )
+                            HorizontalDivider(
+                                thickness = 0.8.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                            )
+                        }
                     },
                     bottomBar = {
                         if (!useNavRail) {
-                            NavigationBar(
-                                containerColor = MaterialTheme.colorScheme.surface,
-                                tonalElevation = 8.dp
-                            ) {
-                                Screen.entries.forEach { screen ->
-                                    NavigationBarItem(
-                                        selected = currentScreen == screen,
-                                        onClick = {
-                                            currentScreen = screen
-                                            selectedPartyForStatement = null
-                                        },
-                                        icon = { Icon(screen.icon, contentDescription = screen.navLabel) },
-                                        label = { Text(screen.navLabel, maxLines = 1, fontSize = 11.sp) },
-                                        modifier = Modifier.testTag("nav_item_${screen.name.lowercase()}"),
-                                        colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = MaterialTheme.colorScheme.primary,
-                                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                                            indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                HorizontalDivider(
+                                    thickness = 0.8.dp,
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                )
+                                NavigationBar(
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                    tonalElevation = 0.dp,
+                                    windowInsets = WindowInsets.navigationBars
+                                ) {
+                                    Screen.entries.forEach { screen ->
+                                        NavigationBarItem(
+                                            selected = currentScreen == screen,
+                                            onClick = {
+                                                currentScreen = screen
+                                                selectedPartyForStatement = null
+                                            },
+                                            icon = { Icon(screen.icon, contentDescription = screen.navLabel) },
+                                            label = {
+                                                Text(
+                                                    text = screen.navLabel,
+                                                    maxLines = 1,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = if (currentScreen == screen) FontWeight.Bold else FontWeight.Normal
+                                                )
+                                            },
+                                            modifier = Modifier.testTag("nav_item_${screen.name.lowercase()}"),
+                                            colors = NavigationBarItemDefaults.colors(
+                                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
                                         )
-                                    )
+                                    }
                                 }
                             }
                         }
@@ -331,49 +390,55 @@ fun MainAppScreen(viewModel: AccountingViewModel) {
                             .consumeWindowInsets(paddingValues)
                             .imePadding()
                     ) {
-                        when (currentScreen) {
-                            Screen.DASHBOARD -> DashboardScreen(
-                                viewModel = viewModel,
-                                onNavigateToAi = { currentScreen = Screen.AI_CHAT },
-                                onNavigateToParties = {
-                                    financeTab = 1
-                                    currentScreen = Screen.FINANCE
-                                },
-                                onNavigateToCashBoxes = {
-                                    financeTab = 2
-                                    currentScreen = Screen.FINANCE
-                                },
-                                onNavigateToTransactions = {
-                                    financeTab = 0
-                                    currentScreen = Screen.FINANCE
-                                },
-                                onNavigateToSales = {
-                                    salesPurchasesTab = 0
-                                    currentScreen = Screen.SALES_PURCHASES
-                                },
-                                onNavigateToPurchases = {
-                                    salesPurchasesTab = 1
-                                    currentScreen = Screen.SALES_PURCHASES
-                                },
-                                onNavigateToWarehouses = {
-                                    currentScreen = Screen.WAREHOUSES
-                                }
-                            )
-                            Screen.SALES_PURCHASES -> SalesPurchasesScreen(
-                                viewModel = viewModel,
-                                initialTab = salesPurchasesTab
-                            )
-                            Screen.WAREHOUSES -> InventoryScreen(viewModel = viewModel)
-                            Screen.FINANCE -> FinanceHubScreen(
-                                viewModel = viewModel,
-                                initialTab = financeTab,
-                                preselectedParty = selectedPartyForStatement,
-                                onOpenStatement = { party ->
-                                    selectedPartyForStatement = party
-                                    financeTab = 3
-                                }
-                            )
-                            Screen.AI_CHAT -> AiChatScreen(viewModel = viewModel)
+                        Crossfade(
+                            targetState = currentScreen,
+                            animationSpec = tween(durationMillis = 160),
+                            label = "main_screen_crossfade"
+                        ) { screen ->
+                            when (screen) {
+                                Screen.DASHBOARD -> DashboardScreen(
+                                    viewModel = viewModel,
+                                    onNavigateToAi = { currentScreen = Screen.AI_CHAT },
+                                    onNavigateToParties = {
+                                        financeTab = 1
+                                        currentScreen = Screen.FINANCE
+                                    },
+                                    onNavigateToCashBoxes = {
+                                        financeTab = 2
+                                        currentScreen = Screen.FINANCE
+                                    },
+                                    onNavigateToTransactions = {
+                                        financeTab = 0
+                                        currentScreen = Screen.FINANCE
+                                    },
+                                    onNavigateToSales = {
+                                        salesPurchasesTab = 0
+                                        currentScreen = Screen.SALES_PURCHASES
+                                    },
+                                    onNavigateToPurchases = {
+                                        salesPurchasesTab = 1
+                                        currentScreen = Screen.SALES_PURCHASES
+                                    },
+                                    onNavigateToWarehouses = {
+                                        currentScreen = Screen.WAREHOUSES
+                                    }
+                                )
+                                Screen.SALES_PURCHASES -> SalesPurchasesScreen(
+                                    viewModel = viewModel,
+                                    initialTab = salesPurchasesTab
+                                )
+                                Screen.WAREHOUSES -> InventoryScreen(viewModel = viewModel)
+                                Screen.FINANCE -> FinanceHubScreen(
+                                    viewModel = viewModel,
+                                    initialTab = financeTab,
+                                    preselectedParty = selectedPartyForStatement,
+                                    onOpenStatement = { party ->
+                                        selectedPartyForStatement = party
+                                        financeTab = 3
+                                    }
+                                )
+                                Screen.AI_CHAT -> AiChatScreen(viewModel = viewModel)
+                            }
                         }
 
                         if (showVoiceDialog) {

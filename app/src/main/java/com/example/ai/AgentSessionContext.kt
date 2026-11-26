@@ -167,6 +167,18 @@ object SessionContextResolver {
         }
         val resolvedPartyType = intent.partyType ?: if (resolvedPartyName == context.activePartyName) context.activePartyType else null
 
+        val isReportOrQuery = intent.action in listOf(
+            "REPORT", "AUDIT", "FINANCIAL_STATEMENTS", "TRIAL_BALANCE",
+            "INVENTORY_QUERY", "QUERY", "ADVICE", "CHAT", "QUESTION"
+        )
+        if (isReportOrQuery) {
+            return intent.copy(
+                partyName = resolvedPartyName,
+                partyType = resolvedPartyType,
+                targetWarehouseName = resolvedTargetWh
+            )
+        }
+
         return intent.copy(
             partyName = resolvedPartyName,
             partyType = resolvedPartyType,
@@ -181,6 +193,14 @@ object SessionContextResolver {
         intent: ParsedAccountingIntent,
         resolvedPartyName: String? = null
     ): AgentSessionContext {
+        if (intent.action in listOf("REPORT", "AUDIT", "FINANCIAL_STATEMENTS", "TRIAL_BALANCE", "INVENTORY_QUERY", "QUERY", "ADVICE")) {
+            val reportParty = resolvedPartyName?.takeIf { it.isNotBlank() }
+            return if (reportParty != null) {
+                current.copy(activePartyName = reportParty, lastAction = intent.action)
+            } else {
+                current.copy(lastAction = intent.action)
+            }
+        }
         val nextParty = resolvedPartyName?.takeIf { it.isNotBlank() } ?: intent.partyName?.takeIf { it.isNotBlank() }
         val nextProd = intent.productItems.firstOrNull()?.productName?.takeIf { it.isNotBlank() }
             ?: intent.newName?.takeIf { it.isNotBlank() && (intent.entityOperation?.contains("PRODUCT") == true) }

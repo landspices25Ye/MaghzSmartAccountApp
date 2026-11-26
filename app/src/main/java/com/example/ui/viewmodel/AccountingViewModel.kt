@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.ai.AccountingAssistant
 import com.example.data.local.AppDatabase
 import com.example.data.model.AiChatMessageEntity
+import com.example.data.model.AiChatSessionEntity
 import com.example.data.model.AiMemoryFact
 import com.example.data.model.AppCurrency
 import com.example.data.model.CashBox
@@ -21,11 +22,14 @@ import com.example.data.model.TransactionType
 import com.example.data.model.Warehouse
 import com.example.data.model.WarehouseStock
 import com.example.data.repository.AccountingRepository
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -46,7 +50,7 @@ data class BatchConflictAlertEvent(
 )
 
 data class ChatReportAction(
-    val reportType: String, // "DAILY", "PARTY", "CASH", "CUSTOM"
+    val reportType: String, // "DAILY", "PARTY", "CASH", "CUSTOM", or ChatReportKind name
     val reportTitle: String,
     val partyId: Long? = null,
     val partyName: String? = null,
@@ -55,15 +59,37 @@ data class ChatReportAction(
     val totalIn: Double = 0.0,
     val totalOut: Double = 0.0,
     val netBalance: Double = 0.0,
-    val count: Int = 0
+    val count: Int = 0,
+    val payload: com.example.ai.ChatReportPayload? = null
 ) {
     fun toActionTypeString(): String {
+        if (payload != null) {
+            return com.example.ai.ChatReportPayload.ACTION_PREFIX + payload.toJsonString()
+        }
         return "REPORT|$reportType|$reportTitle|${partyId ?: 0}|${partyName ?: ""}|${cashBoxId ?: 0}|${cashBoxName ?: ""}|$totalIn|$totalOut|$netBalance|$count"
     }
 
     companion object {
         fun fromActionTypeString(actionType: String?): ChatReportAction? {
-            if (actionType == null || !actionType.startsWith("REPORT|")) return null
+            if (actionType == null) return null
+            if (actionType.startsWith(com.example.ai.ChatReportPayload.ACTION_PREFIX)) {
+                val json = actionType.removePrefix(com.example.ai.ChatReportPayload.ACTION_PREFIX)
+                val parsed = com.example.ai.ChatReportPayload.fromJsonString(json) ?: return null
+                return ChatReportAction(
+                    reportType = parsed.kind.name,
+                    reportTitle = parsed.title,
+                    partyId = parsed.partyId,
+                    partyName = parsed.partyName,
+                    cashBoxId = parsed.cashBoxId,
+                    cashBoxName = parsed.cashBoxName,
+                    totalIn = parsed.totalIn,
+                    totalOut = parsed.totalOut,
+                    netBalance = parsed.netBalance,
+                    count = parsed.totalRowCount,
+                    payload = parsed
+                )
+            }
+            if (!actionType.startsWith("REPORT|")) return null
             return try {
                 val parts = actionType.split("|")
                 if (parts.size >= 11) {
@@ -169,6 +195,10 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
     val defaultCashBox: StateFlow<CashBox?>
     val defaultWarehouse: StateFlow<Warehouse?>
 
+    val chatSessions: StateFlow<List<AiChatSessionEntity>>
+    private val _activeChatSessionId = MutableStateFlow("")
+    val activeChatSessionId: StateFlow<String> = _activeChatSessionId.asStateFlow()
+    val activeChatSession: StateFlow<AiChatSessionEntity?>
     val chatMessages: StateFlow<List<ChatMessage>>
 
     private val _isAiThinking = MutableStateFlow(false)
@@ -363,16 +393,42 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
             list.count { it.isLowStock || it.isOutOfStock }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
-        chatMessages = repository.allAiChatMessages.map { list ->
-            if (list.isEmpty()) {
-                listOf(
-                    ChatMessage(
-                        text = "مرحباً بك! أنا محاسبك المالي ومستشارك الذكي 🤖\nأفهم حديثك المالي بالنص أو الصوت وأسجل المبيعات والمشتريات والمخازن تلقائياً:\n• 'بعت 5 قهوة عربية للعميل خالد نقداً'\n• 'اشتريت 10 هيل بسعر 80 للمخزن الرئيسي'\n• 'حول 4 قهوة من المخزن الرئيسي إلى مخزن جدة'\n• 'استلمت 500 من العميل محمد'\nوسأتولى الفوترة وتحديث المخزون والقيود المزدوجة!",
-                        isUser = false
+        _activeChatSessionId.value = aiPreferences.getActiveChatSessionId()
+
+        chatSessions = repository.allChatSessions.stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000),
+            emptyList()
+        )
+
+        activeChatSession = combine(chatSessions, _activeChatSessionId) { sessions, activeId ->
+            sessions.firstOrNull { it.id == activeId } ?: sessions.firstOrNull()
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+        @OptIn(ExperimentalCoroutinesApi::class)
+        chatMessages = _activeChatSessionId.flatMapLatest { sid ->
+            if (sid.isBlank()) {
+                flowOf(
+                    listOf(
+                        ChatMessage(
+                            text = AccountingRepository.DEFAULT_CHAT_WELCOME_MESSAGE,
+                            isUser = false
+                        )
                     )
                 )
             } else {
-                list.map { it.toChatMessage() }
+                repository.getMessagesForSessionFlow(sid).map { list ->
+                    if (list.isEmpty()) {
+                        listOf(
+                            ChatMessage(
+                                text = AccountingRepository.DEFAULT_CHAT_WELCOME_MESSAGE,
+                                isUser = false
+                            )
+                        )
+                    } else {
+                        list.map { it.toChatMessage() }
+                    }
+                }
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -394,16 +450,9 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
             repository.ensureDefaultCurrencies()
             repository.ensureDefaultExpenseCategories()
 
-            // Check if initial greeting should be saved
-            val existingMsgs = repository.getAllAiChatMessagesList()
-            if (existingMsgs.isEmpty()) {
-                repository.saveAiChatMessage(
-                    AiChatMessageEntity(
-                        text = "مرحباً بك! أنا محاسبك المالي ومستشارك الذكي 🤖\nأفهم حديثك المالي بالنص أو الصوت وأسجل المبيعات والمشتريات والمخازن تلقائياً:\n• 'بعت 5 قهوة عربية للعميل خالد نقداً'\n• 'اشتريت 10 هيل بسعر 80 للمخزن الرئيسي'\n• 'حول 4 قهوة من المخزن الرئيسي إلى مخزن جدة'\n• 'استلمت 500 من العميل محمد'\nوسأتولى الفوترة وتحديث المخزون والقيود المزدوجة!",
-                        isUser = false
-                    )
-                )
-            }
+            val activeSession = repository.ensureActiveChatSession(_activeChatSessionId.value.ifBlank { null })
+            _activeChatSessionId.value = activeSession.id
+            aiPreferences.setActiveChatSessionId(activeSession.id)
 
             refreshFinancialStatements()
             com.example.data.backup.LocalDatabaseBackupManager.checkAndTriggerAutoBackup(application, repository)
@@ -559,8 +608,19 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    private suspend fun loadCompactConversationHistory(limit: Int = 12): List<Pair<String, Boolean>> {
-        return repository.getRecentAiChatMessages(limit).reversed().map { msg ->
+    private suspend fun ensureCurrentSessionId(): String {
+        val current = _activeChatSessionId.value
+        if (current.isNotBlank() && repository.getChatSessionById(current) != null) {
+            return current
+        }
+        val active = repository.ensureActiveChatSession(current.ifBlank { null })
+        _activeChatSessionId.value = active.id
+        aiPreferences.setActiveChatSessionId(active.id)
+        return active.id
+    }
+
+    private suspend fun loadCompactConversationHistory(sessionId: String, limit: Int = 12): List<Pair<String, Boolean>> {
+        return repository.getRecentAiChatMessagesForSession(sessionId, limit).reversed().map { msg ->
             val compactText = if (!msg.isUser && (msg.actionType == "BATCH_EXECUTION" || msg.actionType == "BATCH_SUMMARY" || msg.text.length > 350)) {
                 val summaryLines = msg.text.lines().filter { it.isNotBlank() }.take(3).joinToString(" | ")
                 if (summaryLines.length > 240) summaryLines.take(240) + "..." else summaryLines
@@ -572,10 +632,12 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     suspend fun assistantProcessSpeech(spokenText: String): com.example.ai.AssistantResult {
+        val sessionId = ensureCurrentSessionId()
         val activeMems = repository.getActiveAiMemoriesList()
-        val historyTurns = loadCompactConversationHistory(12)
+        val historyTurns = loadCompactConversationHistory(sessionId, 12)
 
         val userEntity = AiChatMessageEntity(
+            sessionId = sessionId,
             text = "🎙️ $spokenText",
             isUser = true
         )
@@ -596,6 +658,7 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         )
 
         val aiEntity = AiChatMessageEntity(
+            sessionId = sessionId,
             text = result.reply,
             isUser = false,
             isSuccess = result.isSuccess,
@@ -636,11 +699,13 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         val trimmed = spokenText.trim()
         viewModelScope.launch {
             _isAiThinking.value = true
+            val sessionId = ensureCurrentSessionId()
             try {
                 val activeMems = repository.getActiveAiMemoriesList()
-                val historyTurns = loadCompactConversationHistory(12)
+                val historyTurns = loadCompactConversationHistory(sessionId, 12)
 
                 val userEntity = AiChatMessageEntity(
+                    sessionId = sessionId,
                     text = "🎙️ $trimmed",
                     isUser = true
                 )
@@ -661,6 +726,7 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                 )
 
                 val aiEntity = AiChatMessageEntity(
+                    sessionId = sessionId,
                     text = result.reply,
                     isUser = false,
                     isSuccess = result.isSuccess,
@@ -697,6 +763,7 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                 e.printStackTrace()
                 repository.saveAiChatMessage(
                     AiChatMessageEntity(
+                        sessionId = sessionId,
                         text = "عذراً، حدث خطأ أثناء تنفيذ الأمر الصوتي: ${e.localizedMessage}",
                         isUser = false,
                         isSuccess = false,
@@ -719,12 +786,14 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
 
         viewModelScope.launch {
             _isAiThinking.value = true
+            val sessionId = ensureCurrentSessionId()
 
             try {
                 val activeMems = repository.getActiveAiMemoriesList()
-                val historyTurns = loadCompactConversationHistory(12)
+                val historyTurns = loadCompactConversationHistory(sessionId, 12)
 
                 val userEntity = AiChatMessageEntity(
+                    sessionId = sessionId,
                     text = trimmed,
                     isUser = true
                 )
@@ -745,6 +814,7 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                 )
 
                 val aiEntity = AiChatMessageEntity(
+                    sessionId = sessionId,
                     text = result.reply,
                     isUser = false,
                     isSuccess = result.isSuccess,
@@ -778,6 +848,7 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
             } catch (e: Exception) {
                 repository.saveAiChatMessage(
                     AiChatMessageEntity(
+                        sessionId = sessionId,
                         text = "عذراً، حدث خطأ أثناء المعالجة: ${e.localizedMessage}",
                         isUser = false,
                         isSuccess = false,
@@ -844,18 +915,59 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun startNewChatSession() {
+        viewModelScope.launch {
+            assistant.resetSessionContext()
+            val newSession = repository.createChatSession()
+            _activeChatSessionId.value = newSession.id
+            aiPreferences.setActiveChatSessionId(newSession.id)
+            _operationFeedback.value = "تم فتح محادثة جديدة"
+        }
+    }
+
+    fun switchChatSession(sessionId: String) {
+        if (sessionId == _activeChatSessionId.value) return
+        viewModelScope.launch {
+            assistant.resetSessionContext()
+            if (repository.getChatSessionById(sessionId) != null) {
+                _activeChatSessionId.value = sessionId
+                aiPreferences.setActiveChatSessionId(sessionId)
+            }
+        }
+    }
+
+    fun renameChatSession(sessionId: String, newTitle: String) {
+        viewModelScope.launch {
+            repository.renameChatSession(sessionId, newTitle)
+            _operationFeedback.value = "تم تحديث عنوان المحادثة"
+        }
+    }
+
+    fun togglePinChatSession(sessionId: String) {
+        viewModelScope.launch {
+            repository.togglePinChatSession(sessionId)
+        }
+    }
+
+    fun deleteChatSession(sessionId: String) {
+        viewModelScope.launch {
+            val wasActive = sessionId == _activeChatSessionId.value
+            repository.deleteChatSession(sessionId)
+            if (wasActive) {
+                assistant.resetSessionContext()
+                val next = repository.ensureActiveChatSession(null)
+                _activeChatSessionId.value = next.id
+                aiPreferences.setActiveChatSessionId(next.id)
+            }
+            _operationFeedback.value = "تم حذف المحادثة"
+        }
+    }
+
     fun clearChatHistory() {
         viewModelScope.launch {
             assistant.resetSessionContext()
-            _chatBatchSnapshots.value = emptyMap()
-            repository.clearAllAiChatMessages()
-            // Re-insert welcoming initial message
-            repository.saveAiChatMessage(
-                AiChatMessageEntity(
-                    text = "تم بدء جلسة محادثة جديدة! يمكنك سؤالي أو إعطائي أي عملية أو قاعدة محاسبية وسأتذكرها فوراً.",
-                    isUser = false
-                )
-            )
+            val sessionId = ensureCurrentSessionId()
+            repository.clearChatSessionMessages(sessionId)
             _operationFeedback.value = "تم مسح سجل المحادثة وإعادة ضبط سياق الجلسة"
         }
     }
