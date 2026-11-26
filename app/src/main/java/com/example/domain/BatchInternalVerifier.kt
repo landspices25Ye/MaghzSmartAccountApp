@@ -63,7 +63,7 @@ data class PreAiLineInput(
  */
 object BatchInternalVerifier {
 
-    private val NEGATIVE_NUMBER_REGEX = Regex("""(?<!\d)-(\d+(?:\.\d+)?)""")
+    private val NEGATIVE_NUMBER_REGEX = Regex("""(?:^|[\s(:=])-(\d+(?:\.\d+)?)""")
     private val DATE_TOKEN_REGEX = Regex("""\b(\d{1,2})[-/](\d{1,2})[-/](\d{4})\b|\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b""")
 
     /**
@@ -143,8 +143,8 @@ object BatchInternalVerifier {
                 )
             }
 
-            // Contradictory cash + credit on same line without partial payment marker
-            if (!isTabularMode && hasContradictoryPaymentModes(raw)) {
+            // Contradictory cash + credit on same line without partial payment marker (invoices only)
+            if (!isTabularMode && hasContradictoryPaymentModes(raw, intent)) {
                 addLineWarning(
                     entry.lineIndex,
                     BatchCommandWarning(
@@ -287,7 +287,7 @@ object BatchInternalVerifier {
                     )
                 )
             }
-            if (hasContradictoryPaymentModes(item.rawText)) {
+            if (hasContradictoryPaymentModes(item.rawText, intent)) {
                 addExtra(
                     itemIdx,
                     BatchCommandWarning(
@@ -333,8 +333,8 @@ object BatchInternalVerifier {
         }
 
         val selectedAfter = mergedItems.filter { it.isSelected }
-        val blockedCount = selectedAfter.count { it.hasCriticalWarning }
-        val warningCount = selectedAfter.count { !it.hasCriticalWarning && it.hasAnyWarning }
+        val blockedCount = selectedAfter.count { it.hasBlockingWarning }
+        val warningCount = selectedAfter.count { !it.hasBlockingWarning && !it.isBypassed && it.hasAnyWarning }
         val passedCount = (selectedAfter.size - blockedCount - warningCount).coerceAtLeast(0)
 
         val status = when {
@@ -908,7 +908,7 @@ object BatchInternalVerifier {
                 listOfNotNull(intent.cashBoxName, intent.targetCashBoxName).forEach { b ->
                     val bLower = b.trim().lowercase()
                     val createOrd = creationPositionBox[bLower]
-                    if (bLower.isNotBlank() && createOrd != null && ordinal < createOrd && bLower !in knownBoxLower) {
+                    if (bLower.isNotBlank() && createOrd != null && ordinal < createOrd && !cashBoxMatchesKnown(bLower, knownBoxLower)) {
                         recordConflict(
                             lineKey,
                             BatchCommandWarning(
@@ -953,12 +953,12 @@ object BatchInternalVerifier {
                 }
             }
 
-            // F. Date Chronology Conflict (dependent operation dated BEFORE creation/purchase date in same batch)
+            // F. Date Chronology Conflict (dependent operation dated explicitly BEFORE creation/purchase date in same batch)
             val currentDate = intent.transactionDateMillis
-            if (currentDate != null) {
+            if (currentDate != null && !intent.transactionDateLabel.isNullOrBlank()) {
                 if (refParty.isNotBlank() && op != "ADD_PARTY") {
                     val cDate = creationDateByEntity["party:${refParty.lowercase()}"]
-                    if (cDate != null && currentDate < cDate.first - 60_000L) {
+                    if (cDate != null && currentDate < cDate.first - 86_400_000L) {
                         recordConflict(
                             lineKey,
                             BatchCommandWarning(
@@ -981,7 +981,7 @@ object BatchInternalVerifier {
                     intent.productItems.forEach { prodLine ->
                         val pKey = prodLine.productName.trim().lowercase()
                         val buyInfo = prodPurchaseDate[pKey] ?: creationDateByEntity["prod:$pKey"]
-                        if (buyInfo != null && currentDate < buyInfo.first - 60_000L) {
+                        if (buyInfo != null && currentDate < buyInfo.first - 86_400_000L) {
                             recordConflict(
                                 lineKey,
                                 BatchCommandWarning(
@@ -1048,8 +1048,27 @@ object BatchInternalVerifier {
         return interConflicts
     }
 
+    private fun normalizeEntityToken(name: String): String {
+        return name.trim().lowercase()
+            .replace(Regex("^(?:مخزن|المخزن|مستودع|المستودع|صندوق|الصندوق|خزينة|الخزينة)\\s+"), "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+    }
+
     private fun warehouseMatchesKnown(wLower: String, knownWhLower: Set<String>): Boolean {
-        return knownWhLower.any { it == wLower || it.contains(wLower) || wLower.contains(it) }
+        val normTarget = normalizeEntityToken(wLower)
+        return knownWhLower.any { known ->
+            val normKnown = normalizeEntityToken(known)
+            known == wLower || normKnown == normTarget || known.contains(wLower) || wLower.contains(known)
+        }
+    }
+
+    private fun cashBoxMatchesKnown(bLower: String, knownBoxLower: Set<String>): Boolean {
+        val normTarget = normalizeEntityToken(bLower)
+        return knownBoxLower.any { known ->
+            val normKnown = normalizeEntityToken(known)
+            known == bLower || normKnown == normTarget || known.contains(bLower) || bLower.contains(known)
+        }
     }
 
     private fun hasNegativeNumericValue(raw: String): Boolean {
@@ -1057,11 +1076,16 @@ object BatchInternalVerifier {
         return NEGATIVE_NUMBER_REGEX.containsMatchIn(withoutDates)
     }
 
-    private fun hasContradictoryPaymentModes(raw: String): Boolean {
+    private fun hasContradictoryPaymentModes(raw: String, intent: ParsedAccountingIntent? = null): Boolean {
+        if (intent != null && intent.action == "TRANSACTION") return false
         val lower = raw.lowercase()
+        val isReceiptOrPayment = Regex("""(?:^|\s)(?:قبضت|قبض|استلمت|استلم|تحصيل|سددت|سداد|تسديد|دفعت\s+للمورد)(?=\s|$)""")
+            .containsMatchIn(lower)
+        if (isReceiptOrPayment) return false
         val hasCash = Regex("""(?:^|\s)(?:نقداً|نقدا|كاش|نقدي)(?=\s|$)""").containsMatchIn(lower)
         val hasCredit = Regex("""(?:^|\s)(?:بالآجل|بالاجل|آجل|اجل|على الحساب)(?=\s|$)""").containsMatchIn(lower)
-        val hasPartial = Regex("""(?:دفع\s+منها|دفعت\s+منها|دفعت\s+منهم|سدد\s+منها|سددت\s+منها|والباقي|آجل\s+والباقي)""").containsMatchIn(lower)
+        val hasPartial = Regex("""(?:دفع\s+(?:منها|منهم|\d)|دفعت\s+(?:منها|منهم|\d)|سدد\s+(?:منها|منهم|\d)|سددت\s+(?:منها|منهم|\d)|مدفوع|المدفوع|عربون|دفعة|والباقي|متبقي)""")
+            .containsMatchIn(lower)
         return hasCash && hasCredit && !hasPartial
     }
 
@@ -1101,10 +1125,14 @@ object BatchInternalVerifier {
         val itemsSig = intent.productItems.joinToString(",") {
             "${it.productName.trim().lowercase()}:${it.quantity}:${it.unitPrice ?: 0.0}"
         }
+        val descSig = if (intent.productItems.isEmpty()) {
+            intent.description.trim().lowercase().replace(Regex("\\s+"), " ")
+        } else ""
         return listOf(
             intent.action,
             intent.entityOperation.orEmpty(),
             intent.transactionType?.name.orEmpty(),
+            intent.category.trim().lowercase(),
             intent.amount.toString(),
             intent.partyName?.trim()?.lowercase().orEmpty(),
             intent.warehouseName?.trim()?.lowercase().orEmpty(),
@@ -1113,6 +1141,7 @@ object BatchInternalVerifier {
             intent.targetCashBoxName?.trim()?.lowercase().orEmpty(),
             intent.newName?.trim()?.lowercase().orEmpty(),
             itemsSig,
+            descSig,
             intent.transactionDateLabel.orEmpty()
         ).joinToString("|")
     }

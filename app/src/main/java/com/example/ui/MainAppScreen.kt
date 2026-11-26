@@ -482,6 +482,8 @@ fun MainAppScreen(viewModel: AccountingViewModel) {
                                 event = alert,
                                 onApplyAutoFix = { viewModel.applyConflictAutoFix() },
                                 onInspectAndEdit = { viewModel.openConflictBatchInInspector() },
+                                onExecuteValidOnly = { viewModel.executeValidFromConflictAlert() },
+                                onBypassAndExecuteAll = { viewModel.bypassAndExecuteFromConflictAlert() },
                                 onDismiss = { viewModel.dismissConflictAlertDialog() }
                             )
                         }

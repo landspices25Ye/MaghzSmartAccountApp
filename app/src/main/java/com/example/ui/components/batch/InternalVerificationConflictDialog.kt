@@ -63,6 +63,8 @@ fun InternalVerificationConflictDialog(
     event: BatchConflictAlertEvent,
     onApplyAutoFix: () -> Unit,
     onInspectAndEdit: () -> Unit,
+    onExecuteValidOnly: (() -> Unit)? = null,
+    onBypassAndExecuteAll: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val report = event.report
@@ -313,6 +315,12 @@ fun InternalVerificationConflictDialog(
                     }
 
                     // Action Buttons
+                    val validExecutableCount = remember(event.items) {
+                        event.items.count {
+                            it.isSelected && !it.hasBlockingWarning &&
+                                it.status != com.example.domain.BatchCommandStatus.SUCCESS
+                        }
+                    }
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (event.autoFixProposal != null) {
                             Button(
@@ -330,6 +338,49 @@ fun InternalVerificationConflictDialog(
                                     text = "تطبيق الإصلاح المقترح تلقائياً",
                                     fontWeight = FontWeight.Bold
                                 )
+                            }
+                        }
+
+                        if ((onExecuteValidOnly != null && validExecutableCount > 0) || onBypassAndExecuteAll != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (onExecuteValidOnly != null && validExecutableCount > 0) {
+                                    OutlinedButton(
+                                        onClick = onExecuteValidOnly,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("execute_valid_only_dialog_button"),
+                                        shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp)
+                                    ) {
+                                        Text(
+                                            text = "تنفيذ السليمة ($validExecutableCount) وإرجاع الباقي",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                }
+                                if (onBypassAndExecuteAll != null) {
+                                    OutlinedButton(
+                                        onClick = onBypassAndExecuteAll,
+                                        modifier = Modifier
+                                            .weight(if (onExecuteValidOnly != null && validExecutableCount > 0) 0.72f else 1f)
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("bypass_all_conflicts_dialog_button"),
+                                        shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp)
+                                    ) {
+                                        Text(
+                                            text = "تجاوز وتنفيذ الكل",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.tertiary
+                                        )
+                                    }
+                                }
                             }
                         }
 

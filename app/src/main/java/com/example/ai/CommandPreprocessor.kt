@@ -1191,7 +1191,16 @@ class CommandPreprocessor(
 
             // Standard contextual expansion ("نفس العميل", "نفس المخزن", etc.)
             val expanded = SessionContextResolver.expandContextualReferences(raw, session)
-            val contextualText = applyBlockContextToCommandText(expanded, blockContext)
+            val preExpanded = LocalAccountingNLP.parse(
+                input = expanded,
+                defaultCurrencySymbol = defaultCurrencySymbol,
+                defaultCashBoxName = effectiveDefaultBox,
+                availableCategories = availableCategories,
+                availableProducts = existingProducts,
+                availableWarehouses = existingWarehouses,
+                defaultWarehouseName = effectiveDefaultWh
+            )
+            val contextualText = applyBlockContextToCommandText(expanded, blockContext, preExpanded)
             val baseParsed = LocalAccountingNLP.parse(
                 input = contextualText,
                 defaultCurrencySymbol = defaultCurrencySymbol,
@@ -1234,29 +1243,72 @@ class CommandPreprocessor(
         return Pair(out, session)
     }
 
-    private fun applyBlockContextToCommandText(cmdText: String, ctx: InheritedBlockContext): String {
+    private fun supportsWarehouseInheritance(intent: ParsedAccountingIntent): Boolean {
+        return intent.action in setOf("SALE_INVOICE", "PURCHASE_INVOICE", "ADJUST_STOCK") ||
+            intent.transactionType == TransactionType.PRODUCT_SALE ||
+            intent.transactionType == TransactionType.PRODUCT_PURCHASE
+    }
+
+    private fun supportsPartyInheritance(intent: ParsedAccountingIntent, ctxPartyType: PartyType?): Boolean {
+        return when {
+            intent.action == "SALE_INVOICE" || intent.transactionType == TransactionType.PRODUCT_SALE ->
+                ctxPartyType == null || ctxPartyType == PartyType.CUSTOMER
+            intent.action == "PURCHASE_INVOICE" || intent.transactionType == TransactionType.PRODUCT_PURCHASE ->
+                ctxPartyType == null || ctxPartyType == PartyType.SUPPLIER
+            intent.transactionType == TransactionType.CUSTOMER_RECEIPT ||
+                intent.transactionType == TransactionType.CUSTOMER_NEW_DEBIT ->
+                ctxPartyType == null || ctxPartyType == PartyType.CUSTOMER
+            intent.transactionType == TransactionType.SUPPLIER_PAYMENT ||
+                intent.transactionType == TransactionType.SUPPLIER_NEW_CREDIT ->
+                ctxPartyType == null || ctxPartyType == PartyType.SUPPLIER
+            else -> false
+        }
+    }
+
+    private fun supportsCashOrCreditInheritance(intent: ParsedAccountingIntent): Boolean {
+        return intent.action in setOf("SALE_INVOICE", "PURCHASE_INVOICE") ||
+            intent.transactionType == TransactionType.PRODUCT_SALE ||
+            intent.transactionType == TransactionType.PRODUCT_PURCHASE
+    }
+
+    private fun supportsCashBoxInheritance(intent: ParsedAccountingIntent): Boolean {
+        return intent.action in setOf("SALE_INVOICE", "PURCHASE_INVOICE", "TRANSACTION", "RECONCILE")
+    }
+
+    private fun applyBlockContextToCommandText(
+        cmdText: String,
+        ctx: InheritedBlockContext,
+        preIntent: ParsedAccountingIntent? = null
+    ): String {
         val sb = StringBuilder(cmdText.trim())
-        if (!ctx.cashBoxName.isNullOrBlank() &&
+        val allowCashBox = preIntent == null || supportsCashBoxInheritance(preIntent)
+        val allowWarehouse = preIntent?.let { supportsWarehouseInheritance(it) }
+            ?: (cmdText.contains("بعت") || cmdText.contains("اشتريت") || cmdText.contains("شراء") || cmdText.contains("بيع") || cmdText.contains("جرد"))
+        val allowParty = preIntent == null || supportsPartyInheritance(preIntent, ctx.partyType)
+        val allowCashOrCredit = preIntent == null || supportsCashOrCreditInheritance(preIntent)
+
+        if (allowCashBox && !ctx.cashBoxName.isNullOrBlank() &&
             !cmdText.contains("صندوق") && !cmdText.contains("بنك") && !cmdText.contains("خزينة")
         ) {
             sb.append(" من صندوق ").append(ctx.cashBoxName)
         }
-        if (!ctx.warehouseName.isNullOrBlank() &&
-            !cmdText.contains("مخزن") && !cmdText.contains("مستودع") &&
-            (cmdText.contains("بعت") || cmdText.contains("اشتريت") || cmdText.contains("شراء") || cmdText.contains("بيع") || cmdText.contains("جرد"))
+        if (allowWarehouse && !ctx.warehouseName.isNullOrBlank() &&
+            !cmdText.contains("مخزن") && !cmdText.contains("مستودع")
         ) {
             sb.append(" ").append(if (ctx.warehouseName.startsWith("ال")) "لـ${ctx.warehouseName}" else ctx.warehouseName)
         }
-        if (!ctx.partyName.isNullOrBlank() &&
+        if (allowParty && !ctx.partyName.isNullOrBlank() &&
             !cmdText.contains("عميل") && !cmdText.contains("مورد") && !cmdText.contains("للعميل") && !cmdText.contains("للمورد")
         ) {
             val role = if (ctx.partyType == PartyType.SUPPLIER) "من المورد" else "للعميل"
             sb.append(" ").append(role).append(" ").append(ctx.partyName)
         }
-        if (ctx.isCash == false && !cmdText.contains("نقد") && !cmdText.contains("كاش") && !cmdText.contains("آجل") && !cmdText.contains("اجل")) {
-            sb.append(" بالآجل")
-        } else if (ctx.isCash == true && !cmdText.contains("نقد") && !cmdText.contains("كاش") && !cmdText.contains("آجل") && !cmdText.contains("اجل")) {
-            sb.append(" نقداً")
+        if (allowCashOrCredit) {
+            if (ctx.isCash == false && !cmdText.contains("نقد") && !cmdText.contains("كاش") && !cmdText.contains("آجل") && !cmdText.contains("اجل")) {
+                sb.append(" بالآجل")
+            } else if (ctx.isCash == true && !cmdText.contains("نقد") && !cmdText.contains("كاش") && !cmdText.contains("آجل") && !cmdText.contains("اجل")) {
+                sb.append(" نقداً")
+            }
         }
         if (!ctx.blockDateLabel.isNullOrBlank() && ArabicDateParser.extractDateInfo(cmdText).timestampMillis == null) {
             sb.append(" بتاريخ ").append(ctx.blockDateLabel)
@@ -1268,12 +1320,16 @@ class CommandPreprocessor(
         intent: ParsedAccountingIntent,
         ctx: InheritedBlockContext
     ): ParsedAccountingIntent {
+        val allowWarehouse = supportsWarehouseInheritance(intent)
+        val allowParty = supportsPartyInheritance(intent, ctx.partyType)
+        val allowCashOrCredit = supportsCashOrCreditInheritance(intent)
+        val allowCashBox = supportsCashBoxInheritance(intent)
         return intent.copy(
-            warehouseName = intent.warehouseName ?: ctx.warehouseName,
-            cashBoxName = intent.cashBoxName ?: ctx.cashBoxName,
-            partyName = intent.partyName ?: ctx.partyName,
-            partyType = intent.partyType ?: ctx.partyType,
-            isCash = intent.isCash ?: ctx.isCash,
+            warehouseName = if (allowWarehouse) (intent.warehouseName ?: ctx.warehouseName) else intent.warehouseName,
+            cashBoxName = if (allowCashBox) (intent.cashBoxName ?: ctx.cashBoxName) else intent.cashBoxName,
+            partyName = if (allowParty) (intent.partyName ?: ctx.partyName) else intent.partyName,
+            partyType = if (allowParty) (intent.partyType ?: ctx.partyType) else intent.partyType,
+            isCash = if (allowCashOrCredit) (intent.isCash ?: ctx.isCash) else intent.isCash,
             transactionDateMillis = intent.transactionDateMillis ?: ctx.blockDateMillis,
             transactionDateLabel = intent.transactionDateLabel ?: ctx.blockDateLabel
         )

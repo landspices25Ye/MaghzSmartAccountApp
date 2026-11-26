@@ -76,7 +76,8 @@ import java.text.DecimalFormat
 enum class BatchPreviewFilter(val titleAr: String) {
     ALL("الكل"),
     WARNINGS("تحذيرات"),
-    FAILED("متعثرة")
+    FAILED("متعثرة"),
+    NEEDS_REVIEW("للمراجعة")
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -98,6 +99,7 @@ fun BatchPreviewSummaryHeader(
     val selectedCount = items.count { it.isSelected }
     val warningsCount = items.count { it.isSelected && it.hasAnyWarning }
     val failedCount = items.count { it.status == BatchCommandStatus.FAILED }
+    val reviewCount = items.count { it.needsPostExecutionReview }
 
     val totalInflow = items.filter { it.isSelected }.sumOf { item ->
         val txType = item.parsedIntent?.transactionType
@@ -344,6 +346,21 @@ fun BatchPreviewSummaryHeader(
                         }
                     )
                 }
+                if (reviewCount > 0 || activeFilter == BatchPreviewFilter.NEEDS_REVIEW) {
+                    FilterChip(
+                        selected = activeFilter == BatchPreviewFilter.NEEDS_REVIEW,
+                        onClick = { onFilterChanged(BatchPreviewFilter.NEEDS_REVIEW) },
+                        label = { Text("للمراجعة ($reviewCount)", fontSize = 11.sp) },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Default.Edit,
+                                contentDescription = null,
+                                tint = Color(0xFFD97706),
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    )
+                }
                 if (failedCount > 0 || activeFilter == BatchPreviewFilter.FAILED) {
                     FilterChip(
                         selected = activeFilter == BatchPreviewFilter.FAILED,
@@ -378,6 +395,7 @@ fun BatchPreviewSummaryHeader(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BatchItemInspectorCard(
     item: BatchCommandItem,
@@ -386,7 +404,8 @@ fun BatchItemInspectorCard(
     isExecuting: Boolean,
     onToggle: () -> Unit,
     onDelete: () -> Unit,
-    onSaveEdit: (String) -> Unit
+    onSaveEdit: (String) -> Unit,
+    onToggleBypass: (() -> Unit)? = null
 ) {
     val intent = item.parsedIntent
     val clipboardManager = LocalClipboardManager.current
@@ -415,6 +434,8 @@ fun BatchItemInspectorCard(
         intent?.action == "ADJUST_STOCK" -> "جرد مخزن"
         intent?.action == "MANAGE_ENTITY" && intent.entityType == "WAREHOUSE" -> "إدارة مخزن"
         intent?.action == "MANAGE_ENTITY" && intent.entityType == "PRODUCT" -> "إدارة صنف"
+        intent?.action == "MANAGE_ENTITY" && intent.entityOperation == "ADD_PARTY" -> "إضافة طرف"
+        intent?.action == "MANAGE_ENTITY" && intent.entityOperation == "TRANSFER_CASH" -> "تحويل نقدي"
         intent?.transactionType == TransactionType.CUSTOMER_RECEIPT -> "سند قبض"
         intent?.transactionType == TransactionType.SUPPLIER_PAYMENT -> "سند دفع مورد"
         intent?.transactionType == TransactionType.EXPENSE -> "مصروف"
@@ -422,13 +443,17 @@ fun BatchItemInspectorCard(
         intent?.transactionType == TransactionType.CUSTOMER_NEW_DEBIT -> "قيد عميل"
         intent?.transactionType == TransactionType.SUPPLIER_NEW_CREDIT -> "التزام مورد"
         intent?.transactionType == TransactionType.TRANSFER -> "تحويل نقدي"
+        intent?.action == "REPORT" -> "استعلام / تقرير"
+        intent?.action == "QUESTION" || intent?.action == "CHAT" -> "غير مكتمل / يحتاج توضيح"
         else -> intent?.action ?: "أمر مالي"
     }
 
     val borderStroke = when {
         item.status == BatchCommandStatus.PROCESSING -> BorderStroke(1.5.dp, PrimaryGreen)
         item.status == BatchCommandStatus.FAILED -> BorderStroke(1.dp, Color.Red.copy(alpha = 0.6f))
-        item.hasCriticalWarning -> BorderStroke(1.dp, MoneyExpenseRed.copy(alpha = 0.7f))
+        item.isLeftUnexecutedForReview -> BorderStroke(1.2.dp, Color(0xFFD97706).copy(alpha = 0.75f))
+        item.isBypassed -> BorderStroke(1.dp, PrimaryGreen.copy(alpha = 0.55f))
+        item.hasBlockingWarning -> BorderStroke(1.dp, MoneyExpenseRed.copy(alpha = 0.7f))
         else -> null
     }
 
@@ -466,9 +491,10 @@ fun BatchItemInspectorCard(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.weight(1f, fill = false)
                         ) {
                             Surface(
                                 color = badgeColor.copy(alpha = 0.15f),
@@ -498,6 +524,36 @@ fun BatchItemInspectorCard(
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                                 )
+                            }
+
+                            if (item.isBypassed) {
+                                Surface(
+                                    color = PrimaryGreen.copy(alpha = 0.16f),
+                                    shape = RoundedCornerShape(6.dp)
+                                ) {
+                                    Text(
+                                        text = "تم التجاوز ✓",
+                                        color = PrimaryGreen,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+
+                            if (item.isLeftUnexecutedForReview && item.status != BatchCommandStatus.FAILED) {
+                                Surface(
+                                    color = Color(0xFFFEF3C7),
+                                    shape = RoundedCornerShape(6.dp)
+                                ) {
+                                    Text(
+                                        text = "بلا تنفيذ للمراجعة",
+                                        color = Color(0xFFB45309),
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                    )
+                                }
                             }
 
                             if (intent?.action == "SALE_INVOICE" || intent?.action == "PURCHASE_INVOICE") {
@@ -618,78 +674,167 @@ fun BatchItemInspectorCard(
                             )
                         }
 
+                        // Transparent Parsing Breakdown ("كيف تم تحليل هذا الأمر")
                         if (intent != null) {
-                            val details = mutableListOf<String>()
-                            if (intent.productItems.isNotEmpty()) {
-                                details.add("الأصناف: ${intent.productItems.joinToString("، ") { "${it.productName} (${decimalFormat.format(it.quantity)})" }}")
-                            } else if (!intent.newName.isNullOrBlank()) {
-                                details.add("الاسم: ${intent.newName}")
+                            val parsedChips = buildList {
+                                add("العملية: $actionLabel")
+                                if (intent.amount > 0) {
+                                    add("المبلغ: ${decimalFormat.format(intent.amount)} $currencySymbol")
+                                }
+                                if (intent.productItems.isNotEmpty()) {
+                                    val itemsStr = intent.productItems.joinToString("، ") {
+                                        val pricePart = it.unitPrice?.let { p -> "×${decimalFormat.format(p)}" } ?: ""
+                                        "${it.productName} (${decimalFormat.format(it.quantity)}$pricePart)"
+                                    }
+                                    add("الأصناف: $itemsStr")
+                                } else if (!intent.newName.isNullOrBlank()) {
+                                    add("الاسم الجديد: ${intent.newName}")
+                                }
+                                if (intent.action == "SALE_INVOICE" || intent.action == "PURCHASE_INVOICE") {
+                                    add("الدفع: ${if (intent.isCash == false) "آجل" else "نقدي"}")
+                                }
+                                if (!intent.partyName.isNullOrBlank()) {
+                                    add("الطرف: ${intent.partyName}")
+                                }
+                                if (!intent.warehouseName.isNullOrBlank()) {
+                                    add("المخزن: ${intent.warehouseName}")
+                                }
+                                if (!intent.targetWarehouseName.isNullOrBlank()) {
+                                    add("إلى مخزن: ${intent.targetWarehouseName}")
+                                }
+                                if (!intent.cashBoxName.isNullOrBlank()) {
+                                    add("الصندوق: ${intent.cashBoxName}")
+                                }
+                                if (!intent.targetCashBoxName.isNullOrBlank()) {
+                                    add("إلى صندوق: ${intent.targetCashBoxName}")
+                                }
+                                if (!intent.category.isNullOrBlank()) {
+                                    add("البند: ${intent.category}")
+                                }
+                                add("التاريخ: ${intent.transactionDateLabel ?: "تاريخ الجهاز"}")
                             }
-                            if (!intent.warehouseName.isNullOrBlank()) details.add("المخزن: ${intent.warehouseName}")
-                            if (!intent.targetWarehouseName.isNullOrBlank()) details.add("إلى: ${intent.targetWarehouseName}")
-                            if (!intent.partyName.isNullOrBlank()) details.add("الطرف: ${intent.partyName}")
-                            if (!intent.category.isNullOrBlank()) details.add("البند: ${intent.category}")
-                            if (!intent.cashBoxName.isNullOrBlank()) details.add("الصندوق: ${intent.cashBoxName}")
-                            if (!intent.targetCashBoxName.isNullOrBlank()) details.add("إلى صندوق: ${intent.targetCashBoxName}")
-                            details.add("التاريخ: ${intent.transactionDateLabel ?: "تاريخ الجهاز"}")
 
-                            if (details.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = details.joinToString(" • "),
-                                    fontSize = 10.sp,
-                                    color = MaterialTheme.colorScheme.outline
-                                )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("batch_item_parse_breakdown_${item.id}")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = "كيف تم تحليل الأمر:",
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        parsedChips.forEach { chipText ->
+                                            Surface(
+                                                color = MaterialTheme.colorScheme.surface,
+                                                shape = RoundedCornerShape(6.dp),
+                                                border = BorderStroke(
+                                                    0.5.dp,
+                                                    MaterialTheme.colorScheme.outlineVariant
+                                                )
+                                            ) {
+                                                Text(
+                                                    text = chipText,
+                                                    fontSize = 9.5.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // Copy, Edit & Delete action bar (48dp accessible hit targets)
+            // Action bar: Bypass (when warning), Copy, Edit & Delete (48dp accessible hit targets)
             if (!isEditingInline) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(
-                        onClick = { clipboardManager.setText(AnnotatedString(item.rawText)) },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("copy_batch_item_${item.id}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.ContentCopy,
-                            contentDescription = "نسخ الأمر كاملاً",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                    if (!isExecuting && item.status != BatchCommandStatus.SUCCESS) {
-                        IconButton(
-                            onClick = { isEditingInline = true },
+                    if (!isExecuting && item.status != BatchCommandStatus.SUCCESS && item.hasAnyWarning && onToggleBypass != null) {
+                        TextButton(
+                            onClick = onToggleBypass,
                             modifier = Modifier
-                                .size(48.dp)
-                                .testTag("edit_batch_item_${item.id}")
+                                .height(48.dp)
+                                .testTag("bypass_batch_item_${item.id}"),
+                            contentPadding = PaddingValues(horizontal = 10.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Edit,
-                                contentDescription = "تعديل السطر",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(17.dp)
+                                imageVector = if (item.isBypassed) Icons.Default.CheckCircle else Icons.Default.Verified,
+                                contentDescription = if (item.isBypassed) "إلغاء التجاوز" else "تجاوز التنبيه وتنفيذ الأمر",
+                                tint = if (item.isBypassed) PrimaryGreen else Color(0xFFD97706),
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (item.isBypassed) "إلغاء التجاوز" else "تجاوز التنبيه",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (item.isBypassed) PrimaryGreen else Color(0xFFD97706)
                             )
                         }
+                    } else {
+                        Spacer(modifier = Modifier.width(1.dp))
+                    }
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(
-                            onClick = onDelete,
-                            modifier = Modifier.size(48.dp)
+                            onClick = { clipboardManager.setText(AnnotatedString(item.rawText)) },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("copy_batch_item_${item.id}")
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "حذف السطر",
-                                tint = MaterialTheme.colorScheme.outline,
-                                modifier = Modifier.size(17.dp)
+                                imageVector = Icons.Default.ContentCopy,
+                                contentDescription = "نسخ الأمر كاملاً",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
                             )
+                        }
+                        if (!isExecuting && item.status != BatchCommandStatus.SUCCESS) {
+                            IconButton(
+                                onClick = { isEditingInline = true },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("edit_batch_item_${item.id}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Edit,
+                                    contentDescription = "تعديل السطر",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = onDelete,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("delete_batch_item_${item.id}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "حذف السطر",
+                                    tint = MaterialTheme.colorScheme.outline,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -700,22 +845,42 @@ fun BatchItemInspectorCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 6.dp),
+                        .padding(top = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                    if (item.isBypassed) {
+                        Surface(
+                            color = PrimaryGreen.copy(alpha = 0.12f),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "✓ تم تجاوز التنبيه بناءً على اختيارك — سيُنفذ الأمر عند التشغيل",
+                                color = PrimaryGreen,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
                     item.warnings.forEach { warn ->
-                        val (bg, fg, icon) = when (warn.severity) {
-                            ConflictSeverity.CRITICAL -> Triple(
+                        val (bg, fg, icon) = when {
+                            item.isBypassed -> Triple(
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                MaterialTheme.colorScheme.onSurfaceVariant,
+                                Icons.Default.Info
+                            )
+                            warn.severity == ConflictSeverity.CRITICAL -> Triple(
                                 Color(0xFFFEE2E2),
                                 Color(0xFFB91C1C),
                                 Icons.Default.Error
                             )
-                            ConflictSeverity.WARNING -> Triple(
+                            warn.severity == ConflictSeverity.WARNING -> Triple(
                                 Color(0xFFFEF3C7),
                                 Color(0xFFB45309),
                                 Icons.Default.Warning
                             )
-                            ConflictSeverity.INFO -> Triple(
+                            else -> Triple(
                                 MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
                                 MaterialTheme.colorScheme.onSecondaryContainer,
                                 Icons.Default.Info
@@ -753,19 +918,25 @@ fun BatchItemInspectorCard(
                 }
             }
 
-            // Failed Execution Banner
-            if (!item.executionMessage.isNullOrBlank() && item.status == BatchCommandStatus.FAILED && !isEditingInline) {
+            // Failed or Left-Unexecuted Review Banner
+            if (!item.executionMessage.isNullOrBlank() &&
+                (item.status == BatchCommandStatus.FAILED || item.isLeftUnexecutedForReview) &&
+                !isEditingInline
+            ) {
+                val isDeferredReview = item.isLeftUnexecutedForReview && item.status != BatchCommandStatus.FAILED
+                val bannerBg = if (isDeferredReview) Color(0xFFFEF3C7) else Color(0xFFFEE2E2)
+                val bannerFg = if (isDeferredReview) Color(0xFFB45309) else Color(0xFFB91C1C)
                 Surface(
-                    color = Color(0xFFFEE2E2),
+                    color = bannerBg,
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 6.dp)
                 ) {
                     Text(
-                        text = "سبب التعثر: ${item.executionMessage} — يمكنك تعديل السطر أو إعادة المحاولة",
+                        text = "${item.executionMessage} — يمكنك التعديل أو التجاوز أو الحذف",
                         fontSize = 10.sp,
-                        color = Color(0xFFB91C1C),
+                        color = bannerFg,
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
                     )
@@ -778,15 +949,29 @@ fun BatchItemInspectorCard(
 @Composable
 fun BatchReportSummaryTab(
     summary: BatchExecutionSummary?,
+    currentItems: List<BatchCommandItem> = emptyList(),
     isExecuting: Boolean,
     currencySymbol: String,
     decimalFormat: DecimalFormat,
     onRetryFailed: () -> Unit,
     onEditFailedInPreview: () -> Unit,
     onDone: () -> Unit,
-    onCopyReport: (String) -> Unit
+    onCopyReport: (String) -> Unit,
+    onEditReviewItem: ((String, String) -> Unit)? = null,
+    onBypassReviewItem: ((String) -> Unit)? = null,
+    onDeleteReviewItem: ((String) -> Unit)? = null,
+    onExecuteReviewedItems: (() -> Unit)? = null
 ) {
     if (summary == null) return
+
+    val activeReviewItems = remember(currentItems, summary) {
+        if (currentItems.isNotEmpty()) {
+            currentItems.filter { it.needsPostExecutionReview || (it.isEdited && it.status == BatchCommandStatus.PENDING) || (it.isBypassed && it.status == BatchCommandStatus.PENDING) }
+        } else {
+            summary.returnedForReviewItems
+        }
+    }
+    val hasIssues = summary.failedCount > 0 || summary.unexecutedForReviewCount > 0 || activeReviewItems.isNotEmpty()
 
     Column(
         modifier = Modifier
@@ -794,114 +979,186 @@ fun BatchReportSummaryTab(
             .fillMaxHeight(),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = if (summary.failedCount == 0) MoneyIncomeGreen.copy(alpha = 0.12f) else Color(0xFFFEF3C7)
-                )
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Icon(
-                        imageVector = if (summary.failedCount == 0) Icons.Default.CheckCircle else Icons.Default.ElectricBolt,
-                        contentDescription = null,
-                        tint = if (summary.failedCount == 0) MoneyIncomeGreen else Color(0xFFD97706),
-                        modifier = Modifier.size(34.dp)
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = if (summary.failedCount == 0) "اكتمل تنفيذ الحزمة المحاسبية بنجاح!" else "اكتمل التنفيذ مع ${summary.failedCount} عمليات متعثرة",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "العمليات الناجحة: ${summary.successfulCount} من ${summary.totalCommands} • مع ترحيل قيود اليومية والمخزون",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (summary.salesTotal > 0 || summary.purchasesTotal > 0 || summary.warehouseTransfersCount > 0) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            if (summary.salesTotal > 0) {
-                                Text("مبيعات: ${decimalFormat.format(summary.salesTotal)} $currencySymbol", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MoneyIncomeGreen)
-                            }
-                            if (summary.purchasesTotal > 0) {
-                                Text("مشتريات: ${decimalFormat.format(summary.purchasesTotal)} $currencySymbol", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0284C7))
-                            }
-                            if (summary.warehouseTransfersCount > 0) {
-                                Text("تحويلات مخزنية: ${summary.warehouseTransfersCount}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0D9488))
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (summary.failedCount > 0) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(bottom = 8.dp)
+        ) {
+            item {
+                Card(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (!hasIssues) MoneyIncomeGreen.copy(alpha = 0.12f) else Color(0xFFFEF3C7)
+                    )
                 ) {
-                    OutlinedButton(
-                        onClick = onEditFailedInPreview,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(10.dp),
-                        enabled = !isExecuting
-                    ) {
-                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("مراجعة وتعديل المتعثرة", fontSize = 12.sp)
-                    }
-                    Button(
-                        onClick = onRetryFailed,
+                    Column(
                         modifier = Modifier
-                            .weight(1f)
-                            .testTag("retry_failed_report_button"),
-                        shape = RoundedCornerShape(10.dp),
-                        enabled = !isExecuting,
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD97706))
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("إعادة محاولة المتعثر (${summary.failedCount})", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Icon(
+                            imageVector = if (!hasIssues) Icons.Default.CheckCircle else Icons.Default.ElectricBolt,
+                            contentDescription = null,
+                            tint = if (!hasIssues) MoneyIncomeGreen else Color(0xFFD97706),
+                            modifier = Modifier.size(34.dp)
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = if (!hasIssues) {
+                                "اكتمل تنفيذ الحزمة المحاسبية بنجاح!"
+                            } else {
+                                "تم تنفيذ ${summary.successfulCount} أمر وبقي ${activeReviewItems.size.coerceAtLeast(summary.failedCount)} أمر للمراجعة"
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "العمليات الناجحة: ${summary.successfulCount} من ${summary.totalCommands} • مع ترحيل قيود اليومية والمخزون",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (summary.salesTotal > 0 || summary.purchasesTotal > 0 || summary.warehouseTransfersCount > 0) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                if (summary.salesTotal > 0) {
+                                    Text("مبيعات: ${decimalFormat.format(summary.salesTotal)} $currencySymbol", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MoneyIncomeGreen)
+                                }
+                                if (summary.purchasesTotal > 0) {
+                                    Text("مشتريات: ${decimalFormat.format(summary.purchasesTotal)} $currencySymbol", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0284C7))
+                                }
+                                if (summary.warehouseTransfersCount > 0) {
+                                    Text("تحويلات مخزنية: ${summary.warehouseTransfersCount}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0D9488))
+                                }
+                            }
+                        }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
-            ) {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp)
-                ) {
-                    item {
-                        SelectionContainer {
+            if (activeReviewItems.isNotEmpty()) {
+                item {
+                    Surface(
+                        color = Color(0xFFFEF3C7).copy(alpha = 0.65f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, Color(0xFFD97706).copy(alpha = 0.35f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("post_execution_review_queue")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             Text(
-                                text = summary.executionReport,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontFamily = FontFamily.Monospace
+                                text = "⏸️ أوامر بقيت بلا تنفيذ للمراجعة (${activeReviewItems.size}) — عدّل أو تجاوز أو احذف:",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFB45309)
                             )
+
+                            activeReviewItems.forEach { reviewItem ->
+                                PostExecutionReviewItemCard(
+                                    item = reviewItem,
+                                    isExecuting = isExecuting,
+                                    onSaveEdit = { newText -> onEditReviewItem?.invoke(reviewItem.id, newText) },
+                                    onBypass = { onBypassReviewItem?.invoke(reviewItem.id) },
+                                    onDelete = { onDeleteReviewItem?.invoke(reviewItem.id) }
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = onEditFailedInPreview,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    enabled = !isExecuting
+                                ) {
+                                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("فتح في المعاينة", fontSize = 11.5.sp)
+                                }
+                                Button(
+                                    onClick = { (onExecuteReviewedItems ?: onRetryFailed)() },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("retry_failed_report_button"),
+                                    shape = RoundedCornerShape(10.dp),
+                                    enabled = !isExecuting,
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD97706))
+                                ) {
+                                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("تنفيذ المتبقي (${activeReviewItems.size})", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
                         }
+                    }
+                }
+            } else if (summary.failedCount > 0) {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onEditFailedInPreview,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            enabled = !isExecuting
+                        ) {
+                            Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("مراجعة وتعديل المتعثرة", fontSize = 12.sp)
+                        }
+                        Button(
+                            onClick = onRetryFailed,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("retry_failed_report_button"),
+                            shape = RoundedCornerShape(10.dp),
+                            enabled = !isExecuting,
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD97706))
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("إعادة محاولة المتعثر (${summary.failedCount})", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+                ) {
+                    SelectionContainer {
+                        Text(
+                            text = summary.executionReport,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.padding(12.dp)
+                        )
                     }
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -909,7 +1166,9 @@ fun BatchReportSummaryTab(
         ) {
             OutlinedButton(
                 onClick = { onCopyReport(summary.executionReport) },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -919,10 +1178,129 @@ fun BatchReportSummaryTab(
 
             Button(
                 onClick = onDone,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Text("تم وإغلاق", fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PostExecutionReviewItemCard(
+    item: BatchCommandItem,
+    isExecuting: Boolean,
+    onSaveEdit: (String) -> Unit,
+    onBypass: () -> Unit,
+    onDelete: () -> Unit
+) {
+    var editing by remember(item.id) { mutableStateOf(false) }
+    var draft by remember(item.id, item.rawText) { mutableStateOf(item.rawText) }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("review_queue_item_${item.id}"),
+        shape = RoundedCornerShape(10.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (editing) {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    textStyle = MaterialTheme.typography.bodySmall,
+                    maxLines = 3,
+                    shape = RoundedCornerShape(8.dp)
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(
+                        onClick = {
+                            draft = item.rawText
+                            editing = false
+                        }
+                    ) { Text("إلغاء", fontSize = 11.sp) }
+                    Button(
+                        onClick = {
+                            onSaveEdit(draft)
+                            editing = false
+                        },
+                        enabled = draft.isNotBlank()
+                    ) { Text("حفظ", fontSize = 11.sp) }
+                }
+            } else {
+                SelectionContainer {
+                    Text(
+                        text = item.rawText,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                val reasonText = item.executionMessage
+                    ?: item.warnings.firstOrNull { it.severity != ConflictSeverity.INFO }?.message
+                    ?: "يحتاج مراجعة"
+                Text(
+                    text = reasonText,
+                    fontSize = 10.sp,
+                    color = if (item.isBypassed) PrimaryGreen else Color(0xFFB45309)
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = { editing = true },
+                        enabled = !isExecuting,
+                        modifier = Modifier.height(48.dp)
+                    ) {
+                        Icon(Icons.Default.Edit, contentDescription = "تعديل", modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Text("تعديل", fontSize = 11.sp)
+                    }
+                    TextButton(
+                        onClick = onBypass,
+                        enabled = !isExecuting,
+                        modifier = Modifier.height(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (item.isBypassed) Icons.Default.CheckCircle else Icons.Default.Verified,
+                            contentDescription = "تجاوز",
+                            tint = PrimaryGreen,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Text(
+                            text = if (item.isBypassed) "متجاوز ✓" else "تجاوز",
+                            fontSize = 11.sp,
+                            color = PrimaryGreen,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Spacer(modifier = Modifier.weight(1f))
+                    IconButton(
+                        onClick = onDelete,
+                        enabled = !isExecuting,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "حذف من الحزمة",
+                            tint = MoneyExpenseRed,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
             }
         }
     }

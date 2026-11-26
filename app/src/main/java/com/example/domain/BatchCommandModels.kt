@@ -7,14 +7,14 @@ enum class BatchCommandStatus {
     PENDING,       // قيد الانتظار والمعاينة
     PROCESSING,    // جاري التنفيذ الآن
     SUCCESS,       // تم بنجاح
-    FAILED,        // فشل التنفيذ
+    FAILED,        // فشل التنفيذ أو حُجب
     SKIPPED        // تم استبعاده من قبل المستخدم
 }
 
 enum class ConflictSeverity {
     INFO,          // معلومة مفيدة (مثل إنشاء صنف أو طرف جديد تلقائياً)
     WARNING,       // تحذير (نقص مخزون، سعر 0، سحب على المكشوف)
-    CRITICAL       // خطأ مانع أو نقص حاد يمنع الترحيل السليم قبل التعديل
+    CRITICAL       // خطأ مانع أو تعارض يستدعي المراجعة أو التجاوز
 }
 
 data class BatchCommandWarning(
@@ -33,6 +33,8 @@ data class BatchCommandItem(
     val wasCompiledByAi: Boolean = false,
     val isEdited: Boolean = false,
     val isSelected: Boolean = true,
+    val isBypassed: Boolean = false,
+    val isLeftUnexecutedForReview: Boolean = false,
     val status: BatchCommandStatus = BatchCommandStatus.PENDING,
     val executionMessage: String? = null,
     val createdTransactionId: Long? = null
@@ -40,8 +42,14 @@ data class BatchCommandItem(
     val hasCriticalWarning: Boolean
         get() = warnings.any { it.severity == ConflictSeverity.CRITICAL }
 
+    val hasBlockingWarning: Boolean
+        get() = !isBypassed && hasCriticalWarning
+
     val hasAnyWarning: Boolean
         get() = warnings.any { it.severity == ConflictSeverity.WARNING || it.severity == ConflictSeverity.CRITICAL }
+
+    val needsPostExecutionReview: Boolean
+        get() = isLeftUnexecutedForReview || status == BatchCommandStatus.FAILED
 }
 
 data class BatchPresetTemplate(
@@ -60,7 +68,11 @@ data class BatchExecutionSummary(
     val executionReport: String,
     val executedItemResults: List<BatchCommandItem> = emptyList(),
     val skippedCount: Int = 0,
+    val unexecutedForReviewCount: Int = 0,
     val salesTotal: Double = 0.0,
     val purchasesTotal: Double = 0.0,
     val warehouseTransfersCount: Int = 0
-)
+) {
+    val returnedForReviewItems: List<BatchCommandItem>
+        get() = executedItemResults.filter { it.needsPostExecutionReview }
+}

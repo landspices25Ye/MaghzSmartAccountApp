@@ -993,7 +993,7 @@ class AccountingAssistant(
             parties = existingParties
         )
 
-        val allBlockedByVerifier = verifiedItems.isNotEmpty() && verifiedItems.all { it.hasCriticalWarning }
+        val allBlockedByVerifier = verifiedItems.isNotEmpty() && verifiedItems.all { it.hasBlockingWarning }
         if (allBlockedByVerifier) {
             val blockedItems = verifiedItems.map { item ->
                 val reasons = item.warnings
@@ -1001,6 +1001,7 @@ class AccountingAssistant(
                     .joinToString(" | ") { it.message }
                 item.copy(
                     status = com.example.domain.BatchCommandStatus.FAILED,
+                    isLeftUnexecutedForReview = true,
                     executionMessage = "🚫 تم الحظر في طبقة التحقق الداخلي: $reasons"
                 )
             }
@@ -1012,9 +1013,9 @@ class AccountingAssistant(
                 }
                 append("\n")
                 blockedItems.forEachIndexed { idx, item ->
-                    append("✖ ${idx + 1}. **${item.rawText}**\n   └ ${item.executionMessage}\n\n")
+                    append("⏸ ${idx + 1}. **${item.rawText}**\n   └ ${item.executionMessage}\n\n")
                 }
-                append("يرجى تصحيح الأسطر المتعارضة أو مراجعتها من زر **«مراجعة وإعادة محاولة الفاشل»** أدناه قبل اعتمادها.")
+                append("يمكنك **التعديل أو التجاوز أو الحذف** من زر **«مراجعة غير المنفذ (تعديل / تجاوز / حذف)»** أدناه.")
             }.trim()
 
             return AssistantResult(
@@ -1058,25 +1059,34 @@ class AccountingAssistant(
             ).distinct()
 
         val sb = StringBuilder()
-        sb.append("⚡ **تم معالجة حزمة العمليات (${summary.totalCommands} أوامر | تغطية الأسطر: ${preprocessed.coveredSourceLines}/${preprocessed.totalSourceLines} | ناجح: ${summary.successfulCount} | متعثر/محجوب: ${summary.failedCount}):**\n")
+        val reviewCount = summary.returnedForReviewItems.size
+        sb.append("⚡ **تم تنفيذ الحزمة (${summary.totalCommands} أوامر | تغطية الأسطر: ${preprocessed.coveredSourceLines}/${preprocessed.totalSourceLines} | ✅ منفذ: ${summary.successfulCount} | ⏸️ للمراجعة بلا تنفيذ: $reviewCount):**\n")
         sb.append("${verificationReport.summaryMessage}\n")
         if (preprocessed.globalDirectives.isNotEmpty()) {
             sb.append("🧠 السياق المطبق: ${preprocessed.globalDirectives.joinToString(" • ")}\n")
         }
         if (importantWarnings.isNotEmpty()) {
-            sb.append("⚠️ **نتائج التحقق الداخلي وتنبيهات المخزون:**\n")
+            sb.append("⚠️ **ملاحظات التحقق الداخلي:**\n")
             importantWarnings.forEach { sb.append("$it\n") }
         }
         sb.append("\n")
 
-        summary.executedItemResults.forEachIndexed { index, item ->
-            val icon = when (item.status) {
-                com.example.domain.BatchCommandStatus.SUCCESS -> "✔"
-                com.example.domain.BatchCommandStatus.FAILED -> "✖"
-                else -> "•"
+        val succeededItems = summary.executedItemResults.filter { it.status == com.example.domain.BatchCommandStatus.SUCCESS }
+        if (succeededItems.isNotEmpty()) {
+            sb.append("✅ **الأوامر المنفذة بنجاح (${succeededItems.size}):**\n")
+            succeededItems.forEachIndexed { index, item ->
+                val msg = item.executionMessage?.replace("\n", " | ") ?: ""
+                sb.append("✔ ${index + 1}. **${item.rawText}**\n   └ $msg\n\n")
             }
-            val msg = item.executionMessage?.replace("\n", " | ") ?: ""
-            sb.append("$icon ${index + 1}. **${item.rawText}**\n   └ $msg\n\n")
+        }
+
+        val reviewItems = summary.returnedForReviewItems
+        if (reviewItems.isNotEmpty()) {
+            sb.append("⏸️ **أوامر بقيت بلا تنفيذ — أُرجعت للمراجعة (تعديل / تجاوز / حذف) (${reviewItems.size}):**\n")
+            reviewItems.forEachIndexed { index, item ->
+                val msg = item.executionMessage?.replace("\n", " | ") ?: ""
+                sb.append("⏸ ${index + 1}. **${item.rawText}**\n   └ $msg\n\n")
+            }
         }
 
         if (summary.salesTotal > 0 || summary.purchasesTotal > 0 || summary.warehouseTransfersCount > 0 || summary.totalInflow > 0 || summary.totalOutflow > 0) {
@@ -1086,7 +1096,7 @@ class AccountingAssistant(
             if (summary.warehouseTransfersCount > 0) sb.append("تحويلات مخزنية: ${summary.warehouseTransfersCount}  ")
             if (summary.totalInflow > 0) sb.append("إجمالي الوارد: +${currencyFormat.format(summary.totalInflow)} $defaultCurrencySymbol  ")
             if (summary.totalOutflow > 0) sb.append("إجمالي الصادر: -${currencyFormat.format(summary.totalOutflow)} $defaultCurrencySymbol")
-            sb.append("\nتم ترحيل كافة القيود المزدوجة وتحديث المخزون والأرصدة بدقة معالج الدفعات.")
+            sb.append("\nتم ترحيل كافة القيود المنفذة وتحديث المخزون والأرصدة.")
         }
 
         return AssistantResult(

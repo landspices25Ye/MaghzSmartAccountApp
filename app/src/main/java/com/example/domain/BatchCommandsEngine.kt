@@ -452,6 +452,7 @@ object BatchCommandsEngine {
         currencySymbol: String = "ر.س",
         retryFailedOnly: Boolean = false,
         enforceInternalVerification: Boolean = true,
+        leaveConflictingUnexecutedForReview: Boolean = false,
         onProgress: (currentIndex: Int, totalCount: Int, currentItem: BatchCommandItem) -> Unit
     ): BatchExecutionSummary = withContext(Dispatchers.IO) {
         val resultById = items.associateBy { it.id }.toMutableMap()
@@ -460,7 +461,8 @@ object BatchCommandsEngine {
             item.isSelected && (
                 !retryFailedOnly ||
                     item.status == BatchCommandStatus.FAILED ||
-                    item.status == BatchCommandStatus.PENDING
+                    item.status == BatchCommandStatus.PENDING ||
+                    item.isLeftUnexecutedForReview
                 )
         }
 
@@ -468,21 +470,37 @@ object BatchCommandsEngine {
         val reportBuilder = StringBuilder()
 
         for ((index, item) in targetItems.withIndex()) {
-            val processingCopy = item.copy(status = BatchCommandStatus.PROCESSING)
+            val processingCopy = item.copy(
+                status = BatchCommandStatus.PROCESSING,
+                isLeftUnexecutedForReview = false
+            )
             onProgress(index + 1, totalToProcess, processingCopy)
 
-            if (enforceInternalVerification && item.hasCriticalWarning) {
+            if (enforceInternalVerification && item.hasBlockingWarning) {
                 val reasons = item.warnings
                     .filter { it.severity == ConflictSeverity.CRITICAL }
                     .joinToString(" | ") { it.message }
-                val blockedMsg = "🚫 تم إيقافه في طبقة التحقق الداخلي: $reasons"
-                val blockedItem = item.copy(
-                    status = BatchCommandStatus.FAILED,
-                    executionMessage = blockedMsg
-                )
-                resultById[item.id] = blockedItem
-                onProgress(index + 1, totalToProcess, blockedItem)
-                reportBuilder.append("✖ ${index + 1}. [${item.rawText}]: $blockedMsg\n\n")
+                if (leaveConflictingUnexecutedForReview) {
+                    val deferredMsg = "⏸️ بقي بلا تنفيذ للمراجعة (تعديل / تجاوز / حذف): $reasons"
+                    val deferredItem = item.copy(
+                        status = BatchCommandStatus.PENDING,
+                        isLeftUnexecutedForReview = true,
+                        executionMessage = deferredMsg
+                    )
+                    resultById[item.id] = deferredItem
+                    onProgress(index + 1, totalToProcess, deferredItem)
+                    reportBuilder.append("⏸ ${index + 1}. [${item.rawText}]: $deferredMsg\n\n")
+                } else {
+                    val blockedMsg = "🚫 تم إيقافه في طبقة التحقق الداخلي: $reasons"
+                    val blockedItem = item.copy(
+                        status = BatchCommandStatus.FAILED,
+                        isLeftUnexecutedForReview = true,
+                        executionMessage = blockedMsg
+                    )
+                    resultById[item.id] = blockedItem
+                    onProgress(index + 1, totalToProcess, blockedItem)
+                    reportBuilder.append("✖ ${index + 1}. [${item.rawText}]: $blockedMsg\n\n")
+                }
                 continue
             }
 
@@ -537,6 +555,7 @@ object BatchCommandsEngine {
                     item.copy(
                         parsedIntent = if (tx != null && tx.amount > 0) item.parsedIntent?.copy(amount = tx.amount) else item.parsedIntent,
                         status = BatchCommandStatus.SUCCESS,
+                        isLeftUnexecutedForReview = false,
                         executionMessage = assistantResult.reply,
                         createdTransactionId = tx?.id
                     )
@@ -544,6 +563,7 @@ object BatchCommandsEngine {
                     reportBuilder.append("✖ ${index + 1}. [${item.rawText}]: ${assistantResult.reply}\n\n")
                     item.copy(
                         status = BatchCommandStatus.FAILED,
+                        isLeftUnexecutedForReview = true,
                         executionMessage = assistantResult.reply
                     )
                 }
@@ -554,6 +574,7 @@ object BatchCommandsEngine {
                 val errorMsg = e.localizedMessage ?: "خطأ غير متوقع أثناء تنفيذ العملية"
                 val failedItem = item.copy(
                     status = BatchCommandStatus.FAILED,
+                    isLeftUnexecutedForReview = true,
                     executionMessage = errorMsg
                 )
                 resultById[item.id] = failedItem
@@ -566,6 +587,7 @@ object BatchCommandsEngine {
         items.filter { !it.isSelected }.forEach { unselected ->
             resultById[unselected.id] = unselected.copy(
                 status = BatchCommandStatus.SKIPPED,
+                isLeftUnexecutedForReview = false,
                 executionMessage = "تم استبعادها من الحزمة"
             )
         }
@@ -574,7 +596,9 @@ object BatchCommandsEngine {
         val selectedResults = orderedResults.filter { it.isSelected }
         val successCount = selectedResults.count { it.status == BatchCommandStatus.SUCCESS }
         val failedCount = selectedResults.count { it.status == BatchCommandStatus.FAILED }
+        val unexecutedForReviewCount = selectedResults.count { it.isLeftUnexecutedForReview }
         val skippedCount = orderedResults.count { it.status == BatchCommandStatus.SKIPPED || !it.isSelected }
+        val returnedReviewItems = selectedResults.filter { it.needsPostExecutionReview }
 
         var totalInflow = 0.0
         var totalOutflow = 0.0
@@ -613,13 +637,23 @@ object BatchCommandsEngine {
             appendLine("⚡ تقرير تنفيذ حزمة العمليات:")
             appendLine("• إجمالي العمليات في الحزمة: ${selectedResults.size} (معالجة الآن: $totalToProcess)")
             appendLine("• العمليات الناجحة: $successCount")
-            appendLine("• العمليات المتعثرة: $failedCount")
+            if (unexecutedForReviewCount > 0) {
+                appendLine("• أوامر بقيت بلا تنفيذ للمراجعة: $unexecutedForReviewCount")
+            }
+            if (failedCount > 0) appendLine("• العمليات المتعثرة: $failedCount")
             if (skippedCount > 0) appendLine("• العمليات المستبعدة: $skippedCount")
             if (salesTotal > 0) appendLine("• إجمالي فواتير المبيعات: ${decimalFormat.format(salesTotal)} $currencySymbol")
             if (purchasesTotal > 0) appendLine("• إجمالي فواتير المشتريات: ${decimalFormat.format(purchasesTotal)} $currencySymbol")
             if (transfersCount > 0) appendLine("• عدد التحويلات المخزنية: $transfersCount")
             appendLine("• إجمالي المقبوضات والمبيعات: ${decimalFormat.format(totalInflow)} $currencySymbol")
             appendLine("• إجمالي المدفوعات والمشتريات: ${decimalFormat.format(totalOutflow)} $currencySymbol")
+            if (returnedReviewItems.isNotEmpty()) {
+                appendLine()
+                appendLine("⏸️ أوامر بقيت بلا تنفيذ للمراجعة (تعديل / تجاوز / حذف):")
+                returnedReviewItems.forEachIndexed { idx, rev ->
+                    appendLine("  ${idx + 1}. ${rev.rawText} — ${rev.executionMessage ?: "تحتاج مراجعة"}")
+                }
+            }
             appendLine()
             appendLine("التفاصيل:")
             append(reportBuilder.toString())
@@ -634,6 +668,7 @@ object BatchCommandsEngine {
             executionReport = summaryReport,
             executedItemResults = orderedResults,
             skippedCount = skippedCount,
+            unexecutedForReviewCount = unexecutedForReviewCount,
             salesTotal = salesTotal,
             purchasesTotal = purchasesTotal,
             warehouseTransfersCount = transfersCount

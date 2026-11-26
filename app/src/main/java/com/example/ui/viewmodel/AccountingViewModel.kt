@@ -1425,6 +1425,61 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         _batchItems.value = reanalyzeBatchConflicts(filtered)
     }
 
+    fun bypassBatchItem(id: String) {
+        val updated = _batchItems.value.map { item ->
+            if (item.id == id) {
+                item.copy(
+                    isBypassed = !item.isBypassed,
+                    isSelected = true,
+                    isLeftUnexecutedForReview = false,
+                    status = if (item.status == com.example.domain.BatchCommandStatus.FAILED) {
+                        com.example.domain.BatchCommandStatus.PENDING
+                    } else item.status,
+                    executionMessage = null
+                )
+            } else item
+        }
+        _batchItems.value = reanalyzeBatchConflicts(updated)
+    }
+
+    fun bypassAllAndExecuteBatch(
+        onComplete: (com.example.domain.BatchExecutionSummary) -> Unit = {}
+    ) {
+        val hasSucceeded = _batchItems.value.any { it.status == com.example.domain.BatchCommandStatus.SUCCESS }
+        val updated = _batchItems.value.map { item ->
+            if (item.isSelected && item.hasCriticalWarning) {
+                item.copy(
+                    isBypassed = true,
+                    isLeftUnexecutedForReview = false,
+                    status = if (item.status == com.example.domain.BatchCommandStatus.FAILED) {
+                        com.example.domain.BatchCommandStatus.PENDING
+                    } else item.status,
+                    executionMessage = null
+                )
+            } else item
+        }
+        val reanalyzed = reanalyzeBatchConflicts(updated)
+        _batchItems.value = reanalyzed
+        _conflictAlertDialog.value = null
+        executeBatchCommands(
+            retryFailedOnly = hasSucceeded,
+            skipConflictingForReview = false,
+            onComplete = onComplete
+        )
+    }
+
+    fun executeValidAndReturnConflicts(
+        onComplete: (com.example.domain.BatchExecutionSummary) -> Unit = {}
+    ) {
+        val hasSucceeded = _batchItems.value.any { it.status == com.example.domain.BatchCommandStatus.SUCCESS }
+        _conflictAlertDialog.value = null
+        executeBatchCommands(
+            retryFailedOnly = hasSucceeded,
+            skipConflictingForReview = true,
+            onComplete = onComplete
+        )
+    }
+
     fun updateBatchItemText(id: String, newText: String) {
         val trimmed = newText.trim()
         if (trimmed.isBlank()) return
@@ -1449,6 +1504,8 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                     rawText = trimmed,
                     parsedIntent = reparsed,
                     isEdited = true,
+                    isBypassed = false,
+                    isLeftUnexecutedForReview = false,
                     wasCompiledByAi = false,
                     status = if (item.status == com.example.domain.BatchCommandStatus.FAILED) com.example.domain.BatchCommandStatus.PENDING else item.status,
                     executionMessage = null
@@ -1460,6 +1517,7 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
 
     fun executeBatchCommands(
         retryFailedOnly: Boolean = false,
+        skipConflictingForReview: Boolean = false,
         onComplete: (com.example.domain.BatchExecutionSummary) -> Unit = {}
     ) {
         val items = _batchItems.value
@@ -1467,7 +1525,8 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
             items.count {
                 it.isSelected && (
                     it.status == com.example.domain.BatchCommandStatus.FAILED ||
-                        it.status == com.example.domain.BatchCommandStatus.PENDING
+                        it.status == com.example.domain.BatchCommandStatus.PENDING ||
+                        it.isLeftUnexecutedForReview
                     )
             }
         } else {
@@ -1490,6 +1549,8 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                     currencies = currencies.value,
                     currencySymbol = currSymbol,
                     retryFailedOnly = retryFailedOnly,
+                    enforceInternalVerification = true,
+                    leaveConflictingUnexecutedForReview = skipConflictingForReview,
                     onProgress = { current, total, updatedItem ->
                         _batchProgress.value = Pair(current, total)
                         _batchItems.value = _batchItems.value.map {
@@ -1499,10 +1560,11 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                 )
                 _batchItems.value = summary.executedItemResults
                 _batchSummary.value = summary
-                _operationFeedback.value = if (summary.failedCount == 0) {
+                val reviewCount = summary.returnedForReviewItems.size
+                _operationFeedback.value = if (reviewCount == 0) {
                     "⚡ تم تنفيذ الحزمة بنجاح (${summary.successfulCount}/${summary.totalCommands})"
                 } else {
-                    "⚠️ اكتمل تنفيذ الحزمة: ${summary.successfulCount} ناجح، ${summary.failedCount} متعثر"
+                    "⚡ تم تنفيذ ${summary.successfulCount} أمر وإرجاع $reviewCount أمر بلا تنفيذ للمراجعة"
                 }
                 com.example.data.backup.LocalDatabaseBackupManager.checkAndTriggerAutoBackup(getApplication(), repository)
                 refreshFinancialStatements()
@@ -1516,7 +1578,7 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun retryFailedBatchCommands(onComplete: (com.example.domain.BatchExecutionSummary) -> Unit = {}) {
-        executeBatchCommands(retryFailedOnly = true, onComplete = onComplete)
+        executeBatchCommands(retryFailedOnly = true, skipConflictingForReview = false, onComplete = onComplete)
     }
 
     fun clearBatchState() {
@@ -1553,15 +1615,18 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         originalInput: String? = null
     ) {
         if (report == null) return
-        val hasLogicalConflicts = report.interCommandConflicts.isNotEmpty()
+        val hasCriticalInterConflicts = report.interCommandConflicts.any {
+            it.severity == com.example.domain.ConflictSeverity.CRITICAL ||
+                it.code in setOf("PARTY_ROLE_CONFLICT", "LOGICAL_ORDER_CONFLICT", "ENTITY_DELETED_BEFORE_USE")
+        }
         val hasBlocking = report.hasBlockingConflicts
-        if (!hasLogicalConflicts && !hasBlocking) return
+        if (!hasCriticalInterConflicts && !hasBlocking) return
 
         val toastText = when {
-            hasLogicalConflicts ->
-                "🛡️ تنبيه التحقق الداخلي: تم اكتشاف ${report.interCommandConflicts.size} تعارض منطقي بين العمليات — راجع اقتراح التصحيح"
+            hasCriticalInterConflicts ->
+                "🛡️ تنبيه التحقق الداخلي: تم اكتشاف ${report.interCommandConflicts.size} تعارض منطقي بين العمليات — راجع أو تجاوز"
             else ->
-                "⛔ تنبيه التحقق الداخلي: ${report.blockedCount} أمر متعارض/ناقص يحتاج تصحيحاً قبل التنفيذ"
+                "⛔ تنبيه التحقق الداخلي: ${report.blockedCount} أمر متعارض يحتاج مراجعة أو تجاوز"
         }
         _conflictToastMessage.value = toastText
         _conflictAlertDialog.value = BatchConflictAlertEvent(
@@ -1600,8 +1665,12 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
             ?: return false
 
         val cleanedFixed = proposal.fixedItems.map { item ->
-            if (item.status == com.example.domain.BatchCommandStatus.FAILED) {
-                item.copy(status = com.example.domain.BatchCommandStatus.PENDING, executionMessage = null)
+            if (item.status == com.example.domain.BatchCommandStatus.FAILED || item.isLeftUnexecutedForReview) {
+                item.copy(
+                    status = com.example.domain.BatchCommandStatus.PENDING,
+                    isLeftUnexecutedForReview = false,
+                    executionMessage = null
+                )
             } else item
         }
 
@@ -1629,6 +1698,26 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         if (alert.source == ConflictAlertSource.CHAT_OR_VOICE) {
             _openBatchInspectorSignal.value = _openBatchInspectorSignal.value + 1
         }
+    }
+
+    fun bypassAndExecuteFromConflictAlert() {
+        val alert = _conflictAlertDialog.value ?: return
+        if (alert.items.isNotEmpty() && alert.source == ConflictAlertSource.CHAT_OR_VOICE) {
+            loadBatchItemsIntoInspector(alert.items)
+            _openBatchInspectorSignal.value = _openBatchInspectorSignal.value + 1
+        }
+        _conflictAlertDialog.value = null
+        bypassAllAndExecuteBatch()
+    }
+
+    fun executeValidFromConflictAlert() {
+        val alert = _conflictAlertDialog.value ?: return
+        if (alert.items.isNotEmpty() && alert.source == ConflictAlertSource.CHAT_OR_VOICE) {
+            loadBatchItemsIntoInspector(alert.items)
+            _openBatchInspectorSignal.value = _openBatchInspectorSignal.value + 1
+        }
+        _conflictAlertDialog.value = null
+        executeValidAndReturnConflicts()
     }
 
     // ==================== WAREHOUSES, INVOICES & INVENTORY ACTIONS ====================

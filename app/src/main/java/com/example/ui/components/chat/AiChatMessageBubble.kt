@@ -188,7 +188,7 @@ fun AiChatMessageBubble(
 
                     // Batch Inspector Bridge for multi-command chat responses
                     if (!batchItemsSnapshot.isNullOrEmpty() && onOpenBatchInspector != null) {
-                        val failedCount = batchItemsSnapshot.count { it.status == com.example.domain.BatchCommandStatus.FAILED }
+                        val reviewCount = batchItemsSnapshot.count { it.needsPostExecutionReview }
                         Spacer(modifier = Modifier.height(10.dp))
                         OutlinedButton(
                             onClick = { onOpenBatchInspector(batchItemsSnapshot) },
@@ -201,19 +201,19 @@ fun AiChatMessageBubble(
                             Icon(
                                 imageVector = Icons.Default.ElectricBolt,
                                 contentDescription = null,
-                                tint = if (failedCount > 0) Color(0xFFD97706) else PrimaryGreen,
+                                tint = if (reviewCount > 0) Color(0xFFD97706) else PrimaryGreen,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = if (failedCount > 0) {
-                                    "مراجعة وإعادة محاولة الفاشل ($failedCount)"
+                                text = if (reviewCount > 0) {
+                                    "مراجعة غير المنفذ: تعديل / تجاوز / حذف ($reviewCount)"
                                 } else {
                                     "معاينة وإدارة الحزمة (${batchItemsSnapshot.size})"
                                 },
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (failedCount > 0) Color(0xFFD97706) else PrimaryGreen
+                                color = if (reviewCount > 0) Color(0xFFD97706) else PrimaryGreen
                             )
                         }
                     }

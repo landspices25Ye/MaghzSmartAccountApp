@@ -259,9 +259,12 @@ fun BatchCommandsDialog(
                         onFilterChanged = { activeFilter = it },
                         onSelectAll = { viewModel.selectAllBatchItems(it) },
                         onToggleItem = { viewModel.toggleBatchCommandItem(it) },
+                        onToggleBypassItem = { viewModel.bypassBatchItem(it) },
                         onDeleteItem = { viewModel.removeBatchCommandItem(it) },
                         onSaveItemEdit = { id, newText -> viewModel.updateBatchItemText(id, newText) },
                         onExecuteBatch = { viewModel.executeBatchCommands(retryFailedOnly = false) },
+                        onExecuteValidOnly = { viewModel.executeValidAndReturnConflicts() },
+                        onBypassAndExecuteAll = { viewModel.bypassAllAndExecuteBatch() },
                         onRetryFailed = { viewModel.retryFailedBatchCommands() },
                         onBackToInput = { selectedTabIndex = 0 },
                         onOpenConflictDetails = { viewModel.showConflictAlertForCurrentBatch() },
@@ -270,6 +273,7 @@ fun BatchCommandsDialog(
 
                     2 -> BatchReportSummaryTab(
                         summary = batchSummary,
+                        currentItems = batchItems,
                         isExecuting = isExecuting,
                         currencySymbol = currencySymbol,
                         decimalFormat = decimalFormat,
@@ -278,7 +282,7 @@ fun BatchCommandsDialog(
                             viewModel.retryFailedBatchCommands()
                         },
                         onEditFailedInPreview = {
-                            activeFilter = BatchPreviewFilter.FAILED
+                            activeFilter = BatchPreviewFilter.NEEDS_REVIEW
                             selectedTabIndex = 1
                         },
                         onDone = {
@@ -289,7 +293,11 @@ fun BatchCommandsDialog(
                             clipboardManager.setText(AnnotatedString(report))
                             viewModel.clearBatchState()
                             onDismiss()
-                        }
+                        },
+                        onEditReviewItem = { id, newText -> viewModel.updateBatchItemText(id, newText) },
+                        onBypassReviewItem = { id -> viewModel.bypassBatchItem(id) },
+                        onDeleteReviewItem = { id -> viewModel.removeBatchCommandItem(id) },
+                        onExecuteReviewedItems = { viewModel.retryFailedBatchCommands() }
                     )
                 }
             }
@@ -309,6 +317,8 @@ fun BatchCommandsDialog(
                 selectedTabIndex = 1
                 viewModel.openConflictBatchInInspector()
             },
+            onExecuteValidOnly = { viewModel.executeValidFromConflictAlert() },
+            onBypassAndExecuteAll = { viewModel.bypassAndExecuteFromConflictAlert() },
             onDismiss = { viewModel.dismissConflictAlertDialog() }
         )
     }
@@ -496,9 +506,12 @@ private fun BatchPreviewTab(
     onFilterChanged: (BatchPreviewFilter) -> Unit,
     onSelectAll: (Boolean) -> Unit,
     onToggleItem: (String) -> Unit,
+    onToggleBypassItem: (String) -> Unit,
     onDeleteItem: (String) -> Unit,
     onSaveItemEdit: (String, String) -> Unit,
     onExecuteBatch: () -> Unit,
+    onExecuteValidOnly: () -> Unit,
+    onBypassAndExecuteAll: () -> Unit,
     onRetryFailed: () -> Unit,
     onBackToInput: () -> Unit,
     onOpenConflictDetails: () -> Unit = {},
@@ -507,7 +520,8 @@ private fun BatchPreviewTab(
     val selectedCount = items.count { it.isSelected }
     val failedSelectedCount = items.count { it.isSelected && it.status == BatchCommandStatus.FAILED }
     val pendingSelectedCount = items.count { it.isSelected && it.status == BatchCommandStatus.PENDING }
-    val criticalSelectedCount = items.count { it.isSelected && it.hasCriticalWarning }
+    val criticalSelectedCount = items.count { it.isSelected && it.hasBlockingWarning }
+    val validExecutableCount = items.count { it.isSelected && !it.hasBlockingWarning && it.status != BatchCommandStatus.SUCCESS }
     val hasSucceededItems = items.any { it.status == BatchCommandStatus.SUCCESS }
 
     val displayedItems = remember(items, activeFilter) {
@@ -515,6 +529,7 @@ private fun BatchPreviewTab(
             BatchPreviewFilter.ALL -> items
             BatchPreviewFilter.WARNINGS -> items.filter { it.hasAnyWarning }
             BatchPreviewFilter.FAILED -> items.filter { it.status == BatchCommandStatus.FAILED }
+            BatchPreviewFilter.NEEDS_REVIEW -> items.filter { it.needsPostExecutionReview }
         }
     }
 
@@ -597,7 +612,8 @@ private fun BatchPreviewTab(
                         isExecuting = isExecuting,
                         onToggle = { onToggleItem(item.id) },
                         onDelete = { onDeleteItem(item.id) },
-                        onSaveEdit = { newText -> onSaveItemEdit(item.id, newText) }
+                        onSaveEdit = { newText -> onSaveItemEdit(item.id, newText) },
+                        onToggleBypass = { onToggleBypassItem(item.id) }
                     )
                 }
             }
@@ -615,27 +631,44 @@ private fun BatchPreviewTab(
                 shape = RoundedCornerShape(12.dp),
                 enabled = !isExecuting
             ) {
-                Text("تعديل النص")
+                Text("تعديل النص", fontSize = 12.sp)
             }
 
             if (criticalSelectedCount > 0) {
-                Button(
-                    onClick = {},
+                if (validExecutableCount > 0) {
+                    Button(
+                        onClick = onExecuteValidOnly,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("execute_valid_skip_conflicts_button"),
+                        shape = RoundedCornerShape(12.dp),
+                        enabled = !isExecuting,
+                        contentPadding = PaddingValues(horizontal = 8.dp)
+                    ) {
+                        Text(
+                            text = "تنفيذ السليمة ($validExecutableCount) وإرجاع الباقي",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp,
+                            maxLines = 1
+                        )
+                    }
+                }
+                OutlinedButton(
+                    onClick = onBypassAndExecuteAll,
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(if (validExecutableCount > 0) 0.72f else 1f)
                         .height(48.dp)
-                        .testTag("batch_verification_blocked_button"),
+                        .testTag("bypass_and_execute_all_button"),
                     shape = RoundedCornerShape(12.dp),
-                    enabled = false,
-                    colors = ButtonDefaults.buttonColors(
-                        disabledContainerColor = Color(0xFFFEE2E2),
-                        disabledContentColor = Color(0xFFB91C1C)
-                    )
+                    enabled = !isExecuting && selectedCount > 0,
+                    contentPadding = PaddingValues(horizontal = 8.dp)
                 ) {
                     Text(
-                        text = "عالج أو استبعد التعارضات ($criticalSelectedCount)",
+                        text = if (validExecutableCount > 0) "تجاوز الكل" else "تجاوز وتنفيذ الكل ($selectedCount)",
                         fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp
+                        fontSize = 11.sp,
+                        color = Color(0xFFB45309)
                     )
                 }
             } else if (failedSelectedCount > 0 || (hasSucceededItems && pendingSelectedCount > 0)) {
