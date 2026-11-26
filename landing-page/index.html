@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>محاسبي الذكي | إدارة الأموال والمبيعات والمخزون بالصوت والذكاء الاصطناعي</title>
+  <meta name="description" content="أول تطبيق محاسبي شخصي وتجاري ذكي باللغة العربية. سجّل عملياتك بالصوت أو النص، أنشئ قيوداً مزدوجة متوازنة تلقائياً، أدر صناديقك ومستودعاتك، وصدّر تقارير PDF و Excel بضغطة زر." />
+  <meta name="keywords" content="محاسبي الذكي, تطبيق محاسبة, محاسبة بالذكاء الاصطناعي, إدارة المخزون, فواتير مبيعات, قيد مزدوج, تقارير PDF, Gemini AI" />
+  <meta name="theme-color" content="#03140e" />
+
+  <!-- Open Graph / Social Sharing -->
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="محاسبي الذكي — محاسبك الشخصي والتجاري بالصوت والذكاء الاصطناعي" />
+  <meta property="og:description" content="أدِر صناديقك ومبيعاتك ومخزونك بصوتك في ثوانٍ، مع قيد مزدوج آلي وتقارير احترافية PDF و Excel وتشفير AES-256." />
+  <meta property="og:locale" content="ar_AR" />
+
+  <!-- Google Fonts: Cairo + IBM Plex Sans Arabic -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800;900&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Structured Data (JSON-LD) -->
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "SoftwareApplication",
+      "name": "محاسبي الذكي",
+      "operatingSystem": "Android",
+      "applicationCategory": "FinanceApplication",
+      "inLanguage": "ar",
+      "description": "تطبيق محاسبي شخصي وتجاري ذكي لإدارة الصناديق والديون والمبيعات والمخزون بالصوت والذكاء الاصطناعي مع تصدير تقارير PDF و Excel.",
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "USD"
+      }
+    }
+  </script>
+
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <a class="skip-link" href="#main-content">تخطي إلى المحتوى الرئيسي</a>
+
+  <!-- Reading Scroll Progress -->
+  <div class="scroll-progress" id="scrollProgress" aria-hidden="true"></div>
+
+  <!-- Atmospheric Background Mesh -->
+  <div class="ambient-bg" aria-hidden="true">
+    <span class="orb orb-emerald"></span>
+    <span class="orb orb-gold"></span>
+    <span class="grid-overlay"></span>
+  </div>
+
+  <!-- Sticky Glassmorphic Header -->
+  <header class="site-header" id="siteHeader">
+    <div class="container header-inner">
+      <a href="#hero" class="brand" aria-label="محاسبي الذكي - الرئيسية">
+        <div class="brand-logo-wrap">
+          <img
+            src="../app/src/main/res/drawable/splash_hero_art_1790544309720.jpg"
+            alt="شعار تطبيق محاسبي الذكي"
+            class="brand-logo-img"
+            onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';"
+          />
+          <span class="brand-logo-fallback" aria-hidden="true">م</span>
+        </div>
+        <div class="brand-text">
+          <span class="brand-name">محاسبي الذكي <span class="verified-dot" title="موثوق">✓</span></span>
+          <span class="brand-sub">Smart Financial OS</span>
+        </div>
+      </a>
+
+      <nav class="desktop-nav" aria-label="التنقل الرئيسي">
+        <a href="#demo" class="nav-link">المحاكاة الحية</a>
+        <a href="#features" class="nav-link">المزايا</a>
+        <a href="#comparison" class="nav-link">لماذا نحن؟</a>
+        <a href="#security" class="nav-link">الأمان</a>
+        <a href="#faq" class="nav-link">الأسئلة الشائعة</a>
+      </nav>
+
+      <div class="header-actions">
+        <button
+          type="button"
+          class="icon-btn"
+          id="themeToggleBtn"
+          aria-label="تبديل المظهر الفاتح والداكن"
+          title="تبديل المظهر"
+        >
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"></path>
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"></path>
+          </svg>
+        </button>
+
+        <button type="button" class="btn btn-primary btn-sm open-download-modal">
+          <span>احصل على التطبيق</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+            <path d="M19 12H5m6-7l-7 7 7 7"></path>
+          </svg>
+        </button>
+
+        <button
+          type="button"
+          class="icon-btn mobile-menu-btn"
+          id="mobileMenuBtn"
+          aria-label="فتح القائمة"
+          aria-expanded="false"
+          aria-controls="mobileDrawer"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+            <path d="M4 6h16M4 12h16M4 18h16"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Mobile Navigation Drawer -->
+    <div class="mobile-drawer" id="mobileDrawer" hidden>
+      <a href="#demo" class="mobile-nav-link">⚡ المحاكاة الحية</a>
+      <a href="#features" class="mobile-nav-link">✨ المزايا الذكية</a>
+      <a href="#comparison" class="mobile-nav-link">⚖️ قبل وبعد الاستخدام</a>
+      <a href="#security" class="mobile-nav-link">🛡️ الأمان والتشفير</a>
+      <a href="#faq" class="mobile-nav-link">❓ الأسئلة الشائعة</a>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <!-- SECTION 1: HERO -->
+    <section id="hero" class="hero-section">
+      <div class="container hero-grid">
+        <div class="hero-copy reveal">
+          <div class="eyebrow-pill">
+            <span class="pulse-dot" aria-hidden="true"></span>
+            <span>الجيل الجديد من المحاسبة • مدعوم بـ Gemini AI</span>
+          </div>
+
+          <h1 class="hero-title">
+            أدِر أموالك ومبيعاتك ومخزونك
+            <span class="text-gradient-emerald">بصوتك...</span>
+            <span class="text-gradient-gold">في ثوانٍ!</span>
+          </h1>
+
+          <p class="hero-subtitle">
+            أول محاسب شخصي وتجاري ذكي يفهم لغتك العربية؛ يحوّل كلامك فوراً إلى فواتير، قيود مزدوجة متوازنة، وحركات مخزنية مع تقارير <strong>PDF</strong> و <strong>Excel</strong> بلمسة واحدة — بدون أي تعقيد محاسبي.
+          </p>
+
+          <div class="hero-cta-group">
+            <button type="button" class="btn btn-primary btn-lg open-download-modal">
+              <span>ابدأ الاستخدام مجاناً</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+                <path d="M19 12H5m6-7l-7 7 7 7"></path>
+              </svg>
+            </button>
+            <a href="#demo" class="btn btn-glass btn-lg">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M8 5v14l11-7z"></path>
+              </svg>
+              <span>جرّب المحاكاة الحية</span>
+            </a>
+          </div>
+
+          <ul class="trust-strip" aria-label="ضمانات الثقة">
+            <li><span class="check-icon">✓</span> يعمل بدون إنترنت 100%</li>
+            <li><span class="check-icon">✓</span> لا يتطلب خبرة محاسبية</li>
+            <li><span class="check-icon">✓</span> تشفير محلي AES-256</li>
+          </ul>
+        </div>
+
+        <!-- Hero Visual Product Stage -->
+        <div class="hero-stage reveal">
+          <div class="showcase-frame">
+            <img
+              src="../app/src/main/res/drawable/landing_hero_showcase_1795718230675.jpg"
+              alt="عرض ثلاثي الأبعاد لتطبيق محاسبي الذكي مع الرسوم البيانية والموجة الصوتية"
+              class="showcase-img"
+              onerror="this.style.display='none'; document.getElementById('heroSvgFallback').style.display='flex';"
+            />
+            <!-- Crisp SVG Fallback if image path unavailable in isolated hosting -->
+            <div id="heroSvgFallback" class="showcase-fallback" style="display:none;" aria-hidden="true">
+              <div class="mini-phone-mock">
+                <div class="mock-header">محاسبي الذكي</div>
+                <div class="mock-balance">+ 148,500</div>
+                <div class="mock-bars">
+                  <span style="height:40%"></span><span style="height:65%"></span><span style="height:52%"></span><span style="height:82%"></span><span style="height:95%"></span>
+                </div>
+                <div class="mock-mic">🎙️</div>
+              </div>
+            </div>
+            <div class="showcase-vignette" aria-hidden="true"></div>
+          </div>
+
+          <!-- Floating Glass KPI Badges -->
+          <div class="floating-kpi kpi-top" aria-label="مؤشر نمو الأرباح">
+            <div class="kpi-icon emerald">📈</div>
+            <div>
+              <span class="kpi-label">نمو الأرباح الصافية</span>
+              <strong class="kpi-value emerald-text">+34.8%</strong>
+            </div>
+          </div>
+
+          <div class="floating-kpi kpi-bottom" aria-label="سرعة التسجيل الصوتي">
+            <div class="kpi-icon gold">🎙️</div>
+            <div>
+              <span class="kpi-label">تسجيل ذكي فوري</span>
+              <strong class="kpi-value gold-text">صوت ← قيد متوازن</strong>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 2: IMPACT METRICS BAR -->
+    <section class="metrics-section" aria-label="أرقام ومؤشرات الأداء">
+      <div class="container">
+        <div class="metrics-bar reveal">
+          <div class="metric-item">
+            <div class="metric-number" data-count="10" data-suffix="x">10x</div>
+            <div class="metric-title">سرعة تسجيل العمليات</div>
+            <div class="metric-sub">بالصوت والذكاء الاصطناعي</div>
+          </div>
+          <div class="metric-item">
+            <div class="metric-number" data-count="100" data-suffix="%">100%</div>
+            <div class="metric-title">توازن القيد المزدوج</div>
+            <div class="metric-sub">تدقيق داخلي ومنع تعارضات</div>
+          </div>
+          <div class="metric-item">
+            <div class="metric-number">PDF &amp; XLS</div>
+            <div class="metric-title">تقارير فورية</div>
+            <div class="metric-sub">كشوف حساب وميزانيات</div>
+          </div>
+          <div class="metric-item">
+            <div class="metric-number" data-count="256" data-suffix="-bit">256-bit</div>
+            <div class="metric-title">تشفير AES محلي</div>
+            <div class="metric-sub">مع قفل البصمة والوجه</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 3: INTERACTIVE LIVE SANDBOX -->
+    <section id="demo" class="section-block">
+      <div class="container">
+        <div class="section-head centered reveal">
+          <span class="section-eyebrow">⚡ جرّب السحر بنفسك الآن</span>
+          <h2 class="section-title">شاهد كيف يتحول كلامك إلى قيد محاسبي متوازن</h2>
+          <p class="section-desc">
+            اختر جملة جاهزة أو اكتب عمليتك الخاصة بالعربية، وشاهد كيف يقوم المحاسب الذكي بتحليلها إلى أطراف وصناديق وقيد مزدوج في لحظة:
+          </p>
+        </div>
+
+        <div class="sandbox-wrapper reveal">
+          <div class="sandbox-controls">
+            <div class="preset-chips" role="tablist" aria-label="أمثلة عمليات يومية">
+              <button type="button" class="chip-btn active" data-scenario="sale_cash" role="tab" aria-selected="true">
+                🎙️ فاتورة بيع كاش
+              </button>
+              <button type="button" class="chip-btn" data-scenario="expense_rent" role="tab" aria-selected="false">
+                🧾 مصروف تشغيلي
+              </button>
+              <button type="button" class="chip-btn" data-scenario="customer_receipt" role="tab" aria-selected="false">
+                💳 تحصيل مديونية
+              </button>
+              <button type="button" class="chip-btn" data-scenario="purchase_credit" role="tab" aria-selected="false">
+                📦 شراء مخزون آجل
+              </button>
+            </div>
+
+            <form class="custom-prompt-form" id="customPromptForm">
+              <label for="customPromptInput" class="sr-only">اكتب جملة محاسبية للتجربة</label>
+              <input
+                type="text"
+                id="customPromptInput"
+                class="prompt-input"
+                placeholder="جرّب كتابة جملة مثل: بعت بضاعة بـ 4500 كاش أو دفعت فاتورة كهرباء 320..."
+                maxlength="140"
+              />
+              <button type="submit" class="btn btn-gold btn-sm">تحليل فوري</button>
+            </form>
+          </div>
+
+          <!-- Live Result Card -->
+          <div class="sandbox-result-card" id="sandboxResultCard" aria-live="polite">
+            <div class="sandbox-input-bubble">
+              <span class="bubble-mic" aria-hidden="true">🎙️</span>
+              <div>
+                <span class="bubble-caption">الأمر الصوتي / النصي المرسل للمساعد:</span>
+                <p class="bubble-command" id="demoCommandText">«بعت 5 أجهزة لابتوب لشركة النور بـ 12,500 كاش»</p>
+              </div>
+            </div>
+
+            <div class="sandbox-parsed-grid">
+              <div class="parsed-meta">
+                <div class="parsed-badge-row">
+                  <span class="parsed-type" id="demoOperationType">✨ فاتورة مبيعات نقدية + خصم مخزني</span>
+                  <span class="parsed-amount positive" id="demoAmountBadge">+ 12,500</span>
+                </div>
+                <p class="parsed-detail" id="demoPartyText">العميل: شركة النور للتجارة</p>
+                <p class="parsed-detail muted" id="demoBoxText">الصندوق الرئيسي • المستودع العام</p>
+              </div>
+
+              <div class="journal-box">
+                <div class="journal-title">⚖️ القيد المزدوج المتوازن (تلقائياً)</div>
+                <div class="journal-line debit" id="demoDebitLine">مدين: الصندوق الرئيسي (12,500)</div>
+                <div class="journal-line credit" id="demoCreditLine">دائن: إيرادات المبيعات (12,500)</div>
+              </div>
+            </div>
+
+            <div class="sandbox-footer">
+              <div class="impact-note">
+                <span class="check-icon">✓</span>
+                <span id="demoImpactText">تم خصم 5 وحدات من المخزون واحتساب مجمل الربح تلقائياً</span>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm open-download-modal">
+                طبّق داخل التطبيق الآن
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 4: INTERACTIVE APP PREVIEW TABS -->
+    <section class="section-block">
+      <div class="container">
+        <div class="preview-showcase-card reveal">
+          <div class="preview-tabs-col">
+            <span class="section-eyebrow">📱 تجربة استخدام متكاملة</span>
+            <h2 class="section-title">واجهة عربية صُممت لغير المحاسبين</h2>
+            <p class="section-desc">تبدّل بين شاشات التطبيق الرئيسية لتستكشف بساطة التصميم وقوة التحليلات.</p>
+
+            <div class="feature-tabs-list" role="tablist" aria-label="شاشات التطبيق">
+              <button type="button" class="feature-tab active" data-screen="dashboard">
+                <strong>📊 لوحة القيادة والمؤشرات</strong>
+                <span>مؤشر الصحة المالية، السيولة، وملخص الصناديق والديون في لمحة.</span>
+              </button>
+              <button type="button" class="feature-tab" data-screen="ai">
+                <strong>🤖 المحادثة المحاسبية الذكية</strong>
+                <span>أوامر متعددة في رسالة واحدة مع ذاكرة ذكية لقواعد عملك.</span>
+              </button>
+              <button type="button" class="feature-tab" data-screen="inventory">
+                <strong>📦 المبيعات والمستودعات</strong>
+                <span>فواتير فورية، نقل بين المخازن، وحساب تكلفة البضاعة والربح.</span>
+              </button>
+              <button type="button" class="feature-tab" data-screen="reports">
+                <strong>📑 القوائم والتقارير الاحترافية</strong>
+                <span>قائمة الدخل، الميزانية العمومية، وتصدير PDF و Excel بضغطة زر.</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="preview-device-col">
+            <div class="device-mockup">
+              <div class="device-notch" aria-hidden="true"></div>
+              <div class="device-screen" id="devicePreviewScreen">
+                <!-- Populated dynamically by app.js -->
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 5: BENTO GRID FEATURES -->
+    <section id="features" class="section-block">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="section-eyebrow">✨ قدرات متكاملة في تطبيق واحد</span>
+          <h2 class="section-title">كل ما تحتاجه لإدارة مالك وتجارتك باحترافية</h2>
+          <p class="section-desc">
+            بُني بأحدث تقنيات الذكاء الاصطناعي ومعايير المحاسبة الدقيقة ليمنحك سرعة فائقة ووضوحاً مالياً شاملاً.
+          </p>
+        </div>
+
+        <div class="bento-grid">
+          <!-- Wide Hero Bento Card -->
+          <article class="bento-card bento-wide reveal">
+            <div class="bento-media">
+              <img
+                src="../app/src/main/res/drawable/landing_voice_ai_1795718231798.jpg"
+                alt="المساعد الصوتي والذكاء الاصطناعي لتحليل العمليات المالية"
+                onerror="this.style.display='none';"
+              />
+              <span class="bento-badge gold">الذكاء الاصطناعي • Gemini</span>
+            </div>
+            <div class="bento-body">
+              <div class="bento-head-row">
+                <span class="bento-icon">🎙️</span>
+                <h3>تحدث بالعامية أو الفصحى.. والباقي علينا</h3>
+              </div>
+              <p>
+                مساعد محاسبي يفهم الأوامر الصوتية والنصية المتعددة في جملة واحدة، مع ذاكرة ذكية تتعلم قواعد عملك وتكتشف التعارضات والأخطاء الحسابية قبل الحفظ.
+              </p>
+              <div class="tag-row">
+                <span class="tag-pill">✓ أوامر صوتية فورية</span>
+                <span class="tag-pill">✓ معالجة دفعات متعددة</span>
+                <span class="tag-pill">✓ تدقيق ذاتي ذكي</span>
+              </div>
+            </div>
+          </article>
+
+          <article class="bento-card reveal">
+            <div class="bento-top">
+              <span class="bento-icon">🏦</span>
+              <span class="bento-badge">دقة مالية</span>
+            </div>
+            <h3>صناديق متعددة وقيد مزدوج آلي</h3>
+            <p>إدارة الصناديق النقدية والبنكية، التحويل بينها، الجرد والمطابقة الفورية، مع إنشاء قيود يومية متوازنة 100% خلف الكواليس.</p>
+            <div class="tag-row">
+              <span class="tag-pill">عملات متعددة</span>
+              <span class="tag-pill">مطابقة وجرد</span>
+            </div>
+          </article>
+
+          <article class="bento-card reveal">
+            <div class="bento-top">
+              <span class="bento-icon">📦</span>
+              <span class="bento-badge">التجارة والمخزون</span>
+            </div>
+            <h3>مبيعات ومشتريات ومستودعات متكاملة</h3>
+            <p>فواتير احترافية، متابعة الكميات عبر عدة مستودعات، التحويل المخزني بين الفروع، وحساب تكلفة البضاعة ومجمل الربح لحظياً.</p>
+            <div class="tag-row">
+              <span class="tag-pill">تتبع الأصناف</span>
+              <span class="tag-pill">صافي الربح</span>
+            </div>
+          </article>
+
+          <article class="bento-card reveal">
+            <div class="bento-top">
+              <span class="bento-icon">📊</span>
+              <span class="bento-badge">التقارير والتحليلات</span>
+            </div>
+            <h3>قوائم مالية ورسوم بيانية وتصدير فوري</h3>
+            <p>قائمة الدخل، الميزانية العمومية، وكشوف حسابات العملاء والموردين مع رسوم تفاعلية وتصدير أنيق إلى PDF و Excel.</p>
+            <div class="tag-row">
+              <span class="tag-pill">PDF &amp; Excel</span>
+              <span class="tag-pill">تدفق نقدي</span>
+            </div>
+          </article>
+
+          <article class="bento-card reveal">
+            <div class="bento-top">
+              <span class="bento-icon">🔔</span>
+              <span class="bento-badge">التخطيط والالتزام</span>
+            </div>
+            <h3>ميزانيات تقديرية وتنبيهات ذكية</h3>
+            <p>ضع سقفاً لكل بند مصروفات، راقب مدة كفاية السيولة (Cash Runway)، واستلم تذكيرات دورية للتحصيل والسداد في وقتها.</p>
+            <div class="tag-row">
+              <span class="tag-pill">تذكيرات مجدولة</span>
+              <span class="tag-pill">صحة مالية</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 6: BEFORE VS AFTER COMPARISON -->
+    <section id="comparison" class="section-block">
+      <div class="container">
+        <div class="section-head centered reveal">
+          <span class="section-eyebrow">⚖️ الفرق واضح من اليوم الأول</span>
+          <h2 class="section-title">وداعاً للفوضى الورقية والجداول المعقدة</h2>
+          <p class="section-desc">اكتشف كيف يختصر «محاسبي الذكي» ساعات العمل الأسبوعية إلى ثوانٍ معدودة.</p>
+        </div>
+
+        <div class="comparison-grid">
+          <div class="compare-card before reveal">
+            <div class="compare-header">
+              <span class="compare-pill red">قبل: الطرق التقليدية</span>
+              <h3>الدفاتر وجداول الحساب اليدوية</h3>
+            </div>
+            <ul>
+              <li><span class="x-mark">✕</span> ضياع الفواتير الورقية وصعوبة البحث عن عملية قديمة</li>
+              <li><span class="x-mark">✕</span> أخطاء الجمع اليدوي وعدم تطابق رصيد الصندوق الفعلي</li>
+              <li><span class="x-mark">✕</span> إضاعة ساعات طويلة في إعداد كشوف حسابات العملاء</li>
+              <li><span class="x-mark">✕</span> برامج محاسبية معقدة تحتاج متخصصاً لفهم المدين والدائن</li>
+            </ul>
+          </div>
+
+          <div class="compare-card after reveal">
+            <div class="compare-header">
+              <span class="compare-pill green">بعد: تجربة محاسبي الذكي</span>
+              <h3>سرعة الذكاء الاصطناعي ودقة المحاسبة</h3>
+            </div>
+            <ul>
+              <li><span class="ok-mark">✓</span> تسجيل صوتي أو نصي خلال 3 ثوانٍ مع أرشفة وبحث ذكي</li>
+              <li><span class="ok-mark">✓</span> محرك قيد مزدوج وتدقيق داخلي يمنع التعارضات تلقائياً</li>
+              <li><span class="ok-mark">✓</span> كشوف حسابات وتقارير PDF و Excel جاهزة بلمسة واحدة</li>
+              <li><span class="ok-mark">✓</span> مصمم لغير المحاسبين بواجهة عربية عصرية ومساعد Gemini</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 7: SECURITY & PRIVACY SPOTLIGHT -->
+    <section id="security" class="section-block">
+      <div class="container">
+        <div class="security-card reveal">
+          <div class="security-visual">
+            <img
+              src="../app/src/main/res/drawable/landing_vault_security_1795718230469.jpg"
+              alt="درع الحماية والتشفير AES-256 وقفل البصمة"
+              onerror="this.style.display='none';"
+            />
+            <div class="security-badge-overlay">🔒 تشفير AES-256 + قفل بيومتري</div>
+          </div>
+
+          <div class="security-content">
+            <span class="section-eyebrow">🛡️ أمان وخصوصية بمستوى البنوك</span>
+            <h2 class="section-title">بياناتك المالية ملكك وحدك.. محمية ومشفّرة بالكامل</h2>
+            <p class="section-desc">
+              لا نرفع دفاترك لخوادم خارجية بدون إذنك. خصوصيتك جزء أصيل من بنية التطبيق.
+            </p>
+
+            <div class="security-list">
+              <div class="sec-item">
+                <div class="sec-icon">🏛️</div>
+                <div>
+                  <h3>تخزين محلي خاص بك 100%</h3>
+                  <p>تُحفظ بياناتك في قاعدة بيانات Room فائقة السرعة على جهازك لتعمل بكفاءة تامة حتى بدون إنترنت.</p>
+                </div>
+              </div>
+              <div class="sec-item">
+                <div class="sec-icon">🧬</div>
+                <div>
+                  <h3>قفل البصمة والتعرف على الوجه</h3>
+                  <p>حماية بيومترية فورية عند فتح التطبيق أو العودة من الخلفية لضمان سرية أرقامك المالية.</p>
+                </div>
+              </div>
+              <div class="sec-item">
+                <div class="sec-icon">🔐</div>
+                <div>
+                  <h3>نسخ احتياطي مشفّر بـ AES-256</h3>
+                  <p>جدولة تلقائية للنسخ الاحتياطي وتصدير واستعادة آمنة محمية بكلمة مرور قوية.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 8: 3-STEP QUICK START -->
+    <section class="section-block">
+      <div class="container">
+        <div class="section-head centered reveal">
+          <span class="section-eyebrow">🚀 انطلاقة سريعة</span>
+          <h2 class="section-title">ابدأ خلال دقيقة واحدة في 3 خطوات بسيطة</h2>
+        </div>
+
+        <div class="steps-grid">
+          <div class="step-card reveal">
+            <span class="step-num">01</span>
+            <h3>اضبط صندوقك وعملتك</h3>
+            <p>أنشئ الصندوق الرئيسي أو الحساب البنكي واختر عملتك الافتراضية خلال ثوانٍ.</p>
+          </div>
+          <div class="step-card reveal">
+            <span class="step-num">02</span>
+            <h3>تحدث أو اكتب عملياتك</h3>
+            <p>استخدم الميكروفون أو المحادثة الذكية لتسجيل الفواتير والمصروفات والديون دفعة واحدة.</p>
+          </div>
+          <div class="step-card reveal">
+            <span class="step-num">03</span>
+            <h3>راقب أرباحك وصدّر تقاريرك</h3>
+            <p>تابع مؤشر الصحة المالية، التدفق النقدي، وصدّر تقارير PDF و Excel فوراً.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 9: FAQ ACCORDION -->
+    <section id="faq" class="section-block">
+      <div class="container faq-container">
+        <div class="section-head centered reveal">
+          <span class="section-eyebrow">❓ إجابات واضحة</span>
+          <h2 class="section-title">الأسئلة الشائعة</h2>
+        </div>
+
+        <div class="faq-list reveal">
+          <div class="faq-item open">
+            <button type="button" class="faq-trigger" aria-expanded="true">
+              <span>هل أحتاج خبرة محاسبية لاستخدام التطبيق؟</span>
+              <span class="faq-chevron" aria-hidden="true">+</span>
+            </button>
+            <div class="faq-panel">
+              <div class="faq-panel-inner">
+                إطلاقاً! صُمم «محاسبي الذكي» بلغة عربية واضحة وبسيطة لرواد الأعمال والأفراد، بينما يتولى النظام إنشاء القيود المزدوجة ومطابقة الصناديق والمخزون تلقائياً.
+              </div>
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button type="button" class="faq-trigger" aria-expanded="false">
+              <span>هل يعمل التطبيق بدون اتصال بالإنترنت؟</span>
+              <span class="faq-chevron" aria-hidden="true">+</span>
+            </button>
+            <div class="faq-panel">
+              <div class="faq-panel-inner">
+                نعم، جميع عملياتك اليومية، الصناديق، الفواتير، المخزون، والتقارير تعمل محلياً بكفاءة كاملة بدون إنترنت، مع محرك معالجة لغة محلي ذكي بجانب دعم Gemini.
+              </div>
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button type="button" class="faq-trigger" aria-expanded="false">
+              <span>كيف أضمن عدم فقدان بياناتي المالية؟</span>
+              <span class="faq-chevron" aria-hidden="true">+</span>
+            </button>
+            <div class="faq-panel">
+              <div class="faq-panel-inner">
+                يوفر التطبيق نظام نسخ احتياطي محلي مشفّر بتقنية AES-256 مع إمكانية الجدولة التلقائية والاستعادة الآمنة، بالإضافة إلى قفل البصمة والوجه.
+              </div>
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button type="button" class="faq-trigger" aria-expanded="false">
+              <span>هل يدعم تعدد العملات والمستودعات والفواتير؟</span>
+              <span class="faq-chevron" aria-hidden="true">+</span>
+            </button>
+            <div class="faq-panel">
+              <div class="faq-panel-inner">
+                نعم، يمكنك إدارة عدة صناديق بعملات مختلفة مع أسعار الصرف، وإصدار فواتير المبيعات والمشتريات، وتتبع المخزون والتحويل بين عدة مستودعات بسهولة.
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 10: FINAL CTA BANNER -->
+    <section class="section-block final-cta-section">
+      <div class="container">
+        <div class="final-cta-card reveal">
+          <div class="final-cta-badge">✨ مجاني للبدء • بدون تعقيد</div>
+          <h2>جاهز للتحكم الكامل بأموالك وأرباحك؟</h2>
+          <p>
+            انضم إلى جيل جديد من الإدارة المالية الذكية — صناديقك، فواتيرك، مستودعاتك، وتقاريرك الاحترافية في جيبك.
+          </p>
+          <div class="final-cta-actions">
+            <button type="button" class="btn btn-primary btn-lg open-download-modal">
+              <span>حمّل تطبيق محاسبي الذكي الآن</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+                <path d="M19 12H5m6-7l-7 7 7 7"></path>
+              </svg>
+            </button>
+            <a href="#demo" class="btn btn-glass btn-lg">جرّب المحاكاة مرة أخرى</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- FOOTER -->
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <strong>محاسبي الذكي</strong>
+        <span>الإصدار 1.0 • مصمم لرواد الأعمال والأفراد</span>
+      </div>
+      <div class="footer-links">
+        <a href="#hero">الأعلى</a>
+        <a href="#demo">المحاكاة</a>
+        <a href="#features">المزايا</a>
+        <a href="#security">الأمان</a>
+        <a href="#faq">الأسئلة الشائعة</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- EARLY ACCESS / DOWNLOAD MODAL -->
+  <div class="modal-backdrop" id="downloadModal" hidden role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-card">
+      <button type="button" class="modal-close" id="closeModalBtn" aria-label="إغلاق النافذة">✕</button>
+      <div class="modal-badge">🚀 جاهز للانطلاق</div>
+      <h3 id="modalTitle">ابدأ مع تطبيق محاسبي الذكي</h3>
+      <p class="modal-desc">
+        يمكنك تثبيت نسخة الأندرويد مباشرة أو الاشتراك لتصلك التحديثات والإصدارات الجديدة فوراً.
+      </p>
+
+      <div class="modal-actions">
+        <a href="../.build-outputs/app-debug.apk" download class="btn btn-primary btn-full">
+          <span>تنزيل حزمة التطبيق (Android APK)</span>
+        </a>
+      </div>
+
+      <div class="modal-divider"><span>أو سجّل بريدك للتحديثات</span></div>
+
+      <form id="notifyForm" class="notify-form">
+        <label for="notifyEmail" class="sr-only">البريد الإلكتروني</label>
+        <input type="email" id="notifyEmail" required placeholder="name@example.com" class="prompt-input" />
+        <button type="submit" class="btn btn-gold">إرسال</button>
+      </form>
+      <p class="notify-status" id="notifyStatus" role="status"></p>
+    </div>
+  </div>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>

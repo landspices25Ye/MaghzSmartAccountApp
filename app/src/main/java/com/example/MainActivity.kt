@@ -15,21 +15,34 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.security.BiometricPreferences
 import com.example.ui.MainAppScreen
+import com.example.ui.Screen
+import com.example.ui.landing.LandingDestination
+import com.example.ui.landing.LandingPreferences
 import com.example.ui.screens.BiometricLockScreen
+import com.example.ui.screens.LandingScreen
 import com.example.ui.screens.SplashScreen
 import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.viewmodel.AccountingViewModel
+
+private enum class AppRootStage {
+    SPLASH,
+    LANDING,
+    BIOMETRIC,
+    MAIN
+}
 
 class MainActivity : FragmentActivity() {
 
     private val viewModel: AccountingViewModel by viewModels()
     private lateinit var biometricPreferences: BiometricPreferences
+    private lateinit var landingPreferences: LandingPreferences
     private val isUnlockedState = mutableStateOf(false)
     private var isAppInBackground = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         biometricPreferences = BiometricPreferences(this)
+        landingPreferences = LandingPreferences(this)
 
         // If biometric lock is disabled by user, set as unlocked
         if (!biometricPreferences.isBiometricEnabled) {
@@ -48,25 +61,62 @@ class MainActivity : FragmentActivity() {
 
             MyApplicationTheme(darkTheme = isDarkTheme) {
                 var isSplashActive by remember { mutableStateOf(true) }
+                var isLandingActive by remember {
+                    mutableStateOf(landingPreferences.shouldShowOnLaunch)
+                }
+                var pendingDestination by remember {
+                    mutableStateOf(LandingDestination.DASHBOARD)
+                }
                 val isUnlocked by remember { isUnlockedState }
 
+                val currentStage = when {
+                    isSplashActive -> AppRootStage.SPLASH
+                    isLandingActive -> AppRootStage.LANDING
+                    biometricPreferences.isBiometricEnabled && !isUnlocked -> AppRootStage.BIOMETRIC
+                    else -> AppRootStage.MAIN
+                }
+
                 Crossfade(
-                    targetState = isSplashActive,
-                    animationSpec = tween(durationMillis = 500),
-                    label = "splash_crossfade"
-                ) { showSplash ->
-                    if (showSplash) {
-                        SplashScreen(
-                            onSplashFinished = { isSplashActive = false }
-                        )
-                    } else if (biometricPreferences.isBiometricEnabled && !isUnlocked) {
-                        BiometricLockScreen(
-                            onUnlocked = {
-                                isUnlockedState.value = true
-                            }
-                        )
-                    } else {
-                        MainAppScreen(viewModel = viewModel)
+                    targetState = currentStage,
+                    animationSpec = tween(durationMillis = 450),
+                    label = "root_stage_crossfade"
+                ) { stage ->
+                    when (stage) {
+                        AppRootStage.SPLASH -> {
+                            SplashScreen(
+                                onSplashFinished = { isSplashActive = false }
+                            )
+                        }
+                        AppRootStage.LANDING -> {
+                            LandingScreen(
+                                isModalOverlay = false,
+                                initialSkipOnNextLaunch = !landingPreferences.shouldShowOnLaunch,
+                                onContinue = { destination, skipFuture ->
+                                    if (skipFuture) {
+                                        landingPreferences.shouldShowOnLaunch = false
+                                    }
+                                    pendingDestination = destination
+                                    isLandingActive = false
+                                }
+                            )
+                        }
+                        AppRootStage.BIOMETRIC -> {
+                            BiometricLockScreen(
+                                onUnlocked = {
+                                    isUnlockedState.value = true
+                                }
+                            )
+                        }
+                        AppRootStage.MAIN -> {
+                            MainAppScreen(
+                                viewModel = viewModel,
+                                initialScreen = when (pendingDestination) {
+                                    LandingDestination.AI_CHAT -> Screen.AI_CHAT
+                                    else -> Screen.DASHBOARD
+                                },
+                                openVoiceOnStart = pendingDestination == LandingDestination.VOICE_ENTRY
+                            )
+                        }
                     }
                 }
             }

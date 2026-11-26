@@ -95,10 +95,12 @@ import com.example.ui.components.ReminderSettingsDialog
 import com.example.ui.components.ThemeSettingsDialog
 import com.example.ui.components.VoiceTransactionDialog
 import com.example.ui.components.batch.InternalVerificationConflictDialog
+import com.example.ui.landing.LandingDestination
 import com.example.ui.screens.AiChatScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.FinanceHubScreen
 import com.example.ui.screens.InventoryScreen
+import com.example.ui.screens.LandingScreen
 import com.example.ui.screens.SalesPurchasesScreen
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.PrimaryGreen
@@ -115,13 +117,17 @@ enum class Screen(val title: String, val navLabel: String, val icon: ImageVector
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MainAppScreen(viewModel: AccountingViewModel) {
-    var currentScreen by remember { mutableStateOf(Screen.DASHBOARD) }
+fun MainAppScreen(
+    viewModel: AccountingViewModel,
+    initialScreen: Screen = Screen.DASHBOARD,
+    openVoiceOnStart: Boolean = false
+) {
+    var currentScreen by remember { mutableStateOf(initialScreen) }
     var salesPurchasesTab by remember { mutableIntStateOf(0) }
     var financeTab by remember { mutableIntStateOf(0) }
     var selectedPartyForStatement by remember { mutableStateOf<Party?>(null) }
 
-    var showVoiceDialog by remember { mutableStateOf(false) }
+    var showVoiceDialog by remember { mutableStateOf(openVoiceOnStart) }
     var showAiSettingsDialog by remember { mutableStateOf(false) }
     var showCurrenciesDialog by remember { mutableStateOf(false) }
     var showExpenseCategoriesDialog by remember { mutableStateOf(false) }
@@ -131,6 +137,7 @@ fun MainAppScreen(viewModel: AccountingViewModel) {
     var showReminderSettingsDialog by remember { mutableStateOf(false) }
     var showBudgetsDialog by remember { mutableStateOf(false) }
     var showThemeDialog by remember { mutableStateOf(false) }
+    var showLandingShowcase by remember { mutableStateOf(false) }
     var showTopMenu by remember { mutableStateOf(false) }
     var showConflictBatchInspectorDialog by remember { mutableStateOf(false) }
 
@@ -325,6 +332,12 @@ fun MainAppScreen(viewModel: AccountingViewModel) {
                                             onClick = { showTopMenu = false; showAiSettingsDialog = true },
                                             leadingIcon = { Icon(Icons.Default.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
                                         )
+                                        HorizontalDivider()
+                                        DropdownMenuItem(
+                                            text = { Text("✨ صفحة الهبوط التعريفية بالتطبيق") },
+                                            onClick = { showTopMenu = false; showLandingShowcase = true },
+                                            leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = PrimaryGreen) }
+                                        )
                                     }
                                 },
                                 colors = TopAppBarDefaults.topAppBarColors(
@@ -489,6 +502,20 @@ fun MainAppScreen(viewModel: AccountingViewModel) {
                         }
                     }
                 }
+            }
+
+            if (showLandingShowcase) {
+                LandingScreen(
+                    isModalOverlay = true,
+                    onContinue = { destination, _ ->
+                        showLandingShowcase = false
+                        when (destination) {
+                            LandingDestination.AI_CHAT -> currentScreen = Screen.AI_CHAT
+                            LandingDestination.VOICE_ENTRY -> showVoiceDialog = true
+                            LandingDestination.DASHBOARD -> Unit
+                        }
+                    }
+                )
             }
         }
     }
