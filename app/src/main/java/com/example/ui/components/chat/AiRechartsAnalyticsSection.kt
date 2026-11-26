@@ -99,7 +99,8 @@ fun AiChatRechartsInlineSection(
             ChatReportKind.SALES_PURCHASES_DETAILED,
             ChatReportKind.INVENTORY_VALUATION,
             ChatReportKind.PROFIT_AND_LOSS,
-            ChatReportKind.EXPENSE_ANALYSIS ->
+            ChatReportKind.EXPENSE_ANALYSIS,
+            ChatReportKind.VOUCHERS_REPORT ->
                 if (hasVisualSeries) AnalyticsDomainTab.VISUAL_SERIES else if (hasCashBoxes) AnalyticsDomainTab.CASH_BOXES else AnalyticsDomainTab.DEBTS
             else ->
                 if (hasCashBoxes) AnalyticsDomainTab.CASH_BOXES else if (hasDebts) AnalyticsDomainTab.DEBTS else AnalyticsDomainTab.VISUAL_SERIES

@@ -139,7 +139,7 @@ fun MainAppScreen(
     var showReminderSettingsDialog by remember { mutableStateOf(false) }
     var showBudgetsDialog by remember { mutableStateOf(false) }
     var showThemeDialog by remember { mutableStateOf(false) }
-    var showCompanyProfileDialog by remember { mutableStateOf(false) }
+    var showCompanyProfileDialog by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var showLandingShowcase by remember { mutableStateOf(false) }
     var showTopMenu by remember { mutableStateOf(false) }
     var showConflictBatchInspectorDialog by remember { mutableStateOf(false) }

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -62,6 +63,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -86,6 +88,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -153,6 +156,7 @@ fun ReportsScreen(
 
     // Transaction Types Selection
     var selectedTypes by remember { mutableStateOf(TransactionType.values().toSet()) }
+    var activeVoucherPreset by remember { mutableStateOf("ALL_OPERATIONS") }
 
     // Amount Range & Quick Search & Density Controls
     var minAmountText by remember { mutableStateOf("") }
@@ -386,6 +390,139 @@ fun ReportsScreen(
                 contentPadding = PaddingValues(top = 8.dp, bottom = 80.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                // Quick Voucher Reports Bar (تقارير السندات الجاهزة)
+                item {
+                    val voucherPresets = remember {
+                        listOf(
+                            Triple("all_operations", "الكل") {
+                                activeVoucherPreset = "ALL_OPERATIONS"
+                                reportName = "تقرير مالي مخصص"
+                                selectedTypes = TransactionType.values().toSet()
+                            },
+                            Triple("all_vouchers", "كل السندات") {
+                                activeVoucherPreset = "ALL_VOUCHERS"
+                                reportName = "تقرير السندات الشامل"
+                                selectedTypes = setOf(
+                                    TransactionType.CUSTOMER_RECEIPT,
+                                    TransactionType.SUPPLIER_PAYMENT,
+                                    TransactionType.INCOME,
+                                    TransactionType.EXPENSE,
+                                    TransactionType.CUSTOMER_NEW_DEBIT,
+                                    TransactionType.SUPPLIER_NEW_CREDIT,
+                                    TransactionType.TRANSFER,
+                                    TransactionType.SETTLEMENT
+                                )
+                            },
+                            Triple("receipts", "سندات القبض") {
+                                activeVoucherPreset = "RECEIPTS"
+                                reportName = "تقرير سندات القبض والإيرادات"
+                                selectedTypes = setOf(TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME)
+                            },
+                            Triple("payments", "سندات الصرف") {
+                                activeVoucherPreset = "PAYMENTS"
+                                reportName = "تقرير سندات الصرف والمدفوعات"
+                                selectedTypes = setOf(TransactionType.SUPPLIER_PAYMENT, TransactionType.EXPENSE)
+                            },
+                            Triple("credit_notes", "سندات القيد الآجل") {
+                                activeVoucherPreset = "CREDIT_NOTES"
+                                reportName = "تقرير سندات القيد والذمم الآجلة"
+                                selectedTypes = setOf(TransactionType.CUSTOMER_NEW_DEBIT, TransactionType.SUPPLIER_NEW_CREDIT)
+                            },
+                            Triple("transfers", "سندات التحويل") {
+                                activeVoucherPreset = "TRANSFERS"
+                                reportName = "تقرير سندات التحويل بين الصناديق"
+                                selectedTypes = setOf(TransactionType.TRANSFER)
+                            },
+                            Triple("settlements", "سندات التسوية") {
+                                activeVoucherPreset = "SETTLEMENTS"
+                                reportName = "تقرير سندات التسويات"
+                                selectedTypes = setOf(TransactionType.SETTLEMENT)
+                            },
+                            Triple("invoices", "فواتير البضاعة") {
+                                activeVoucherPreset = "INVOICES"
+                                reportName = "تقرير فواتير وسندات البضاعة"
+                                selectedTypes = setOf(TransactionType.PRODUCT_SALE, TransactionType.PRODUCT_PURCHASE)
+                            }
+                        )
+                    }
+
+                    ElevatedCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("voucher_reports_card"),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.elevatedCardColors(
+                            containerColor = MaterialTheme.colorScheme.surface
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ReceiptLong,
+                                        contentDescription = "تقارير السندات",
+                                        tint = PrimaryGreen,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Text(
+                                        text = "تقارير السندات السريعة",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Text(
+                                    text = "${filteredCustomReport.size} سجل",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = PrimaryGreen
+                                )
+                            }
+
+                            Text(
+                                text = "اختر نوع السند لاستعراض جدوله المفصل وتصديره PDF أو Excel أو اضغط على أي صف لطباعة السند.",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(voucherPresets, key = { it.first }) { (key, label, onApply) ->
+                                    val isSelected = activeVoucherPreset.equals(key, ignoreCase = true)
+                                    FilterChip(
+                                        selected = isSelected,
+                                        onClick = onApply,
+                                        label = {
+                                            Text(
+                                                text = label,
+                                                fontSize = 12.sp,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = PrimaryGreen.copy(alpha = 0.16f),
+                                            selectedLabelColor = PrimaryGreen
+                                        ),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("voucher_preset_$key")
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Saved Report Templates Carousel
                 item {
                     Column {
@@ -429,11 +566,13 @@ fun ReportsScreen(
                                             specificPartyId = template.targetPartyId
                                             if (template.transactionTypes == "ALL" || template.transactionTypes.isBlank()) {
                                                 selectedTypes = TransactionType.values().toSet()
+                                                activeVoucherPreset = "ALL_OPERATIONS"
                                             } else {
                                                 val typeNames = template.transactionTypes.split(",")
                                                 selectedTypes = typeNames.mapNotNull { name ->
                                                     try { TransactionType.valueOf(name) } catch (e: Exception) { null }
                                                 }.toSet()
+                                                activeVoucherPreset = "CUSTOM"
                                             }
                                             Toast.makeText(context, "تم تطبيق قالب: ${template.name}", Toast.LENGTH_SHORT).show()
                                         },
@@ -599,6 +738,7 @@ fun ReportsScreen(
                                                 selected = isSelected,
                                                 onClick = {
                                                     selectedTypes = if (isSelected) selectedTypes - type else selectedTypes + type
+                                                    activeVoucherPreset = if (selectedTypes.size == TransactionType.values().size) "ALL_OPERATIONS" else "CUSTOM"
                                                 },
                                                 label = { Text(type.titleAr, fontSize = 11.sp) }
                                             )
@@ -643,7 +783,7 @@ fun ReportsScreen(
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Text(
-                                text = "ملخص التقرير المالي المخصص 📊",
+                                text = "$reportName 📊",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )

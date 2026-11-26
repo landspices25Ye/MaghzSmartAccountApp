@@ -19,7 +19,7 @@ import java.util.Locale
 
 internal object InventoryAndTradeReportBuilder {
 
-    private const val MAX_STORED_TABLE_ROWS = 150
+    private const val MAX_STORED_TABLE_ROWS = 500
     private val fmt = DecimalFormat("#,##0.##")
     private val dateTimeFmt = SimpleDateFormat("yy/MM/dd HH:mm", Locale.ENGLISH)
 

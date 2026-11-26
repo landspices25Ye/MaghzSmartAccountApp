@@ -189,4 +189,21 @@ class CompanyProfileAndReportExportUnitTest {
         assertTrue(content.contains("إيجار"))
         assertTrue(content.contains("كهرباء"))
     }
+
+    @Test
+    fun `generated quick logo saves valid png and invalid uri returns null safely`() {
+        val generatedPath = prefs.saveGeneratedLogo(
+            companyName = "شركة الأفق الذهبي",
+            primaryColorArgb = android.graphics.Color.rgb(21, 101, 192),
+            styleIndex = 1
+        )
+        assertNotNull(generatedPath)
+        val file = File(generatedPath!!)
+        assertTrue(file.exists())
+        assertTrue(file.length() > 0)
+        assertTrue(prefs.getLogoDataUri()!!.startsWith("data:image/png;base64,"))
+
+        val invalidResult = prefs.saveLogoFromUri(android.net.Uri.fromFile(File(context.filesDir, "does_not_exist_12345.png")))
+        assertNull(invalidResult)
+    }
 }

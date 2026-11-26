@@ -21,6 +21,7 @@ fun AiQuickPromptsRow(
     modifier: Modifier = Modifier
 ) {
     val prompts = listOf(
+        "🧾 تقرير السندات (قبض وصرف)",
         "📊 تحليلات الصناديق والديون",
         "📦 حركة المخزون والمستودعات",
         "🔄 حركة الأصناف مع الموردين والعملاء",

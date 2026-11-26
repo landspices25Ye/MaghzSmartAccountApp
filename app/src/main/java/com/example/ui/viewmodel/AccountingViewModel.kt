@@ -1294,6 +1294,10 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         return companyProfilePreferences.saveLogoFromUri(uri)
     }
 
+    fun generateCompanyLogo(companyName: String, primaryColorArgb: Int, styleIndex: Int = 0): String? {
+        return companyProfilePreferences.saveGeneratedLogo(companyName, primaryColorArgb, styleIndex)
+    }
+
     fun removeCompanyLogo() {
         companyProfilePreferences.removeLogo()
     }

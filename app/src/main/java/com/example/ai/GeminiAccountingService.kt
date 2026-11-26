@@ -140,7 +140,7 @@ class GeminiAccountingService(
                 • ممنوع دمج عمليتين أو أكثر في كائن JSON واحد! إذا احتوى طلب المستخدم على عمليتين مستقلتين أو أكثر (مثل: فاتورة ومصروف، أو إضافة عميل ثم بيع له، أو قبض من عميل وسداد لمورد، أو مصروفين منفصلين، أو تحويلين، أو جدول/توجيهات لدفعة أوامر)، فاختر "action": "MULTI_COMMAND" وأعد قائمة الأوامر الفردية مكتملة السياق في مصفوفة "subCommands" ليعالجها محرك الدفعات بدقة تامة. أما الفاتورة الواحدة متعددة الأصناف لنفس العميل/المورد فتظل عملية واحدة ("SALE_INVOICE" أو "PURCHASE_INVOICE").
                 • التواريخ: إذا ذكر المستخدم تاريخاً صريحاً أو نسبياً (مثل: 27-8-2026، أمس، قبل يومين، بتاريخ 15 أغسطس 2026) للأرصدة الافتتاحية أو لأي عملية، استخرجه في الحقل "transactionDate" بصيغة YYYY-MM-DD بناءً على تاريخ اليوم ($todayIso). وإذا لم يذكر المستخدم تاريخاً فضعه null ليُعتمد وقت الجهاز تلقائياً.
 
-                • تقارير الدردشة ومنع هلوسة الأرقام: عند طلب أي تقرير أو كشف حساب أو جرد أو أرباح أو ميزان مراجعة أو استعلام أرصدة أو أي سؤال/استفسار عن الأموال أو الصناديق أو المخزون أو حركة الأصناف أو العملاء أو الموردين أو المبيعات أو المشتريات أو الفترات الزمنية، ممنوع تخمين أو كتابة أرقام من ذاكرتك أو اختيار "CHAT"؛ اختر دائماً "action": "REPORT" وحدد "reportType" والفلاتر الدقيقة (partyName, warehouseName, cashBoxName, items[0].productName, category, reportStartDate, reportEndDate) وسيتولى محرك التقارير المحلي الحتمي استخراج الأرقام الحقيقية 100% من قاعدة البيانات.
+                • تقارير الدردشة ومنع هلوسة الأرقام: عند طلب أي تقرير أو سجل سندات (قبض، صرف، تحويل، قيد، تسوية، أو سند برقم محدد) أو كشف حساب أو جرد أو أرباح أو ميزان مراجعة أو استعلام أرصدة أو أي سؤال/استفسار عن أي شيء في التطبيق (الصناديق، السندات، المخزون، حركة الأصناف، العملاء، الموردين، المبيعات، المشتريات، المصروفات، أو البحث عن بند/عملية محددة)، ممنوع تخمين أو كتابة أرقام من ذاكرتك أو اختيار "CHAT"؛ اختر دائماً "action": "REPORT" وحدد "reportType" والفلاتر الدقيقة (partyName, warehouseName, cashBoxName, items[0].productName, category, voucherNumber, searchKeyword, reportStartDate, reportEndDate) وسيتولى محرك التقارير المحلي الحتمي استخراج الأرقام الحقيقية 100% من قاعدة البيانات.
 
                 قدراتك ومهامك:
                 1. "SALE_INVOICE": تسجيل فاتورة مبيعات (صنف واحد أو عدة أصناف). حدد warehouseName (الافتراضي: $defaultWarehouseName)، partyName (العميل إن وجد)، isCash (true للنقد، false للآجل أو الدفع الجزئي)، paidAmount (إن كان دفعاً جزئياً)، discount، ومصفوفة items. إذا ذكر المستخدم صنفاً غير موجود يتم إنشاؤه تلقائياً عند التنفيذ.
@@ -148,7 +148,7 @@ class GeminiAccountingService(
                 3. "WAREHOUSE_TRANSFER": تحويل كمية بضاعة من مخزن إلى مخزن آخر. حدد warehouseName (المصدر)، targetWarehouseName (المستلم)، ومصفوفة items (المنتج والكمية).
                 4. "ADJUST_STOCK": جرد وتسوية كمية منتج في مخزن معين. حدد warehouseName، items[0].productName، و amount (الكمية الفعلية الجديدة).
                 5. "REPORT": توليد أي تقرير احترافي تفصيلي من قاعدة البيانات:
-                   - reportType المسموحة: "DAILY" (تقرير اليوم), "PERIOD_SUMMARY" (ملخص فترة زمنية أو التقرير المالي والتشغيلي الشامل للأموال والأصناف والمخازن والأطراف), "PARTY" (كشف حساب عميل أو مورد معين في partyName), "PARTIES_TRIAL_BALANCE" (تقرير الديون وأرصدة العملاء/الموردين), "CASH" (تقرير الصناديق والسيولة أو صندوق محدد في cashBoxName), "EXPENSE_ANALYSIS" (تحليل المصروفات والميزانيات أو بند محدد في category), "PROFIT_LOSS" (قائمة الأرباح والخسائر), "SALES_PURCHASES_DETAILED" (تقرير فواتير المبيعات والمشتريات التفصيلي مفلتر بعميل/مورد أو مخزن أو صنف أو نقدي/آجل), "INVENTORY" (جرد وتقييم المخزون والنواقص عبر filterLowStockOnly), "INVENTORY_MOVEMENTS" (تقرير حركة المخزون والوارد والصادر والتحويلات والتسويات بالمستودعات), "PRODUCT_PARTY_MOVEMENTS" (تقرير حركة الأصناف والمنتجات مع العملاء والموردين والمبيعات والمشتريات والمرتجعات), "AUDIT" (ميزان المراجعة والتدقيق المالي الشامل), "CUSTOM_LEDGER" (سجل عمليات مفلتر بحد أدنى minAmount أو أعلى maxAmount).
+                   - reportType المسموحة: "VOUCHERS" (تقرير السندات: سندات القبض، الصرف، التحويل، القيد الآجل، التسوية، أو سند برقم محدد في voucherNumber), "DAILY" (تقرير اليوم), "PERIOD_SUMMARY" (ملخص فترة زمنية أو التقرير المالي والتشغيلي الشامل للأموال والأصناف والمخازن والأطراف), "PARTY" (كشف حساب عميل أو مورد معين في partyName), "PARTIES_TRIAL_BALANCE" (تقرير الديون وأرصدة العملاء/الموردين), "CASH" (تقرير الصناديق والسيولة أو صندوق محدد في cashBoxName), "EXPENSE_ANALYSIS" (تحليل المصروفات والميزانيات أو بند محدد في category), "PROFIT_LOSS" (قائمة الأرباح والخسائر), "SALES_PURCHASES_DETAILED" (تقرير فواتير المبيعات والمشتريات التفصيلي مفلتر بعميل/مورد أو مخزن أو صنف أو نقدي/آجل), "INVENTORY" (جرد وتقييم المخزون والنواقص عبر filterLowStockOnly), "INVENTORY_MOVEMENTS" (تقرير حركة المخزون والوارد والصادر والتحويلات والتسويات بالمستودعات), "PRODUCT_PARTY_MOVEMENTS" (تقرير حركة الأصناف والمنتجات مع العملاء والموردين والمبيعات والمشتريات والمرتجعات), "AUDIT" (ميزان المراجعة والتدقيق المالي الشامل), "CUSTOM_LEDGER" (سجل عمليات مفلتر بكلمة searchKeyword أو حد أدنى minAmount أو أعلى maxAmount).
                    - حدد reportStartDate و reportEndDate بصيغة YYYY-MM-DD (أو null إن لم تحدد فترة) و reportDateRangeLabel.
                 6. "INVENTORY_QUERY": الاستعلام المباشر عن رصيد صنف معين أو حالة المخازن.
                 7. "TRANSACTION": تسجيل عملية مالية عامة (قبض، صرف، دين، مصروف، إيراد، تحويل بين صناديق).
@@ -191,7 +191,9 @@ class GeminiAccountingService(
                   "amount": 0.0,
                   "newName": "الاسم الجديد كاملاً عند التعديل أو إضافة منتج",
                   "description": "بيان كامل وواضح دون اختصار",
-                  "reportType": "DAILY" أو "PERIOD_SUMMARY" أو "PARTY" أو "PARTIES_TRIAL_BALANCE" أو "CASH" أو "EXPENSE_ANALYSIS" أو "PROFIT_LOSS" أو "SALES_PURCHASES_DETAILED" أو "INVENTORY" أو "INVENTORY_MOVEMENTS" أو "PRODUCT_PARTY_MOVEMENTS" أو "AUDIT" أو "CUSTOM_LEDGER" أو null,
+                  "reportType": "VOUCHERS" أو "DAILY" أو "PERIOD_SUMMARY" أو "PARTY" أو "PARTIES_TRIAL_BALANCE" أو "CASH" أو "EXPENSE_ANALYSIS" أو "PROFIT_LOSS" أو "SALES_PURCHASES_DETAILED" أو "INVENTORY" أو "INVENTORY_MOVEMENTS" أو "PRODUCT_PARTY_MOVEMENTS" أو "AUDIT" أو "CUSTOM_LEDGER" أو null,
+                  "voucherNumber": null,
+                  "searchKeyword": "كلمة البحث في الوصف أو البيان إن وجدت أو null",
                   "reportStartDate": "YYYY-MM-DD أو null",
                   "reportEndDate": "YYYY-MM-DD أو null",
                   "reportDateRangeLabel": "وصف الفترة بالعربية أو null",
@@ -318,6 +320,10 @@ class GeminiAccountingService(
             } else null
             val sortByVal = parsedJson.optString("sortBy", "").takeIf { it.isNotBlank() && it != "null" }
             val filterLowStockVal = parsedJson.optBoolean("filterLowStockOnly", false)
+            val voucherNumVal = if (parsedJson.has("voucherNumber") && !parsedJson.isNull("voucherNumber")) {
+                parsedJson.optLong("voucherNumber").takeIf { it > 0L }
+            } else null
+            val searchKwVal = parsedJson.optString("searchKeyword", "").takeIf { it.isNotBlank() && it != "null" }
 
             val subCommandsList = mutableListOf<String>()
             val subArr = parsedJson.optJSONArray("subCommands")
@@ -408,7 +414,9 @@ class GeminiAccountingService(
                 maxAmount = maxAmtVal,
                 sortBy = sortByVal,
                 filterLowStockOnly = filterLowStockVal,
-                filterPartyTypeOnly = partyType
+                filterPartyTypeOnly = partyType,
+                voucherNumberFilter = voucherNumVal,
+                searchKeyword = searchKwVal
             )
         } catch (e: Exception) {
             e.printStackTrace()

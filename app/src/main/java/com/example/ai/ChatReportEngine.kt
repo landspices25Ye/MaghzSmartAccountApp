@@ -183,6 +183,16 @@ object ChatReportEngine {
                 currencySymbol = defaultCurrencySymbol
             )
 
+            ChatReportKind.VOUCHERS_REPORT -> buildVouchersReport(
+                intent = hydratedIntent,
+                rawInput = rawInput,
+                dateRange = dateRange,
+                repository = repository,
+                parties = parties,
+                boxes = boxes,
+                currencySymbol = defaultCurrencySymbol
+            )
+
             ChatReportKind.CUSTOM_LEDGER -> buildCustomLedgerReport(
                 intent = hydratedIntent,
                 dateRange = dateRange,
@@ -294,7 +304,20 @@ object ChatReportEngine {
             "INVENTORY_MOVEMENTS" -> return ChatReportKind.INVENTORY_MOVEMENTS
             "PRODUCT_PARTY_MOVEMENTS" -> return ChatReportKind.PRODUCT_PARTY_MOVEMENTS
             "INVENTORY", "INVENTORY_VALUATION" -> return ChatReportKind.INVENTORY_VALUATION
+            "VOUCHERS", "VOUCHERS_REPORT" -> return ChatReportKind.VOUCHERS_REPORT
             "CUSTOM_LEDGER" -> return ChatReportKind.CUSTOM_LEDGER
+        }
+
+        val extractedVoucherNum = intent.voucherNumberFilter ?: LocalAccountingNLP.extractVoucherNumber(rawInput)
+        val explicitVoucherWords = lower.contains("سندات") || lower.contains("السندات") ||
+            lower.contains("سند قبض") || lower.contains("سند صرف") || lower.contains("سند تحويل") ||
+            lower.contains("سند تسوية") || lower.contains("سند قيد") ||
+            lower.contains("إيصالات") || lower.contains("ايصالات") ||
+            lower.contains("مقبوضات") || lower.contains("مدفوعات") ||
+            lower.contains("دفتر اليومية") || lower.contains("قيود اليومية") ||
+            lower.contains("voucher") || lower.contains("vouchers")
+        if (extractedVoucherNum != null || intent.targetTxTypes.isNotEmpty() || explicitVoucherWords) {
+            return ChatReportKind.VOUCHERS_REPORT
         }
 
         val mentionsPartyRoleOrName = !intent.partyName.isNullOrBlank() ||
@@ -349,7 +372,7 @@ object ChatReportEngine {
                 lower.contains("خزينة") || lower.contains("نقدية") || lower.contains("سيولة") ||
                 boxes.any { lower.contains(it.name.lowercase()) } -> ChatReportKind.CASHBOX_STATEMENT
 
-            intent.minAmount != null || intent.maxAmount != null || intent.category.isNotBlank() -> ChatReportKind.CUSTOM_LEDGER
+            intent.minAmount != null || intent.maxAmount != null || intent.category.isNotBlank() || !intent.searchKeyword.isNullOrBlank() -> ChatReportKind.CUSTOM_LEDGER
 
             lower.contains("اليوم") || lower.contains("يومي") -> ChatReportKind.EXECUTIVE_DAILY
 
@@ -1742,6 +1765,246 @@ object ChatReportEngine {
         return ChatReportExecutionResult(payload = payload, replyText = reply, isSuccess = true)
     }
 
+    private suspend fun buildVouchersReport(
+        intent: ParsedAccountingIntent,
+        rawInput: String,
+        dateRange: ExtractedDateRange,
+        repository: AccountingRepository,
+        parties: List<Party>,
+        boxes: List<CashBox>,
+        currencySymbol: String
+    ): ChatReportExecutionResult {
+        val allTx = repository.getAllTransactionsList()
+        val partyMap = parties.associateBy { it.id }
+        val boxMap = boxes.associateBy { it.id }
+
+        val voucherIdFilter = intent.voucherNumberFilter ?: LocalAccountingNLP.extractVoucherNumber(rawInput)
+        val requestedTypes = intent.targetTxTypes.ifEmpty {
+            LocalAccountingNLP.detectRequestedVoucherTypes(ArabicDateParser.normalizeDigits(rawInput).lowercase())
+        }
+        val matchedParty = intent.partyName?.takeIf { it.isNotBlank() }?.let { findMatchingParty(it, parties) }
+        val matchedBox = intent.cashBoxName?.takeIf { it.isNotBlank() }?.let { query ->
+            boxes.firstOrNull { it.name.equals(query, ignoreCase = true) }
+                ?: boxes.firstOrNull { it.name.contains(query, ignoreCase = true) }
+        }
+
+        val filtered = if (voucherIdFilter != null) {
+            allTx.filter { it.id == voucherIdFilter }
+        } else {
+            filterTransactions(
+                allTx = allTx,
+                startMillis = dateRange.startMillis,
+                endMillis = dateRange.endMillis,
+                partyId = matchedParty?.id,
+                cashBoxId = matchedBox?.id,
+                category = intent.category.takeIf { it.isNotBlank() },
+                minAmount = intent.minAmount,
+                maxAmount = intent.maxAmount,
+                txType = intent.transactionType,
+                txTypes = requestedTypes.takeIf { it.isNotEmpty() }?.toSet(),
+                searchKeyword = intent.searchKeyword,
+                partyMap = partyMap,
+                boxMap = boxMap
+            )
+        }
+
+        val receiptsVouchers = filtered.filter { isCashInflow(it.type) }
+        val paymentsVouchers = filtered.filter { isCashOutflow(it.type) }
+        val creditAndOtherVouchers = filtered.filter { !isCashInflow(it.type) && !isCashOutflow(it.type) }
+
+        val receiptsTotal = receiptsVouchers.sumOf { it.amount }
+        val paymentsTotal = paymentsVouchers.sumOf { it.amount }
+        val otherTotal = creditAndOtherVouchers.sumOf { it.amount }
+        val netCashEffect = receiptsTotal - paymentsTotal
+
+        val highestFirst = intent.sortBy.equals("HIGHEST", ignoreCase = true)
+        val oldestFirst = intent.sortBy.equals("OLDEST", ignoreCase = true)
+        val sortedTx = when {
+            highestFirst -> filtered.sortedByDescending { it.amount }
+            oldestFirst -> filtered.sortedWith(compareBy({ it.timestamp }, { it.id }))
+            else -> filtered.sortedWith(compareByDescending<TransactionRecord> { it.timestamp }.thenByDescending { it.id })
+        }
+
+        val rows = sortedTx.take(MAX_STORED_TABLE_ROWS).mapIndexed { idx, tx ->
+            val partyName = tx.partyId?.let { partyMap[it]?.name } ?: "-"
+            val boxLabel = when {
+                tx.type == TransactionType.TRANSFER -> {
+                    val fromName = tx.cashBoxId?.let { boxMap[it]?.name } ?: "صندوق"
+                    val toName = tx.targetCashBoxId?.let { boxMap[it]?.name } ?: "هدف"
+                    "$fromName ← $toName"
+                }
+                tx.cashBoxId != null -> boxMap[tx.cashBoxId]?.name ?: "-"
+                else -> "-"
+            }
+            val txCurr = tx.currency.ifBlank { currencySymbol }
+            val effectLabel = when {
+                isCashInflow(tx.type) -> "قبض/وارد (+)"
+                isCashOutflow(tx.type) -> "صرف/دفع (-)"
+                tx.type == TransactionType.TRANSFER -> "تحويل بين صناديق"
+                tx.type == TransactionType.SETTLEMENT -> "تسوية رصيد"
+                else -> "قيد ذمم آجل"
+            }
+            val tone = when {
+                isCashInflow(tx.type) -> ReportMetricTone.INCOME
+                isCashOutflow(tx.type) -> ReportMetricTone.EXPENSE
+                tx.type == TransactionType.TRANSFER || tx.type == TransactionType.SETTLEMENT -> ReportMetricTone.INFO
+                else -> ReportMetricTone.WARNING
+            }
+            ChatReportTableRow(
+                cells = listOf(
+                    "${idx + 1}",
+                    "#${tx.id}",
+                    dateTimeFmt.format(Date(tx.timestamp)),
+                    tx.type.titleAr,
+                    partyName,
+                    boxLabel,
+                    tx.category.ifBlank { "-" },
+                    tx.description.ifBlank { tx.type.titleAr },
+                    "${fmt.format(tx.amount)} $txCurr",
+                    effectLabel
+                ),
+                transactionId = tx.id,
+                tone = tone
+            )
+        }
+
+        val highlights = mutableListOf<String>()
+        if (voucherIdFilter != null) {
+            val single = filtered.firstOrNull()
+            if (single == null) {
+                highlights.add("⚠️ لم يتم العثور على سند برقم #$voucherIdFilter في قاعدة البيانات.")
+            } else {
+                val pName = single.partyId?.let { partyMap[it]?.name } ?: "بدون طرف محدد"
+                val bName = single.cashBoxId?.let { boxMap[it]?.name } ?: "بدون صندوق"
+                highlights.add("✅ سند رقم #${single.id} (${single.type.titleAr}) بتاريخ ${dateTimeFmt.format(Date(single.timestamp))}")
+                highlights.add("💵 المبلغ: ${fmt.format(single.amount)} ${single.currency.ifBlank { currencySymbol }} • الصندوق: $bName • الطرف: $pName")
+                if (single.description.isNotBlank()) highlights.add("📝 البيان: ${single.description}")
+            }
+        } else {
+            val transfersCount = filtered.count { it.type == TransactionType.TRANSFER }
+            val settlementsCount = filtered.count { it.type == TransactionType.SETTLEMENT }
+            val creditCount = filtered.count { it.type == TransactionType.CUSTOMER_NEW_DEBIT || it.type == TransactionType.SUPPLIER_NEW_CREDIT }
+            highlights.add("توزيع السندات: ${receiptsVouchers.size} قبض/وارد • ${paymentsVouchers.size} صرف/دفع • $transfersCount تحويل • $creditCount قيد آجل • $settlementsCount تسوية")
+            val topTx = filtered.maxByOrNull { it.amount }
+            if (topTx != null) {
+                highlights.add("أكبر سند قيمةً: #${topTx.id} (${topTx.type.titleAr}) بمبلغ ${fmt.format(topTx.amount)} $currencySymbol")
+            }
+            if (filtered.isEmpty()) {
+                highlights.add("ℹ️ لا توجد سندات مطابقة للمعايير المحددة حالياً.")
+            }
+        }
+
+        val title = when {
+            voucherIdFilter != null -> "تقرير تفاصيل السند رقم #$voucherIdFilter"
+            requestedTypes.isNotEmpty() && requestedTypes.all { it == TransactionType.CUSTOMER_RECEIPT || it == TransactionType.INCOME } -> "تقرير سندات القبض والإيرادات"
+            requestedTypes.isNotEmpty() && requestedTypes.all { it == TransactionType.SUPPLIER_PAYMENT || it == TransactionType.EXPENSE } -> "تقرير سندات الصرف والمدفوعات"
+            requestedTypes == listOf(TransactionType.TRANSFER) -> "تقرير سندات التحويل بين الصناديق"
+            requestedTypes == listOf(TransactionType.SETTLEMENT) -> "تقرير سندات التسويات"
+            requestedTypes.isNotEmpty() && requestedTypes.all { it == TransactionType.CUSTOMER_NEW_DEBIT || it == TransactionType.SUPPLIER_NEW_CREDIT } -> "تقرير سندات القيد والذمم الآجلة"
+            else -> "تقرير وسجل السندات التفصيلي"
+        } + (matchedParty?.let { " — [${it.name}]" } ?: "") + (matchedBox?.let { " — [${it.name}]" } ?: "")
+
+        val filterSummary = buildList {
+            dateRange.label?.let { add(it) }
+            matchedParty?.let { add("الطرف: ${it.name}") }
+            matchedBox?.let { add("الصندوق: ${it.name}") }
+            intent.category.takeIf { it.isNotBlank() }?.let { add("البند: $it") }
+            intent.searchKeyword?.takeIf { it.isNotBlank() }?.let { add("بحث: $it") }
+        }.joinToString(" • ").ifBlank {
+            if (requestedTypes.isEmpty()) "جميع أنواع السندات (${filtered.size} سند)"
+            else "${requestedTypes.joinToString("، ") { it.titleAr }} (${filtered.size} سند)"
+        }
+
+        val dateLabel = dateRange.label ?: "كافة الفترات"
+        val columns = listOf("#", "رقم السند", "التاريخ", "نوع السند", "الطرف", "الصندوق", "التصنيف", "البيان", "المبلغ", "الأثر")
+        val totalsRow = listOf(
+            "الإجمالي",
+            "${filtered.size} سند",
+            "-",
+            "-",
+            "-",
+            "-",
+            "-",
+            "صافي الأثر النقدي",
+            "${fmt.format(receiptsTotal + paymentsTotal + otherTotal)} $currencySymbol",
+            "${if (netCashEffect >= 0) "+" else ""}${fmt.format(netCashEffect)}"
+        )
+
+        val visualSeries = filtered.groupBy { it.type }
+            .entries
+            .sortedByDescending { e -> e.value.sumOf { it.amount } }
+            .map { (type, list) ->
+                val sum = list.sumOf { it.amount }
+                ChatReportVisualSeriesPoint(
+                    label = type.titleAr,
+                    primaryValue = if (isCashInflow(type)) sum else 0.0,
+                    secondaryValue = if (isCashOutflow(type)) sum else sum,
+                    category = "أنواع السندات"
+                )
+            }
+
+        val payload = ChatReportPayload(
+            kind = ChatReportKind.VOUCHERS_REPORT,
+            title = title,
+            subtitle = filterSummary,
+            dateRangeLabel = dateLabel,
+            currencySymbol = currencySymbol,
+            kpis = listOf(
+                ChatReportKpi("إجمالي السندات", "${filtered.size} سند", "إجمالي القيم ${fmt.format(receiptsTotal + paymentsTotal + otherTotal)} $currencySymbol", ReportMetricTone.PRIMARY),
+                ChatReportKpi("سندات القبض والوارد", "${fmt.format(receiptsTotal)} $currencySymbol", "${receiptsVouchers.size} سند", ReportMetricTone.INCOME),
+                ChatReportKpi("سندات الصرف والدفع", "${fmt.format(paymentsTotal)} $currencySymbol", "${paymentsVouchers.size} سند", ReportMetricTone.EXPENSE),
+                ChatReportKpi("صافي النقد / القيود الأخرى", "${if (netCashEffect >= 0) "+" else ""}${fmt.format(netCashEffect)} $currencySymbol", "تحويل وآجل: ${creditAndOtherVouchers.size} سند", ReportMetricTone.INFO)
+            ),
+            highlights = highlights,
+            breakdownTitle = "توزيع السندات حسب النوع",
+            breakdown = buildTypeBreakdown(filtered, currencySymbol),
+            columns = columns,
+            rows = rows,
+            totalsRow = totalsRow,
+            totalRowCount = filtered.size,
+            partyId = matchedParty?.id,
+            partyName = matchedParty?.name,
+            cashBoxId = matchedBox?.id,
+            cashBoxName = matchedBox?.name,
+            categoryFilter = intent.category.takeIf { it.isNotBlank() },
+            startTimestamp = dateRange.startMillis,
+            endTimestamp = dateRange.endMillis,
+            minAmount = intent.minAmount,
+            maxAmount = intent.maxAmount,
+            totalIn = receiptsTotal,
+            totalOut = paymentsTotal,
+            netBalance = netCashEffect,
+            txTypeNames = requestedTypes.map { it.name },
+            visualSeriesTitle = "حجم السندات حسب نوع الحركة",
+            visualPrimaryLabel = "قبض ووارد",
+            visualSecondaryLabel = "صرف وتحويلات/قيود",
+            visualUnitLabel = currencySymbol,
+            visualSeries = visualSeries,
+            searchKeyword = intent.searchKeyword
+        )
+
+        val reply = buildString {
+            append("🧾 **$title**\n")
+            append("🗓️ الفترة: $dateLabel | عدد السندات: **${filtered.size}**\n")
+            append("🟢 سندات القبض والوارد (${receiptsVouchers.size}): **+${fmt.format(receiptsTotal)} $currencySymbol**\n")
+            append("🔴 سندات الصرف والدفع (${paymentsVouchers.size}): **-${fmt.format(paymentsTotal)} $currencySymbol**\n")
+            if (creditAndOtherVouchers.isNotEmpty()) {
+                append("🔄 تحويلات وقيود وتسويات (${creditAndOtherVouchers.size}): **${fmt.format(otherTotal)} $currencySymbol**\n")
+            }
+            if (highlights.isNotEmpty()) {
+                append("\n📌 ${highlights.joinToString("\n📌 ")}\n")
+            }
+            append("\n📑 اضغط على أي صف سند لاستعراض تفاصيله وطباعته أو تصدير التقرير PDF / Excel.")
+        }
+
+        return ChatReportExecutionResult(
+            payload = payload,
+            replyText = reply,
+            isSuccess = true,
+            resolvedPartyName = matchedParty?.name
+        )
+    }
+
     private suspend fun buildCustomLedgerReport(
         intent: ParsedAccountingIntent,
         dateRange: ExtractedDateRange,
@@ -1755,6 +2018,8 @@ object ChatReportEngine {
         val matchedBox = intent.cashBoxName?.takeIf { it.isNotBlank() }?.let { query ->
             boxes.firstOrNull { it.name.contains(query, ignoreCase = true) }
         }
+        val partyMap = parties.associateBy { it.id }
+        val boxMap = boxes.associateBy { it.id }
 
         val filtered = filterTransactions(
             allTx = allTx,
@@ -1765,15 +2030,17 @@ object ChatReportEngine {
             category = intent.category.takeIf { it.isNotBlank() },
             minAmount = intent.minAmount,
             maxAmount = intent.maxAmount,
-            txType = intent.transactionType
+            txType = intent.transactionType,
+            txTypes = intent.targetTxTypes.takeIf { it.isNotEmpty() }?.toSet(),
+            searchKeyword = intent.searchKeyword,
+            partyMap = partyMap,
+            boxMap = boxMap
         )
 
         val totalIn = filtered.filter { isCashInflow(it.type) }.sumOf { it.amount }
         val totalOut = filtered.filter { isCashOutflow(it.type) }.sumOf { it.amount }
         val net = totalIn - totalOut
 
-        val partyMap = parties.associateBy { it.id }
-        val boxMap = boxes.associateBy { it.id }
         val highestFirst = intent.sortBy.equals("HIGHEST", ignoreCase = true)
         val oldestFirst = intent.sortBy.equals("OLDEST", ignoreCase = true)
         val tableData = buildLedgerTable(
@@ -1790,11 +2057,17 @@ object ChatReportEngine {
             matchedParty?.let { add("الطرف: ${it.name}") }
             matchedBox?.let { add("الصندوق: ${it.name}") }
             intent.category.takeIf { it.isNotBlank() }?.let { add("بند: $it") }
+            intent.searchKeyword?.takeIf { it.isNotBlank() }?.let { add("كلمة البحث: $it") }
             intent.minAmount?.let { add("أكبر من ${fmt.format(it)}") }
             intent.maxAmount?.let { add("أصغر من ${fmt.format(it)}") }
         }.joinToString(" • ").ifBlank { "كافة السجلات" }
 
-        val title = "تقرير العمليات المخصص"
+        val title = intent.searchKeyword?.takeIf { it.isNotBlank() }?.let { "تقرير نتائج البحث عن: $it" }
+            ?: "تقرير العمليات المخصص"
+        val highlights = if (filtered.isEmpty()) {
+            listOf("ℹ️ لم يتم العثور على عمليات مطابقة لمعايير البحث الحالية ($filtersDesc).")
+        } else emptyList()
+
         val payload = ChatReportPayload(
             kind = ChatReportKind.CUSTOM_LEDGER,
             title = title,
@@ -1807,6 +2080,7 @@ object ChatReportEngine {
                 ChatReportKpi("الصافي", "${fmt.format(net)} $currencySymbol", null, ReportMetricTone.PRIMARY),
                 ChatReportKpi("السجلات المطابقة", "${filtered.size}", null, ReportMetricTone.INFO)
             ),
+            highlights = highlights,
             breakdownTitle = "توزيع النتائج حسب نوع الحركة",
             breakdown = buildTypeBreakdown(filtered, currencySymbol),
             columns = tableData.columns,
@@ -1825,7 +2099,8 @@ object ChatReportEngine {
             totalIn = totalIn,
             totalOut = totalOut,
             netBalance = net,
-            txTypeNames = intent.transactionType?.let { listOf(it.name) } ?: emptyList()
+            txTypeNames = (intent.targetTxTypes.takeIf { it.isNotEmpty() } ?: listOfNotNull(intent.transactionType)).map { it.name },
+            searchKeyword = intent.searchKeyword
         )
 
         val reply = """
@@ -1957,9 +2232,26 @@ object ChatReportEngine {
         category: String? = null,
         minAmount: Double? = null,
         maxAmount: Double? = null,
-        txType: TransactionType? = null
+        txType: TransactionType? = null,
+        txTypes: Set<TransactionType>? = null,
+        searchKeyword: String? = null,
+        partyMap: Map<Long, Party> = emptyMap(),
+        boxMap: Map<Long, CashBox> = emptyMap()
     ): List<TransactionRecord> {
+        val kw = searchKeyword?.trim()?.takeIf { it.isNotBlank() }
         return allTx.filter { tx ->
+            val matchesKw = if (kw == null) true else {
+                val pName = tx.partyId?.let { partyMap[it]?.name } ?: ""
+                val bName = tx.cashBoxId?.let { boxMap[it]?.name } ?: ""
+                val tbName = tx.targetCashBoxId?.let { boxMap[it]?.name } ?: ""
+                tx.description.contains(kw, ignoreCase = true) ||
+                    tx.category.contains(kw, ignoreCase = true) ||
+                    tx.type.titleAr.contains(kw, ignoreCase = true) ||
+                    pName.contains(kw, ignoreCase = true) ||
+                    bName.contains(kw, ignoreCase = true) ||
+                    tbName.contains(kw, ignoreCase = true) ||
+                    "#${tx.id}".contains(kw)
+            }
             (startMillis == null || tx.timestamp >= startMillis) &&
                 (endMillis == null || tx.timestamp <= endMillis) &&
                 (partyId == null || tx.partyId == partyId) &&
@@ -1967,7 +2259,9 @@ object ChatReportEngine {
                 (category.isNullOrBlank() || tx.category.contains(category, ignoreCase = true) || tx.description.contains(category, ignoreCase = true)) &&
                 (minAmount == null || tx.amount >= minAmount) &&
                 (maxAmount == null || tx.amount <= maxAmount) &&
-                (txType == null || tx.type == txType)
+                (txType == null || tx.type == txType) &&
+                (txTypes == null || txTypes.contains(tx.type)) &&
+                matchesKw
         }
     }
 

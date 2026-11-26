@@ -330,7 +330,8 @@ fun AiChatRichReportCard(
                         ChatReportKind.INVENTORY_MOVEMENTS,
                         ChatReportKind.PRODUCT_PARTY_MOVEMENTS,
                         ChatReportKind.SALES_PURCHASES_DETAILED,
-                        ChatReportKind.INVENTORY_VALUATION
+                        ChatReportKind.INVENTORY_VALUATION,
+                        ChatReportKind.VOUCHERS_REPORT
                     )
                     AiChatRechartsInlineSection(
                         payload = payload,
@@ -1062,6 +1063,7 @@ private fun reportKindIcon(kind: ChatReportKind): ImageVector {
         ChatReportKind.INVENTORY_MOVEMENTS -> Icons.AutoMirrored.Filled.CompareArrows
         ChatReportKind.PRODUCT_PARTY_MOVEMENTS -> Icons.Default.SyncAlt
         ChatReportKind.TRIAL_BALANCE_AUDIT -> Icons.Default.Verified
+        ChatReportKind.VOUCHERS_REPORT -> Icons.AutoMirrored.Filled.ReceiptLong
         ChatReportKind.CUSTOM_LEDGER -> Icons.Default.Analytics
     }
 }

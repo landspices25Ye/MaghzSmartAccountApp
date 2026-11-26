@@ -16,6 +16,7 @@ enum class ChatReportKind(val titleAr: String) {
     INVENTORY_MOVEMENTS("تقرير حركة المخزون والمستودعات"),
     PRODUCT_PARTY_MOVEMENTS("تقرير حركة الأصناف مع العملاء والموردين"),
     TRIAL_BALANCE_AUDIT("ميزان المراجعة والتدقيق المالي"),
+    VOUCHERS_REPORT("تقرير وسجل السندات"),
     CUSTOM_LEDGER("تقرير قيود وعمليات مخصص");
 
     companion object {
@@ -121,7 +122,8 @@ data class ChatReportPayload(
     val visualPrimaryLabel: String = "الوارد / المبيعات",
     val visualSecondaryLabel: String = "الصادر / المشتريات",
     val visualUnitLabel: String = "",
-    val visualSeries: List<ChatReportVisualSeriesPoint> = emptyList()
+    val visualSeries: List<ChatReportVisualSeriesPoint> = emptyList(),
+    val searchKeyword: String? = null
 ) {
     fun toJsonString(): String {
         val root = JSONObject()
@@ -242,6 +244,7 @@ data class ChatReportPayload(
                 })
             }
         })
+        searchKeyword?.let { root.put("searchKeyword", it) }
 
         return root.toString()
     }
@@ -426,7 +429,8 @@ data class ChatReportPayload(
                     visualPrimaryLabel = root.optString("visualPrimaryLabel", "الوارد / المبيعات").ifBlank { "الوارد / المبيعات" },
                     visualSecondaryLabel = root.optString("visualSecondaryLabel", "الصادر / المشتريات").ifBlank { "الصادر / المشتريات" },
                     visualUnitLabel = root.optString("visualUnitLabel", ""),
-                    visualSeries = visualSeries
+                    visualSeries = visualSeries,
+                    searchKeyword = root.optString("searchKeyword").takeIf { it.isNotBlank() }
                 )
             } catch (_: Exception) {
                 null

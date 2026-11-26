@@ -1,6 +1,10 @@
 package com.example.ui.components
 
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -9,6 +13,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,7 +33,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Notes
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Business
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Email
@@ -39,6 +46,8 @@ import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -52,14 +61,18 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -72,6 +85,9 @@ import com.example.data.local.CompanyProfile
 import com.example.ui.theme.MoneyExpenseRed
 import com.example.ui.theme.PrimaryGreen
 import com.example.ui.viewmodel.AccountingViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 @Composable
@@ -80,30 +96,92 @@ fun CompanyProfileDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val savedProfile by viewModel.companyProfile.collectAsStateWithLifecycle()
 
-    var companyName by remember(savedProfile.companyName) { mutableStateOf(savedProfile.companyName) }
-    var tagline by remember(savedProfile.tagline) { mutableStateOf(savedProfile.tagline) }
-    var phone by remember(savedProfile.phone) { mutableStateOf(savedProfile.phone) }
-    var email by remember(savedProfile.email) { mutableStateOf(savedProfile.email) }
-    var address by remember(savedProfile.address) { mutableStateOf(savedProfile.address) }
-    var taxNumber by remember(savedProfile.taxNumber) { mutableStateOf(savedProfile.taxNumber) }
-    var footerNote by remember(savedProfile.footerNote) { mutableStateOf(savedProfile.footerNote) }
-    var showLogoInReports by remember(savedProfile.showLogoInReports) { mutableStateOf(savedProfile.showLogoInReports) }
-    var logoPath by remember(savedProfile.logoPath) { mutableStateOf(savedProfile.logoPath) }
+    var companyName by rememberSaveable(savedProfile.companyName) { mutableStateOf(savedProfile.companyName) }
+    var tagline by rememberSaveable(savedProfile.tagline) { mutableStateOf(savedProfile.tagline) }
+    var phone by rememberSaveable(savedProfile.phone) { mutableStateOf(savedProfile.phone) }
+    var email by rememberSaveable(savedProfile.email) { mutableStateOf(savedProfile.email) }
+    var address by rememberSaveable(savedProfile.address) { mutableStateOf(savedProfile.address) }
+    var taxNumber by rememberSaveable(savedProfile.taxNumber) { mutableStateOf(savedProfile.taxNumber) }
+    var footerNote by rememberSaveable(savedProfile.footerNote) { mutableStateOf(savedProfile.footerNote) }
+    var showLogoInReports by rememberSaveable(savedProfile.showLogoInReports) { mutableStateOf(savedProfile.showLogoInReports) }
+    var logoPath by rememberSaveable(savedProfile.logoPath) { mutableStateOf(savedProfile.logoPath) }
+    var isProcessingLogo by remember { mutableStateOf(false) }
+    var showQuickLogoStudio by rememberSaveable { mutableStateOf(false) }
 
-    val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            val savedPath = viewModel.updateCompanyLogo(uri)
+    fun handlePickedImageUri(uri: Uri?) {
+        if (uri == null) return
+        scope.launch {
+            isProcessingLogo = true
+            val savedPath = withContext(Dispatchers.IO) {
+                viewModel.updateCompanyLogo(uri)
+            }
+            isProcessingLogo = false
             if (savedPath != null) {
                 logoPath = savedPath
                 Toast.makeText(context, "تم تحديث شعار الشركة بنجاح", Toast.LENGTH_SHORT).show()
             } else {
-                Toast.makeText(context, "تعذر قراءة الصورة المختارة", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "تعذر قراءة الصورة المختارة، جرب صورة أخرى أو استخدم الشعار الجاهز", Toast.LENGTH_LONG).show()
             }
         }
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+        onResult = ::handlePickedImageUri
+    )
+    val openDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+        onResult = ::handlePickedImageUri
+    )
+    val getContentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent(),
+        onResult = ::handlePickedImageUri
+    )
+
+    fun launchSafeImagePicker() {
+        val pickRequest = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        val pickVisualIntent = runCatching {
+            ActivityResultContracts.PickVisualMedia().createIntent(context, pickRequest)
+        }.getOrNull()
+
+        if (pickVisualIntent != null && canHandlePickerIntent(context, pickVisualIntent)) {
+            val launched = runCatching {
+                photoPickerLauncher.launch(pickRequest)
+            }.isSuccess
+            if (launched) return
+        }
+
+        val openDocIntent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+        }
+        if (canHandlePickerIntent(context, openDocIntent)) {
+            val launched = runCatching {
+                openDocumentLauncher.launch(arrayOf("image/*"))
+            }.isSuccess
+            if (launched) return
+        }
+
+        val getContentIntent = Intent(Intent.ACTION_GET_CONTENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+        }
+        if (canHandlePickerIntent(context, getContentIntent)) {
+            val launched = runCatching {
+                getContentLauncher.launch("image/*")
+            }.isSuccess
+            if (launched) return
+        }
+
+        Toast.makeText(
+            context,
+            "لا يتوفر معرض صور على هذا الجهاز، يمكنك تصميم شعار جاهز فوراً",
+            Toast.LENGTH_LONG
+        ).show()
+        showQuickLogoStudio = true
     }
 
     val logoBitmap = remember(logoPath) {
@@ -266,56 +344,89 @@ fun CompanyProfileDialog(
                 }
 
                 // Logo Picker Actions
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    OutlinedButton(
-                        onClick = {
-                            photoPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { launchSafeImagePicker() },
+                            enabled = !isProcessingLogo,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("pick_company_logo_button"),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            if (isProcessingLogo) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = PrimaryGreen
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.AddPhotoAlternate,
+                                    contentDescription = null,
+                                    tint = PrimaryGreen,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (logoBitmap != null) "تغيير الشعار" else "اختيار شعار الشركة",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
                             )
-                        },
+                        }
+
+                        if (logoBitmap != null) {
+                            OutlinedButton(
+                                onClick = {
+                                    viewModel.removeCompanyLogo()
+                                    logoPath = ""
+                                    Toast.makeText(context, "تمت إزالة الشعار", Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("remove_company_logo_button"),
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, MoneyExpenseRed.copy(alpha = 0.5f))
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.DeleteOutline,
+                                    contentDescription = "حذف الشعار",
+                                    tint = MoneyExpenseRed,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = { showQuickLogoStudio = true },
+                        enabled = !isProcessingLogo,
                         modifier = Modifier
-                            .weight(1f)
+                            .fillMaxWidth()
                             .heightIn(min = 48.dp)
-                            .testTag("pick_company_logo_button"),
+                            .testTag("quick_company_logo_button"),
                         shape = RoundedCornerShape(10.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.AddPhotoAlternate,
+                            imageVector = Icons.Default.AutoAwesome,
                             contentDescription = null,
                             tint = PrimaryGreen,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(17.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (logoBitmap != null) "تغيير الشعار" else "اختيار شعار الشركة",
+                            text = "تصميم شعار سريع بأحرف الشركة",
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Medium
                         )
-                    }
-
-                    if (logoBitmap != null) {
-                        OutlinedButton(
-                            onClick = {
-                                viewModel.removeCompanyLogo()
-                                logoPath = ""
-                                Toast.makeText(context, "تمت إزالة الشعار", Toast.LENGTH_SHORT).show()
-                            },
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("remove_company_logo_button"),
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, MoneyExpenseRed.copy(alpha = 0.5f))
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.DeleteOutline,
-                                contentDescription = "حذف الشعار",
-                                tint = MoneyExpenseRed,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
                     }
                 }
 
@@ -459,4 +570,198 @@ fun CompanyProfileDialog(
             }
         }
     )
+
+    if (showQuickLogoStudio) {
+        QuickLogoStudioDialog(
+            companyName = companyName,
+            onDismiss = { showQuickLogoStudio = false },
+            onApply = { colorArgb, styleIndex ->
+                showQuickLogoStudio = false
+                scope.launch {
+                    isProcessingLogo = true
+                    val generatedPath = withContext(Dispatchers.IO) {
+                        viewModel.generateCompanyLogo(
+                            companyName = companyName.ifBlank { "محاسبي الذكي" },
+                            primaryColorArgb = colorArgb,
+                            styleIndex = styleIndex
+                        )
+                    }
+                    isProcessingLogo = false
+                    if (generatedPath != null) {
+                        logoPath = generatedPath
+                        Toast.makeText(context, "تم إنشاء وتطبيق شعار الشركة بنجاح", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, "تعذر إنشاء الشعار", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun QuickLogoStudioDialog(
+    companyName: String,
+    onDismiss: () -> Unit,
+    onApply: (colorArgb: Int, styleIndex: Int) -> Unit
+) {
+    val palette = listOf(
+        PrimaryGreen,
+        Color(0xFF1565C0),
+        Color(0xFF00897B),
+        Color(0xFF6A1B9A),
+        Color(0xFFC62828),
+        Color(0xFF37474F)
+    )
+    val styles = listOf("مربع ناعم", "دائري", "رسمي")
+    var selectedColorIndex by remember { mutableIntStateOf(0) }
+    var selectedStyleIndex by remember { mutableIntStateOf(0) }
+    val selectedColor = palette[selectedColorIndex]
+    val previewShape = when (selectedStyleIndex) {
+        1 -> CircleShape
+        2 -> RoundedCornerShape(8.dp)
+        else -> RoundedCornerShape(18.dp)
+    }
+    val initials = remember(companyName) {
+        val words = companyName.trim()
+            .split(Regex("\\s+"))
+            .filter { it.isNotBlank() && it !in setOf("شركة", "مؤسسة", "مكتب", "متجر", "ال") }
+        when {
+            words.size >= 2 -> "${words[0].first()}${words[1].first()}"
+            words.size == 1 -> words[0].take(2)
+            companyName.trim().isNotEmpty() -> companyName.trim().take(2)
+            else -> "م ذ"
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "تصميم شعار سريع للشركة",
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(84.dp)
+                        .clip(previewShape)
+                        .background(selectedColor)
+                        .border(2.dp, Color.White.copy(alpha = 0.45f), previewShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = initials,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 26.sp
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "لون الشعار",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        palette.forEachIndexed { idx, color ->
+                            val isSelected = idx == selectedColorIndex
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .padding(4.dp)
+                                    .clip(CircleShape)
+                                    .background(color)
+                                    .border(
+                                        width = if (isSelected) 3.dp else 1.dp,
+                                        color = if (isSelected) MaterialTheme.colorScheme.onSurface else Color.White.copy(alpha = 0.5f),
+                                        shape = CircleShape
+                                    )
+                                    .clickable { selectedColorIndex = idx }
+                                    .testTag("logo_color_option_$idx"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = "مختار",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "شكل الإطار",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        styles.forEachIndexed { idx, label ->
+                            FilterChip(
+                                selected = selectedStyleIndex == idx,
+                                onClick = { selectedStyleIndex = idx },
+                                label = { Text(label, fontSize = 11.5.sp) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("logo_style_option_$idx")
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onApply(selectedColor.toArgb(), selectedStyleIndex) },
+                colors = ButtonDefaults.buttonColors(containerColor = PrimaryGreen),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("apply_quick_logo_button")
+            ) {
+                Text("تطبيق الشعار", color = Color.White, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text("إلغاء")
+            }
+        }
+    )
+}
+
+private fun canHandlePickerIntent(context: Context, intent: Intent): Boolean {
+    return runCatching {
+        context.packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY).isNotEmpty()
+    }.getOrDefault(false)
 }
