@@ -3,6 +3,8 @@ package com.example.export
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
+import com.example.data.local.CompanyProfile
+import com.example.data.local.CompanyProfilePreferences
 import com.example.data.model.CashBox
 import com.example.data.model.Party
 import com.example.data.model.PartyType
@@ -23,6 +25,41 @@ object ExcelExportHelper {
     private val fileDateFormat = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault())
     private val currencyFormat = DecimalFormat("#,##0.##")
 
+    private fun csvCell(value: String): String = "\"${value.replace("\"", "\"\"")}\""
+
+    private fun writeCompanyHeaderRows(
+        writer: OutputStreamWriter,
+        profile: CompanyProfile,
+        reportTitle: String
+    ) {
+        val orgName = profile.companyName.ifBlank { "محاسبي الذكي" }
+        writer.write("${csvCell("$orgName - $reportTitle")}\n")
+        if (profile.tagline.isNotBlank()) {
+            writer.write("${csvCell("النشاط التجاري:")},${csvCell(profile.tagline)}\n")
+        }
+        val contactParts = buildList {
+            if (profile.phone.isNotBlank()) add("هاتف: ${profile.phone}")
+            if (profile.email.isNotBlank()) add(profile.email)
+            if (profile.address.isNotBlank()) add(profile.address)
+            if (profile.taxNumber.isNotBlank()) add("الرقم الضريبي: ${profile.taxNumber}")
+        }
+        if (contactParts.isNotEmpty()) {
+            writer.write("${csvCell("بيانات الشركة:")},${csvCell(contactParts.joinToString(" | "))}\n")
+        }
+    }
+
+    private fun writeCompanyFooterRows(
+        writer: OutputStreamWriter,
+        profile: CompanyProfile
+    ) {
+        writer.write("\n")
+        if (profile.footerNote.isNotBlank()) {
+            writer.write("${csvCell("ملاحظة التذييل:")},${csvCell(profile.footerNote)}\n")
+        }
+        val orgName = profile.companyName.ifBlank { "محاسبي الذكي" }
+        writer.write("${csvCell("تقرير صادر عن:")},${csvCell("$orgName • نظام محاسبي الذكي")}\n")
+    }
+
     fun exportAccountStatementToExcel(
         context: Context,
         party: Party,
@@ -38,6 +75,8 @@ object ExcelExportHelper {
             val fileName = "كشف_حساب_${safeName}_${fileDateFormat.format(Date())}.csv"
             val file = File(exportDir, fileName)
 
+            val companyProfile = CompanyProfilePreferences(context).getProfile()
+
             FileOutputStream(file).use { fos ->
                 fos.write(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()))
                 OutputStreamWriter(fos, StandardCharsets.UTF_8).use { writer ->
@@ -49,7 +88,7 @@ object ExcelExportHelper {
                         if (party.balance >= 0) "ما له علينا (دين له): ${currencyFormat.format(party.balance)} $currencySymbol" else "لنا عنده: ${currencyFormat.format(-party.balance)} $currencySymbol"
                     }
 
-                    writer.write("\"كشف حساب تفصيلي: \",\"${party.name}\"\n")
+                    writeCompanyHeaderRows(writer, companyProfile, "كشف حساب تفصيلي: ${party.name}")
                     writer.write("\"نوع الطرف: \",\"$partyTypeLabel\"\n")
                     writer.write("\"رقم الهاتف: \",\"${party.phone}\"\n")
                     writer.write("\"الرصيد الصافي النهائي: \",\"$balanceLabel\"\n")
@@ -137,6 +176,7 @@ object ExcelExportHelper {
                     }
 
                     writer.write("\n\"المجموع الكلي\",\"\",\"\",\"\",\"\",\"$totalDebit\",\"$totalCredit\",\"${party.balance}\"\n")
+                    writeCompanyFooterRows(writer, companyProfile)
                     writer.flush()
                 }
             }
@@ -169,10 +209,12 @@ object ExcelExportHelper {
             val fileName = "${safeTitle}_${fileDateFormat.format(Date())}.csv"
             val file = File(exportDir, fileName)
 
+            val companyProfile = CompanyProfilePreferences(context).getProfile()
+
             FileOutputStream(file).use { fos ->
                 fos.write(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()))
                 OutputStreamWriter(fos, StandardCharsets.UTF_8).use { writer ->
-                    writer.write("\"تطبيق محاسبي الذكي - تقرير مالي: $reportTitle\"\n")
+                    writeCompanyHeaderRows(writer, companyProfile, "تقرير مالي: $reportTitle")
                     writer.write("\"الفترة الزمنية:\",\"$dateRangeText\"\n")
                     writer.write("\"الحسابات المحددة:\",\"$accountsText\"\n")
                     writer.write("\"العمليات المشمولة:\",\"$typesText\"\n")
@@ -221,6 +263,7 @@ object ExcelExportHelper {
                         .forEach { (type, list) ->
                             writer.write("\"${type.titleAr}\",\"${list.size}\",\"${list.sumOf { it.amount }}\"\n")
                         }
+                    writeCompanyFooterRows(writer, companyProfile)
                     writer.flush()
                 }
             }
@@ -272,11 +315,12 @@ object ExcelExportHelper {
             val file = File(exportDir, fileName)
 
             val txByParty = transactions.groupBy { it.partyId }
+            val companyProfile = CompanyProfilePreferences(context).getProfile()
 
             FileOutputStream(file).use { fos ->
                 fos.write(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()))
                 OutputStreamWriter(fos, StandardCharsets.UTF_8).use { writer ->
-                    writer.write("\"تطبيق محاسبي الذكي - ميزان أرصدة الحسابات والأطراف (مدين / دائن / رصيد)\"\n")
+                    writeCompanyHeaderRows(writer, companyProfile, "ميزان أرصدة الحسابات والأطراف (مدين / دائن / رصيد)")
                     writer.write("\"تاريخ الاستخراج:\",\"${dateFormat.format(Date())}\"\n")
                     writer.write("\"عدد الأطراف المسجلة:\",\"${parties.size}\"\n\n")
 
@@ -331,6 +375,7 @@ object ExcelExportHelper {
                         writer.write("\"${index + 1}\",\"$cleanName\",\"$typeLabel\",\"${party.phone}\",\"${partyDebit}\",\"${partyCredit}\",\"${Math.abs(party.balance)}\",\"$statusLabel\"\n")
                     }
 
+                    writeCompanyFooterRows(writer, companyProfile)
                     writer.flush()
                 }
             }
@@ -354,10 +399,12 @@ object ExcelExportHelper {
             val fileName = "ميزان_المراجعة_العام_${fileDateFormat.format(Date())}.csv"
             val file = File(exportDir, fileName)
 
+            val companyProfile = CompanyProfilePreferences(context).getProfile()
+
             FileOutputStream(file).use { fos ->
                 fos.write(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()))
                 OutputStreamWriter(fos, StandardCharsets.UTF_8).use { writer ->
-                    writer.write("\"ميزان المراجعة العام والقوائم المالية (General Trial Balance)\"\n")
+                    writeCompanyHeaderRows(writer, companyProfile, "ميزان المراجعة العام والقوائم المالية (General Trial Balance)")
                     writer.write("\"تاريخ الاستخراج: \",\"${dateFormat.format(Date())}\"\n\n")
 
                     if (summary != null) {
@@ -384,6 +431,7 @@ object ExcelExportHelper {
                     }
 
                     writer.write("\n\"\",\"الإجمالي العام المتطابق:\",\"\",\"$totalDebit\",\"$totalCredit\",\"\",\"\",\"${if (Math.abs(totalDebit - totalCredit) < 0.01) "متوازن 100% ✓" else "فارق غير متوازن"}\"\n")
+                    writeCompanyFooterRows(writer, companyProfile)
                     writer.flush()
                 }
             }
@@ -406,12 +454,12 @@ object ExcelExportHelper {
             val fileName = "${safeTitle}_${fileDateFormat.format(Date())}.csv"
             val file = File(exportDir, fileName)
 
-            fun csvCell(value: String): String = "\"${value.replace("\"", "\"\"")}\""
+            val companyProfile = CompanyProfilePreferences(context).getProfile()
 
             FileOutputStream(file).use { fos ->
                 fos.write(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()))
                 OutputStreamWriter(fos, StandardCharsets.UTF_8).use { writer ->
-                    writer.write("${csvCell("محاسبي الذكي - ${payload.title}")}\n")
+                    writeCompanyHeaderRows(writer, companyProfile, payload.title)
                     writer.write("${csvCell("الوصف:")},${csvCell(payload.subtitle)}\n")
                     writer.write("${csvCell("الفترة الزمنية:")},${csvCell(payload.dateRangeLabel)}\n")
                     writer.write("${csvCell("تاريخ الاستخراج:")},${csvCell(dateFormat.format(Date(payload.generatedAtMillis)))}\n\n")
@@ -425,10 +473,14 @@ object ExcelExportHelper {
                         writer.write("\n")
                     }
 
-                    if (payload.highlights.isNotEmpty()) {
-                        writer.write("${csvCell("التنبيهات والملاحظات:")}\n")
-                        payload.highlights.forEach { h ->
-                            writer.write("${csvCell(h)}\n")
+                    if (payload.columns.isNotEmpty()) {
+                        writer.write("${csvCell("الجدول التفصيلي (${payload.totalRowCount} سجل)")}\n")
+                        writer.write(payload.columns.joinToString(",") { csvCell(it) } + "\n")
+                        payload.rows.forEach { row ->
+                            writer.write(row.cells.joinToString(",") { csvCell(it) } + "\n")
+                        }
+                        if (payload.totalsRow.isNotEmpty()) {
+                            writer.write(payload.totalsRow.joinToString(",") { csvCell(it) } + "\n")
                         }
                         writer.write("\n")
                     }
@@ -451,16 +503,15 @@ object ExcelExportHelper {
                         writer.write("\n")
                     }
 
-                    if (payload.columns.isNotEmpty()) {
-                        writer.write(payload.columns.joinToString(",") { csvCell(it) } + "\n")
-                        payload.rows.forEach { row ->
-                            writer.write(row.cells.joinToString(",") { csvCell(it) } + "\n")
+                    if (payload.highlights.isNotEmpty()) {
+                        writer.write("${csvCell("التنبيهات والملاحظات:")}\n")
+                        payload.highlights.forEach { h ->
+                            writer.write("${csvCell(h)}\n")
                         }
-                        if (payload.totalsRow.isNotEmpty()) {
-                            writer.write(payload.totalsRow.joinToString(",") { csvCell(it) } + "\n")
-                        }
+                        writer.write("\n")
                     }
 
+                    writeCompanyFooterRows(writer, companyProfile)
                     writer.flush()
                 }
             }

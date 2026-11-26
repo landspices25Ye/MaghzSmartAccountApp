@@ -163,6 +163,8 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
     val aiPreferences: com.example.ai.AiPreferencesManager
     val themePreferences: com.example.ui.theme.ThemePreferences
     val themeMode: StateFlow<com.example.ui.theme.AppThemeMode>
+    val companyProfilePreferences: com.example.data.local.CompanyProfilePreferences
+    val companyProfile: StateFlow<com.example.data.local.CompanyProfile>
     private val geminiService: com.example.ai.GeminiAccountingService
     private val assistant: AccountingAssistant
     val commandPreprocessor: com.example.ai.CommandPreprocessor
@@ -267,6 +269,8 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         aiPreferences = com.example.ai.AiPreferencesManager.getInstance(application)
         themePreferences = com.example.ui.theme.ThemePreferences(application)
         themeMode = themePreferences.themeMode
+        companyProfilePreferences = com.example.data.local.CompanyProfilePreferences(application)
+        companyProfile = companyProfilePreferences.profileFlow
         geminiService = com.example.ai.GeminiAccountingService(aiPreferences)
         assistant = AccountingAssistant(geminiService)
         commandPreprocessor = com.example.ai.CommandPreprocessor(aiPreferences)
@@ -1279,6 +1283,19 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
     fun setThemeMode(mode: com.example.ui.theme.AppThemeMode) {
         themePreferences.setThemeMode(mode)
         _operationFeedback.value = "تم تغيير مظهر التطبيق إلى: ${mode.title}"
+    }
+
+    fun saveCompanyProfile(profile: com.example.data.local.CompanyProfile) {
+        companyProfilePreferences.saveProfile(profile)
+        _operationFeedback.value = "تم حفظ بيانات الشركة والشعار وتطبيقها على التقارير"
+    }
+
+    fun updateCompanyLogo(uri: android.net.Uri): String? {
+        return companyProfilePreferences.saveLogoFromUri(uri)
+    }
+
+    fun removeCompanyLogo() {
+        companyProfilePreferences.removeLogo()
     }
 
     // ==================== BATCH COMMANDS PIPELINE ====================

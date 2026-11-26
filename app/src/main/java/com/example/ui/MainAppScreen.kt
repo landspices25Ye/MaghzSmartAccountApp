@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Dashboard
@@ -88,6 +89,7 @@ import com.example.ui.components.AiSettingsDialog
 import com.example.ui.components.BatchCommandsDialog
 import com.example.ui.components.BiometricSettingsDialog
 import com.example.ui.components.BudgetsDialog
+import com.example.ui.components.CompanyProfileDialog
 import com.example.ui.components.CurrenciesDialog
 import com.example.ui.components.DatabaseBackupDialog
 import com.example.ui.components.ExpenseCategoriesDialog
@@ -137,6 +139,7 @@ fun MainAppScreen(
     var showReminderSettingsDialog by remember { mutableStateOf(false) }
     var showBudgetsDialog by remember { mutableStateOf(false) }
     var showThemeDialog by remember { mutableStateOf(false) }
+    var showCompanyProfileDialog by remember { mutableStateOf(false) }
     var showLandingShowcase by remember { mutableStateOf(false) }
     var showTopMenu by remember { mutableStateOf(false) }
     var showConflictBatchInspectorDialog by remember { mutableStateOf(false) }
@@ -332,6 +335,11 @@ fun MainAppScreen(
                                             onClick = { showTopMenu = false; showAiSettingsDialog = true },
                                             leadingIcon = { Icon(Icons.Default.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
                                         )
+                                        DropdownMenuItem(
+                                            text = { Text("🏢 بيانات الشركة والشعار (للتقارير)") },
+                                            onClick = { showTopMenu = false; showCompanyProfileDialog = true },
+                                            leadingIcon = { Icon(Icons.Default.Business, contentDescription = null, tint = PrimaryGreen) }
+                                        )
                                         HorizontalDivider()
                                         DropdownMenuItem(
                                             text = { Text("✨ صفحة الهبوط التعريفية بالتطبيق") },
@@ -483,6 +491,9 @@ fun MainAppScreen(
                         }
                         if (showThemeDialog) {
                             ThemeSettingsDialog(viewModel = viewModel, onDismiss = { showThemeDialog = false })
+                        }
+                        if (showCompanyProfileDialog) {
+                            CompanyProfileDialog(viewModel = viewModel, onDismiss = { showCompanyProfileDialog = false })
                         }
                         if (showConflictBatchInspectorDialog) {
                             BatchCommandsDialog(
