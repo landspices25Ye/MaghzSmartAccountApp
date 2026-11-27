@@ -40,6 +40,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.theme.PrimaryGreen
 
 @Composable
@@ -50,6 +52,7 @@ fun DashboardHeroBanner(
     onMemoryClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isEnglish = LocalIsEnglish.current
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -71,7 +74,7 @@ fun DashboardHeroBanner(
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.img_dashboard_hero_1790549054953),
-                    contentDescription = "المحاسب الذكي",
+                    contentDescription = AppStrings.tr(isEnglish, "المحاسب الذكي", "Smart Accountant"),
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop
                 )
@@ -105,7 +108,7 @@ fun DashboardHeroBanner(
                                 shape = RoundedCornerShape(6.dp)
                             ) {
                                 Text(
-                                    text = "المحاسب الذكي 🤖",
+                                    text = AppStrings.tr(isEnglish, "المحاسب الذكي 🤖", "Smart Accountant 🤖"),
                                     color = Color(0xFFB9F6CA),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
@@ -124,14 +127,18 @@ fun DashboardHeroBanner(
                         Spacer(modifier = Modifier.height(6.dp))
 
                         Text(
-                            text = "تحدث أو اكتب عملياتك اليومية",
+                            text = AppStrings.tr(isEnglish, "تحدث أو اكتب عملياتك اليومية", "Speak or type daily entries"),
                             color = Color.White,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.ExtraBold
                         )
 
                         Text(
-                            text = "يسجل الفواتير والمخزون والتقارير الفورية بالذكاء الاصطناعي",
+                            text = AppStrings.tr(
+                                isEnglish,
+                                "يسجل الفواتير والمخزون والتقارير الفورية بالذكاء الاصطناعي",
+                                "Records invoices, stock & instant AI reports"
+                            ),
                             color = Color(0xEEFFFFFF),
                             fontSize = 11.sp,
                             maxLines = 1
@@ -150,7 +157,7 @@ fun DashboardHeroBanner(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Mic,
-                            contentDescription = "تسجيل بالصوت",
+                            contentDescription = AppStrings.tr(isEnglish, "تسجيل بالصوت", "Voice Entry"),
                             tint = Color.Black,
                             modifier = Modifier.size(24.dp)
                         )
@@ -195,13 +202,25 @@ fun DashboardHeroBanner(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "ذاكرة المحاسب الذكي",
+                            text = AppStrings.tr(isEnglish, "ذاكرة المحاسب الذكي", "Smart Assistant Memory"),
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp,
                             color = PrimaryGreen
                         )
                         Text(
-                            text = if (activeMemoriesCount > 0) "$activeMemoriesCount قاعدة وحقيقة نشطة محفوظة" else "لا توجد قواعد مخصصة، انقر للإضافة",
+                            text = if (activeMemoriesCount > 0) {
+                                AppStrings.tr(
+                                    isEnglish,
+                                    "$activeMemoriesCount قاعدة وحقيقة نشطة محفوظة",
+                                    "$activeMemoriesCount active rules & facts saved"
+                                )
+                            } else {
+                                AppStrings.tr(
+                                    isEnglish,
+                                    "لا توجد قواعد مخصصة، انقر للإضافة",
+                                    "No custom rules yet, tap to add"
+                                )
+                            },
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -213,7 +232,7 @@ fun DashboardHeroBanner(
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Text(
-                        text = "عرض وإدارة",
+                        text = AppStrings.tr(isEnglish, "عرض وإدارة", "Manage"),
                         color = PrimaryGreen,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,

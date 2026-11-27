@@ -28,6 +28,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.CashBox
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.viewmodel.AccountingViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -36,9 +38,11 @@ fun TransferCashDialog(
     viewModel: AccountingViewModel,
     onDismiss: () -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     val cashBoxes by viewModel.cashBoxes.collectAsStateWithLifecycle()
     val defaultCurrency by viewModel.defaultCurrency.collectAsStateWithLifecycle()
-    val currencySymbol = defaultCurrency?.symbol?.ifBlank { "ر.س" } ?: "ر.س"
+    val defaultSymbol = AppStrings.tr(isEnglish, "ر.س", "SAR")
+    val currencySymbol = defaultCurrency?.symbol?.ifBlank { defaultSymbol } ?: defaultSymbol
 
     var fromBoxId by remember(cashBoxes) {
         mutableStateOf(cashBoxes.firstOrNull { it.isDefault }?.id ?: cashBoxes.firstOrNull()?.id ?: 0L)
@@ -58,7 +62,10 @@ fun TransferCashDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Text("تحويل نقدية بين الصناديق والخزائن", fontWeight = FontWeight.Bold)
+            Text(
+                AppStrings.tr(isEnglish, "تحويل نقدية بين الصناديق والخزائن", "Transfer Cash Between Boxes"),
+                fontWeight = FontWeight.Bold
+            )
         },
         text = {
             Column(
@@ -71,10 +78,10 @@ fun TransferCashDialog(
                     onExpandedChange = { expandedFrom = it }
                 ) {
                     OutlinedTextField(
-                        value = fromBox?.name ?: "اختر الصندوق المحول منه",
+                        value = fromBox?.name ?: AppStrings.tr(isEnglish, "اختر الصندوق المحول منه", "Select source cash box"),
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text("من صندوق (المصدر)") },
+                        label = { Text(AppStrings.tr(isEnglish, "من صندوق (المصدر)", "From Cash Box (Source)")) },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandedFrom) },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -87,7 +94,15 @@ fun TransferCashDialog(
                     ) {
                         cashBoxes.forEach { box ->
                             DropdownMenuItem(
-                                text = { Text("${box.name} (رصيده: ${box.balance} $currencySymbol)") },
+                                text = {
+                                    Text(
+                                        AppStrings.tr(
+                                            isEnglish,
+                                            "${box.name} (رصيده: ${box.balance} $currencySymbol)",
+                                            "${box.name} (Balance: ${box.balance} $currencySymbol)"
+                                        )
+                                    )
+                                },
                                 onClick = {
                                     fromBoxId = box.id
                                     expandedFrom = false
@@ -103,10 +118,10 @@ fun TransferCashDialog(
                     onExpandedChange = { expandedTo = it }
                 ) {
                     OutlinedTextField(
-                        value = toBox?.name ?: "اختر الصندوق المحول إليه",
+                        value = toBox?.name ?: AppStrings.tr(isEnglish, "اختر الصندوق المحول إليه", "Select destination cash box"),
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text("إلى صندوق (الوجهة)") },
+                        label = { Text(AppStrings.tr(isEnglish, "إلى صندوق (الوجهة)", "To Cash Box (Destination)")) },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandedTo) },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -119,7 +134,15 @@ fun TransferCashDialog(
                     ) {
                         cashBoxes.filter { it.id != fromBoxId }.forEach { box ->
                             DropdownMenuItem(
-                                text = { Text("${box.name} (رصيده: ${box.balance} $currencySymbol)") },
+                                text = {
+                                    Text(
+                                        AppStrings.tr(
+                                            isEnglish,
+                                            "${box.name} (رصيده: ${box.balance} $currencySymbol)",
+                                            "${box.name} (Balance: ${box.balance} $currencySymbol)"
+                                        )
+                                    )
+                                },
                                 onClick = {
                                     toBoxId = box.id
                                     expandedTo = false
@@ -133,7 +156,7 @@ fun TransferCashDialog(
                 OutlinedTextField(
                     value = amountText,
                     onValueChange = { amountText = it },
-                    label = { Text("المبلغ المحول ($currencySymbol)") },
+                    label = { Text(AppStrings.tr(isEnglish, "المبلغ المحول ($currencySymbol)", "Transfer Amount ($currencySymbol)")) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -146,7 +169,7 @@ fun TransferCashDialog(
                 OutlinedTextField(
                     value = notes,
                     onValueChange = { notes = it },
-                    label = { Text("بيان وملاحظات التحويل (اختياري)") },
+                    label = { Text(AppStrings.tr(isEnglish, "بيان وملاحظات التحويل (اختياري)", "Transfer Description & Notes (Optional)")) },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
                 )
@@ -165,12 +188,12 @@ fun TransferCashDialog(
                 enabled = isValid,
                 modifier = Modifier.testTag("confirm_transfer_btn")
             ) {
-                Text("تأكيد التحويل")
+                Text(AppStrings.tr(isEnglish, "تأكيد التحويل", "Confirm Transfer"))
             }
         },
         dismissButton = {
             OutlinedButton(onClick = onDismiss) {
-                Text("إلغاء")
+                Text(AppStrings.tr(isEnglish, "إلغاء", "Cancel"))
             }
         }
     )

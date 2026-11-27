@@ -28,6 +28,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.CashBox
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 
 @Composable
 fun EditCashBoxDialog(
@@ -35,6 +37,7 @@ fun EditCashBoxDialog(
     onDismiss: () -> Unit,
     onConfirm: (newName: String, newNote: String, isDefault: Boolean, adjustedBalance: Double?) -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     var name by remember { mutableStateOf(cashBox.name) }
     var note by remember { mutableStateOf(cashBox.note) }
     var isDefault by remember { mutableStateOf(cashBox.isDefault) }
@@ -44,7 +47,7 @@ fun EditCashBoxDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "تعديل بيانات الصندوق / الخزينة",
+                text = AppStrings.tr(isEnglish, "تعديل بيانات الصندوق / الخزينة", "Edit Cash Box / Account"),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
@@ -57,7 +60,7 @@ fun EditCashBoxDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("اسم الصندوق / الخزينة") },
+                    label = { Text(AppStrings.tr(isEnglish, "اسم الصندوق / الخزينة", "Cash Box / Account Name")) },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -67,7 +70,7 @@ fun EditCashBoxDialog(
                 OutlinedTextField(
                     value = balanceText,
                     onValueChange = { balanceText = it },
-                    label = { Text("الرصيد الحالي (تعديل / تسوية)") },
+                    label = { Text(AppStrings.tr(isEnglish, "الرصيد الحالي (تعديل / تسوية)", "Current Balance (Adjust / Reconcile)")) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -76,9 +79,11 @@ fun EditCashBoxDialog(
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
-                    label = { Text("ملاحظات أو وصف") },
+                    label = { Text(AppStrings.tr(isEnglish, "ملاحظات أو وصف", "Notes or Description")) },
                     modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("مثال: الصندوق النقدي الأساسي للمحل") }
+                    placeholder = {
+                        Text(AppStrings.tr(isEnglish, "مثال: الصندوق النقدي الأساسي للمحل", "e.g., Store primary cash register"))
+                    }
                 )
 
                 Row(
@@ -91,7 +96,11 @@ fun EditCashBoxDialog(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "تعيين كصندوق افتراضي (يُستخدم تلقائياً عند عدم التحديد)",
+                        text = AppStrings.tr(
+                            isEnglish,
+                            "تعيين كصندوق افتراضي (يُستخدم تلقائياً عند عدم التحديد)",
+                            "Set as default cash box (selected automatically when unspecified)"
+                        ),
                         fontSize = 12.sp,
                         fontWeight = if (isDefault) FontWeight.Bold else FontWeight.Normal
                     )
@@ -109,12 +118,12 @@ fun EditCashBoxDialog(
                 enabled = name.isNotBlank(),
                 modifier = Modifier.testTag("edit_cashbox_confirm_btn")
             ) {
-                Text("حفظ التعديلات")
+                Text(AppStrings.tr(isEnglish, "حفظ التعديلات", "Save Changes"))
             }
         },
         dismissButton = {
             OutlinedButton(onClick = onDismiss) {
-                Text("إلغاء")
+                Text(AppStrings.tr(isEnglish, "إلغاء", "Cancel"))
             }
         }
     )

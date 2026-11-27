@@ -45,6 +45,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 
 data class SegmentedTabItem(
     val title: String,
@@ -161,6 +163,7 @@ fun ModernSearchFilterBar(
     onFilterClick: (() -> Unit)? = null,
     filterButtonTestTag: String? = null
 ) {
+    val isEnglish = LocalIsEnglish.current
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -186,7 +189,7 @@ fun ModernSearchFilterBar(
             ) {
                 Icon(
                     imageVector = Icons.Default.Search,
-                    contentDescription = "بحث",
+                    contentDescription = AppStrings.tr(isEnglish, "بحث", "Search"),
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(19.dp)
                 )
@@ -228,7 +231,7 @@ fun ModernSearchFilterBar(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Clear,
-                            contentDescription = "مسح البحث",
+                            contentDescription = AppStrings.tr(isEnglish, "مسح البحث", "Clear search"),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(17.dp)
                         )
@@ -242,7 +245,7 @@ fun ModernSearchFilterBar(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Mic,
-                            contentDescription = "بحث صوتي",
+                            contentDescription = AppStrings.tr(isEnglish, "بحث صوتي", "Voice search"),
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(19.dp)
                         )
@@ -274,7 +277,7 @@ fun ModernSearchFilterBar(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Tune,
-                        contentDescription = "تصفية",
+                        contentDescription = AppStrings.tr(isEnglish, "تصفية", "Filter"),
                         tint = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp)
                     )

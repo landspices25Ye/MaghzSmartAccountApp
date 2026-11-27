@@ -24,6 +24,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 
 @Composable
 fun SaveTemplateDialog(
@@ -31,13 +33,14 @@ fun SaveTemplateDialog(
     onDismiss: () -> Unit,
     onConfirm: (name: String) -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     var templateName by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "حفظ كقالب تقرير مخصص",
+                text = AppStrings.tr(isEnglish, "حفظ كقالب تقرير مخصص", "Save as Custom Report Template"),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
@@ -48,7 +51,11 @@ fun SaveTemplateDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "احفظ إعدادات هذا التقرير للرجوع إليها واستخراجها مستقبلاً بضغطة زر واحدة:",
+                    text = AppStrings.tr(
+                        isEnglish,
+                        "احفظ إعدادات هذا التقرير للرجوع إليها واستخراجها مستقبلاً بضغطة زر واحدة:",
+                        "Save these report filters to reuse and export anytime with one tap:"
+                    ),
                     style = MaterialTheme.typography.bodyMedium
                 )
 
@@ -58,7 +65,11 @@ fun SaveTemplateDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
-                        Text("الإعدادات الحالية:", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text(
+                            AppStrings.tr(isEnglish, "الإعدادات الحالية:", "Current Settings:"),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        )
                         Text(currentFilterSummary, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -66,8 +77,16 @@ fun SaveTemplateDialog(
                 OutlinedTextField(
                     value = templateName,
                     onValueChange = { templateName = it },
-                    label = { Text("اسم القالب") },
-                    placeholder = { Text("مثال: تقرير ديون العملاء الشهرية") },
+                    label = { Text(AppStrings.tr(isEnglish, "اسم القالب", "Template Name")) },
+                    placeholder = {
+                        Text(
+                            AppStrings.tr(
+                                isEnglish,
+                                "مثال: تقرير ديون العملاء الشهرية",
+                                "e.g., Monthly Customer Receivables"
+                            )
+                        )
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("template_name_input"),
@@ -85,12 +104,12 @@ fun SaveTemplateDialog(
                 enabled = templateName.isNotBlank(),
                 modifier = Modifier.testTag("confirm_save_template_btn")
             ) {
-                Text("حفظ القالب")
+                Text(AppStrings.tr(isEnglish, "حفظ القالب", "Save Template"))
             }
         },
         dismissButton = {
             OutlinedButton(onClick = onDismiss) {
-                Text("إلغاء")
+                Text(AppStrings.tr(isEnglish, "إلغاء", "Cancel"))
             }
         }
     )

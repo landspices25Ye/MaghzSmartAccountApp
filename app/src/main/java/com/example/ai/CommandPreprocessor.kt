@@ -2,6 +2,7 @@ package com.example.ai
 
 import com.example.BuildConfig
 import com.example.data.model.PartyType
+import com.example.data.model.ReferenceNumberUtils
 import com.example.data.model.TransactionType
 import com.example.domain.BatchCommandsEngine
 import kotlinx.coroutines.Dispatchers
@@ -461,6 +462,7 @@ class CommandPreprocessor(
                   "costPrice": null,
                   "sellingPrice": null,
                   "initialQuantity": 0.0,
+                  "referenceNumber": "رقم المرجع الورقي إن ذكر أو فارغ",
                   "description": "وصف العملية كاملاً",
                   "items": [
                     {"productName": "اسم الصنف كاملاً", "quantity": 1.0, "unitPrice": null, "unit": ""}
@@ -732,7 +734,11 @@ class CommandPreprocessor(
             sellingPrice = if (obj.has("sellingPrice") && !obj.isNull("sellingPrice")) obj.optDouble("sellingPrice").takeIf { !it.isNaN() } else null,
             initialQuantity = obj.optDouble("initialQuantity", 0.0).takeIf { !it.isNaN() } ?: 0.0,
             transactionDateMillis = resolvedDateMillis,
-            transactionDateLabel = resolvedDateLabel
+            transactionDateLabel = resolvedDateLabel,
+            referenceNumber = ReferenceNumberUtils.normalizeReference(
+                obj.optString("referenceNumber", "").takeIf { it.isNotBlank() && it != "null" }
+                    ?: ReferenceNumberUtils.extractReferenceNumber(rawSourceLine ?: fallbackCommandText)
+            )
         )
     }
 

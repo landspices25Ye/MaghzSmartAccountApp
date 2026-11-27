@@ -12,6 +12,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.example.data.model.Party
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.components.common.ModernSegmentedTabBar
 import com.example.ui.components.common.SegmentedTabItem
 import com.example.ui.viewmodel.AccountingViewModel
@@ -24,18 +26,19 @@ fun FinanceHubScreen(
     onOpenStatement: (Party) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isEnglish = LocalIsEnglish.current
     var selectedTab by remember { mutableIntStateOf(initialTab.coerceIn(0, 3)) }
 
     LaunchedEffect(initialTab) {
         selectedTab = initialTab.coerceIn(0, 3)
     }
 
-    val tabs = remember {
+    val tabs = remember(isEnglish) {
         listOf(
-            SegmentedTabItem(title = "الحركات", testTag = "finance_tab_transactions"),
-            SegmentedTabItem(title = "الأطراف", testTag = "finance_tab_parties"),
-            SegmentedTabItem(title = "الصناديق", testTag = "finance_tab_cashboxes"),
-            SegmentedTabItem(title = "التقارير", testTag = "finance_tab_reports")
+            SegmentedTabItem(title = AppStrings.tr(isEnglish, "الحركات", "Transactions"), testTag = "finance_tab_transactions"),
+            SegmentedTabItem(title = AppStrings.tr(isEnglish, "الأطراف", "Parties"), testTag = "finance_tab_parties"),
+            SegmentedTabItem(title = AppStrings.tr(isEnglish, "الصناديق", "Cash Boxes"), testTag = "finance_tab_cashboxes"),
+            SegmentedTabItem(title = AppStrings.tr(isEnglish, "التقارير", "Reports"), testTag = "finance_tab_reports")
         )
     }
 

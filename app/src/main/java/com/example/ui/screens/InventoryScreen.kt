@@ -64,6 +64,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.Product
 import com.example.data.model.Warehouse
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.components.common.ModernSearchFilterBar
 import com.example.ui.components.common.ModernSegmentedTabBar
 import com.example.ui.components.common.SegmentedTabItem
@@ -90,6 +92,7 @@ fun InventoryScreen(
     viewModel: AccountingViewModel,
     modifier: Modifier = Modifier
 ) {
+    val isEnglish = LocalIsEnglish.current
     val products by viewModel.products.collectAsStateWithLifecycle()
     val warehouses by viewModel.warehouses.collectAsStateWithLifecycle()
     val warehouseStocks by viewModel.warehouseStocks.collectAsStateWithLifecycle()
@@ -97,7 +100,7 @@ fun InventoryScreen(
     val parties by viewModel.parties.collectAsStateWithLifecycle()
     val cashBoxes by viewModel.cashBoxes.collectAsStateWithLifecycle()
     val defaultCurrency by viewModel.defaultCurrency.collectAsStateWithLifecycle()
-    val currencySymbol = defaultCurrency?.symbol?.ifBlank { "ر.س" } ?: "ر.س"
+    val currencySymbol = defaultCurrency?.symbol?.ifBlank { AppStrings.tr(isEnglish, "ر.س", "SAR") } ?: AppStrings.tr(isEnglish, "ر.س", "SAR")
 
     val totalCostValue by viewModel.totalInventoryCostValue.collectAsStateWithLifecycle()
     val totalSellingValue by viewModel.totalInventorySellingValue.collectAsStateWithLifecycle()
@@ -186,14 +189,14 @@ fun InventoryScreen(
                 ) {
                     Icon(
                         imageVector = if (activeTab == 2) Icons.Default.CompareArrows else Icons.Default.Add,
-                        contentDescription = "إجراء جديد"
+                        contentDescription = AppStrings.tr(isEnglish, "إجراء جديد", "New Action")
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = when (activeTab) {
-                            0 -> "مخزن جديد"
-                            1 -> "صنف جديد"
-                            else -> "تحويل مخزني"
+                            0 -> AppStrings.tr(isEnglish, "مخزن جديد", "New Warehouse")
+                            1 -> AppStrings.tr(isEnglish, "صنف جديد", "New Product")
+                            else -> AppStrings.tr(isEnglish, "تحويل مخزني", "Stock Transfer")
                         },
                         fontWeight = FontWeight.Bold
                     )
@@ -209,19 +212,19 @@ fun InventoryScreen(
             ModernSegmentedTabBar(
                 tabs = listOf(
                     SegmentedTabItem(
-                        title = "المخازن",
+                        title = AppStrings.tr(isEnglish, "المخازن", "Warehouses"),
                         icon = Icons.Default.Warehouse,
                         badgeCount = warehouses.size,
                         testTag = "warehouses_tab_btn"
                     ),
                     SegmentedTabItem(
-                        title = "الأصناف",
+                        title = AppStrings.tr(isEnglish, "الأصناف", "Products"),
                         icon = Icons.Default.Inventory2,
                         badgeCount = products.size,
                         testTag = "products_tab_btn"
                     ),
                     SegmentedTabItem(
-                        title = "الحركات",
+                        title = AppStrings.tr(isEnglish, "الحركات", "Movements"),
                         icon = Icons.Default.CompareArrows,
                         badgeCount = movements.size,
                         testTag = "movements_tab_btn"
@@ -261,7 +264,7 @@ fun InventoryScreen(
                     ModernSearchFilterBar(
                         query = searchQuery,
                         onQueryChange = { searchQuery = it },
-                        placeholder = "بحث باسم الصنف، الباركود، التصنيف...",
+                        placeholder = AppStrings.tr(isEnglish, "بحث باسم الصنف، الباركود، التصنيف...", "Search item name, SKU, category..."),
                         searchTestTag = "inventory_search_bar",
                         showFilterButton = true,
                         activeFilterCount = activeFilterCount,
@@ -282,7 +285,7 @@ fun InventoryScreen(
                             ) {
                                 if (warehouses.isNotEmpty()) {
                                     Text(
-                                        text = "المخزن",
+                                        text = AppStrings.tr(isEnglish, "المخزن", "Warehouse"),
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -292,7 +295,7 @@ fun InventoryScreen(
                                             FilterChip(
                                                 selected = selectedWarehouseFilterId == null,
                                                 onClick = { selectedWarehouseFilterId = null },
-                                                label = { Text("كل المخازن", fontSize = 11.sp) }
+                                                label = { Text(AppStrings.tr(isEnglish, "كل المخازن", "All Warehouses"), fontSize = 11.sp) }
                                             )
                                         }
                                         items(warehouses, key = { it.id }) { wh ->
@@ -308,7 +311,7 @@ fun InventoryScreen(
                                 }
 
                                 Text(
-                                    text = "حالة المخزون",
+                                    text = AppStrings.tr(isEnglish, "حالة المخزون", "Stock Status"),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -318,14 +321,14 @@ fun InventoryScreen(
                                         FilterChip(
                                             selected = selectedStockFilter == "ALL",
                                             onClick = { selectedStockFilter = "ALL" },
-                                            label = { Text("الكل (${products.size})", fontSize = 11.sp) }
+                                            label = { Text("${AppStrings.tr(isEnglish, "الكل", "All")} (${products.size})", fontSize = 11.sp) }
                                         )
                                     }
                                     item {
                                         FilterChip(
                                             selected = selectedStockFilter == "AVAILABLE",
                                             onClick = { selectedStockFilter = "AVAILABLE" },
-                                            label = { Text("متوفر", fontSize = 11.sp) },
+                                            label = { Text(AppStrings.tr(isEnglish, "متوفر", "In Stock"), fontSize = 11.sp) },
                                             colors = FilterChipDefaults.filterChipColors(
                                                 selectedContainerColor = MoneyIncomeGreen.copy(alpha = 0.2f),
                                                 selectedLabelColor = MoneyIncomeGreen
@@ -336,7 +339,7 @@ fun InventoryScreen(
                                         FilterChip(
                                             selected = selectedStockFilter == "LOW_STOCK",
                                             onClick = { selectedStockFilter = "LOW_STOCK" },
-                                            label = { Text("نواقص", fontSize = 11.sp) },
+                                            label = { Text(AppStrings.tr(isEnglish, "نواقص", "Low Stock"), fontSize = 11.sp) },
                                             colors = FilterChipDefaults.filterChipColors(
                                                 selectedContainerColor = MoneyGold.copy(alpha = 0.2f),
                                                 selectedLabelColor = MoneyGold
@@ -347,7 +350,7 @@ fun InventoryScreen(
                                         FilterChip(
                                             selected = selectedStockFilter == "OUT_OF_STOCK",
                                             onClick = { selectedStockFilter = "OUT_OF_STOCK" },
-                                            label = { Text("نفد", fontSize = 11.sp) },
+                                            label = { Text(AppStrings.tr(isEnglish, "نفد", "Out of Stock"), fontSize = 11.sp) },
                                             colors = FilterChipDefaults.filterChipColors(
                                                 selectedContainerColor = MoneyExpenseRed.copy(alpha = 0.2f),
                                                 selectedLabelColor = MoneyExpenseRed
@@ -358,7 +361,7 @@ fun InventoryScreen(
 
                                 if (categories.size > 2) {
                                     Text(
-                                        text = "التصنيف",
+                                        text = AppStrings.tr(isEnglish, "التصنيف", "Category"),
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -371,7 +374,7 @@ fun InventoryScreen(
                                             FilterChip(
                                                 selected = selectedCategoryFilter == cat,
                                                 onClick = { selectedCategoryFilter = cat },
-                                                label = { Text(if (cat == "ALL") "جميع التصنيفات" else cat, fontSize = 10.5.sp) }
+                                                label = { Text(if (cat == "ALL") AppStrings.tr(isEnglish, "جميع التصنيفات", "All Categories") else cat, fontSize = 10.5.sp) }
                                             )
                                         }
                                     }
@@ -391,7 +394,7 @@ fun InventoryScreen(
                                         ) {
                                             Icon(Icons.Default.Clear, contentDescription = null, modifier = Modifier.size(15.dp))
                                             Spacer(modifier = Modifier.width(4.dp))
-                                            Text("إعادة ضبط الفلاتر", fontSize = 11.5.sp)
+                                            Text(AppStrings.tr(isEnglish, "إعادة ضبط الفلاتر", "Reset Filters"), fontSize = 11.5.sp)
                                         }
                                     }
                                 }
@@ -408,14 +411,14 @@ fun InventoryScreen(
                         ) {
                             val summaryParts = buildList {
                                 selectedWarehouseFilterId?.let { id ->
-                                    warehouseNameMap[id]?.let { add("المخزن: $it") }
+                                    warehouseNameMap[id]?.let { add("${AppStrings.tr(isEnglish, "المخزن:", "Warehouse:")} $it") }
                                 }
                                 if (selectedStockFilter != "ALL") {
                                     add(
                                         when (selectedStockFilter) {
-                                            "AVAILABLE" -> "متوفر"
-                                            "LOW_STOCK" -> "نواقص"
-                                            "OUT_OF_STOCK" -> "نفد"
+                                            "AVAILABLE" -> AppStrings.tr(isEnglish, "متوفر", "In Stock")
+                                            "LOW_STOCK" -> AppStrings.tr(isEnglish, "نواقص", "Low Stock")
+                                            "OUT_OF_STOCK" -> AppStrings.tr(isEnglish, "نفد", "Out of Stock")
                                             else -> ""
                                         }
                                     )
@@ -423,7 +426,7 @@ fun InventoryScreen(
                                 if (selectedCategoryFilter != "ALL") add(selectedCategoryFilter)
                             }
                             Text(
-                                text = "تصفية: ${summaryParts.joinToString(" • ")}",
+                                text = "${AppStrings.tr(isEnglish, "تصفية:", "Filter:")} ${summaryParts.joinToString(" • ")}",
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Medium
@@ -436,7 +439,7 @@ fun InventoryScreen(
                                 },
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                             ) {
-                                Text("مسح", fontSize = 11.sp)
+                                Text(AppStrings.tr(isEnglish, "مسح", "Clear"), fontSize = 11.sp)
                             }
                         }
                     }
@@ -468,7 +471,7 @@ fun InventoryScreen(
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         Column(modifier = Modifier.padding(8.dp)) {
-                                            Text("قيمة التكلفة", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(AppStrings.tr(isEnglish, "قيمة التكلفة", "Cost Value"), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             Text(
                                                 "${decimalFormat.format(totalCostValue)} $currencySymbol",
                                                 fontSize = 12.5.sp,
@@ -484,7 +487,7 @@ fun InventoryScreen(
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         Column(modifier = Modifier.padding(8.dp)) {
-                                            Text("القيمة البيعية", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(AppStrings.tr(isEnglish, "القيمة البيعية", "Selling Value"), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             Text(
                                                 "${decimalFormat.format(totalSellingValue)} $currencySymbol",
                                                 fontSize = 12.5.sp,
@@ -500,9 +503,9 @@ fun InventoryScreen(
                                         modifier = Modifier.weight(0.8f)
                                     ) {
                                         Column(modifier = Modifier.padding(8.dp)) {
-                                            Text("النواقص", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(AppStrings.tr(isEnglish, "النواقص", "Low Stock"), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             Text(
-                                                text = if (lowStockCount > 0) "⚠️ $lowStockCount" else "سليم ✓",
+                                                text = if (lowStockCount > 0) "⚠️ $lowStockCount" else AppStrings.tr(isEnglish, "سليم ✓", "OK ✓"),
                                                 fontSize = 12.5.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 color = if (lowStockCount > 0) MoneyExpenseRed else MoneyIncomeGreen,
@@ -538,7 +541,7 @@ fun InventoryScreen(
                                         )
                                         Spacer(modifier = Modifier.height(8.dp))
                                         Text(
-                                            text = if (products.isEmpty()) "لا توجد منتجات مسجلة بعد. أضف منتجك الأول!" else "لا توجد أصناف تطابق معايير البحث.",
+                                            text = if (products.isEmpty()) AppStrings.tr(isEnglish, "لا توجد منتجات مسجلة بعد. أضف منتجك الأول!", "No products recorded yet. Add your first item!") else AppStrings.tr(isEnglish, "لا توجد أصناف تطابق معايير البحث.", "No products match your search criteria."),
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.onSurface
@@ -553,7 +556,7 @@ fun InventoryScreen(
                                                     selectedCategoryFilter = "ALL"
                                                 }
                                             ) {
-                                                Text("إعادة ضبط البحث والفلاتر")
+                                                Text(AppStrings.tr(isEnglish, "إعادة ضبط البحث والفلاتر", "Reset Search & Filters"))
                                             }
                                         }
                                     }
@@ -572,6 +575,7 @@ fun InventoryScreen(
                                     },
                                     currencySymbol = currencySymbol,
                                     decimalFormat = decimalFormat,
+                                    isEnglish = isEnglish,
                                     onSaleClick = { productForSale = product },
                                     onPurchaseClick = { productForPurchase = product },
                                     onTransferClick = {
@@ -636,8 +640,8 @@ fun InventoryScreen(
             warehouseStocks = warehouseStocks,
             currencySymbol = currencySymbol,
             onDismiss = { productForSale = null },
-            onConfirm = { qty, unitPrice, partyId, cashBoxId, isCash, note, wId ->
-                viewModel.recordProductSale(product.id, qty, unitPrice, partyId, cashBoxId, isCash, note, wId)
+            onConfirm = { qty, unitPrice, partyId, cashBoxId, isCash, note, wId, ref ->
+                viewModel.recordProductSale(product.id, qty, unitPrice, partyId, cashBoxId, isCash, note, wId, referenceNumber = ref)
                 productForSale = null
             }
         )
@@ -651,8 +655,8 @@ fun InventoryScreen(
             warehouses = warehouses,
             currencySymbol = currencySymbol,
             onDismiss = { productForPurchase = null },
-            onConfirm = { qty, purchaseCost, partyId, cashBoxId, isCash, note, wId ->
-                viewModel.recordProductPurchase(product.id, qty, purchaseCost, partyId, cashBoxId, isCash, note, wId)
+            onConfirm = { qty, purchaseCost, partyId, cashBoxId, isCash, note, wId, ref ->
+                viewModel.recordProductPurchase(product.id, qty, purchaseCost, partyId, cashBoxId, isCash, note, wId, referenceNumber = ref)
                 productForPurchase = null
             }
         )
@@ -719,8 +723,8 @@ fun InventoryScreen(
     productToDelete?.let { product ->
         AlertDialog(
             onDismissRequest = { productToDelete = null },
-            title = { Text("حذف المنتج من المخزون") },
-            text = { Text("هل أنت متأكد من حذف المنتج '[${product.name}]'؟ سيتم حذف جميع حركات التوريد والصرف المرتبطة به.") },
+            title = { Text(AppStrings.tr(isEnglish, "حذف المنتج من المخزون", "Delete Product from Inventory")) },
+            text = { Text(AppStrings.tr(isEnglish, "هل أنت متأكد من حذف المنتج '[${product.name}]'؟ سيتم حذف جميع حركات التوريد والصرف المرتبطة به.", "Delete product '[${product.name}]'? All associated stock movements will be removed.")) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -728,10 +732,10 @@ fun InventoryScreen(
                         productToDelete = null
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                ) { Text("حذف") }
+                ) { Text(AppStrings.tr(isEnglish, "حذف", "Delete")) }
             },
             dismissButton = {
-                TextButton(onClick = { productToDelete = null }) { Text("إلغاء") }
+                TextButton(onClick = { productToDelete = null }) { Text(AppStrings.tr(isEnglish, "إلغاء", "Cancel")) }
             }
         )
     }
@@ -739,8 +743,8 @@ fun InventoryScreen(
     warehouseToDelete?.let { wh ->
         AlertDialog(
             onDismissRequest = { warehouseToDelete = null },
-            title = { Text("حذف المخزن") },
-            text = { Text("هل تريد حذف المخزن '[${wh.name}]'؟") },
+            title = { Text(AppStrings.tr(isEnglish, "حذف المخزن", "Delete Warehouse")) },
+            text = { Text(AppStrings.tr(isEnglish, "هل تريد حذف المخزن '[${wh.name}]'؟", "Delete warehouse '[${wh.name}]'?")) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -748,10 +752,10 @@ fun InventoryScreen(
                         warehouseToDelete = null
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                ) { Text("حذف") }
+                ) { Text(AppStrings.tr(isEnglish, "حذف", "Delete")) }
             },
             dismissButton = {
-                TextButton(onClick = { warehouseToDelete = null }) { Text("إلغاء") }
+                TextButton(onClick = { warehouseToDelete = null }) { Text(AppStrings.tr(isEnglish, "إلغاء", "Cancel")) }
             }
         )
     }
@@ -765,6 +769,7 @@ private fun ProductCardItem(
     warehouseBadges: List<String>,
     currencySymbol: String,
     decimalFormat: DecimalFormat,
+    isEnglish: Boolean,
     onSaleClick: () -> Unit,
     onPurchaseClick: () -> Unit,
     onTransferClick: () -> Unit,
@@ -774,7 +779,13 @@ private fun ProductCardItem(
     onDeleteClick: () -> Unit
 ) {
     val stockBadgeColor = if (displayQty <= 0.0) MoneyExpenseRed else if (displayQty <= product.minAlertQuantity) MoneyGold else MoneyIncomeGreen
-    val stockStatusText = if (displayQty <= 0.0) "نفد ❌" else if (displayQty <= product.minAlertQuantity) "نواقص ⚠️" else "متوفر ✓"
+    val stockStatusText = if (displayQty <= 0.0) {
+        AppStrings.tr(isEnglish, "نفد ❌", "Out ❌")
+    } else if (displayQty <= product.minAlertQuantity) {
+        AppStrings.tr(isEnglish, "نواقص ⚠️", "Low ⚠️")
+    } else {
+        AppStrings.tr(isEnglish, "متوفر ✓", "In Stock ✓")
+    }
 
     Card(
         modifier = Modifier
@@ -794,7 +805,7 @@ private fun ProductCardItem(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(product.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     if (product.category.isNotBlank()) {
-                        Text("التصنيف: ${product.category}", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
+                        Text("${AppStrings.tr(isEnglish, "التصنيف:", "Category:")} ${product.category}", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
                     }
                 }
                 Surface(color = stockBadgeColor.copy(alpha = 0.14f), shape = RoundedCornerShape(8.dp)) {
@@ -812,15 +823,15 @@ private fun ProductCardItem(
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Column {
-                    Text("الكمية:", fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
+                    Text(AppStrings.tr(isEnglish, "الكمية:", "Qty:"), fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
                     Text("${decimalFormat.format(displayQty)} ${product.unit}", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = stockBadgeColor)
                 }
                 Column {
-                    Text("سعر البيع:", fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
+                    Text(AppStrings.tr(isEnglish, "سعر البيع:", "Sell Price:"), fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
                     Text("${decimalFormat.format(product.sellingPrice)} $currencySymbol", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MoneyIncomeGreen)
                 }
                 Column {
-                    Text("التكلفة:", fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
+                    Text(AppStrings.tr(isEnglish, "التكلفة:", "Cost:"), fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
                     Text("${decimalFormat.format(product.costPrice)} $currencySymbol", fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
             }
@@ -848,7 +859,7 @@ private fun ProductCardItem(
                 ) {
                     Icon(Icons.Default.ShoppingCart, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(2.dp))
-                    Text("بيع", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(AppStrings.tr(isEnglish, "بيع", "Sell"), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
                 Button(
                     onClick = onPurchaseClick,
@@ -859,22 +870,22 @@ private fun ProductCardItem(
                 ) {
                     Icon(Icons.Default.LocalShipping, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(2.dp))
-                    Text("شراء", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(AppStrings.tr(isEnglish, "شراء", "Buy"), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
                 OutlinedButton(onClick = onTransferClick, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)) {
-                    Icon(Icons.Default.CompareArrows, contentDescription = "تحويل مخزني", modifier = Modifier.size(14.dp))
+                    Icon(Icons.Default.CompareArrows, contentDescription = AppStrings.tr(isEnglish, "تحويل مخزني", "Transfer"), modifier = Modifier.size(14.dp))
                 }
                 OutlinedButton(onClick = onAdjustClick, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)) {
-                    Icon(Icons.Default.Balance, contentDescription = "جرد", modifier = Modifier.size(14.dp))
+                    Icon(Icons.Default.Balance, contentDescription = AppStrings.tr(isEnglish, "جرد", "Adjust"), modifier = Modifier.size(14.dp))
                 }
                 OutlinedButton(onClick = onHistoryClick, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)) {
-                    Icon(Icons.Default.History, contentDescription = "السجل", modifier = Modifier.size(14.dp))
+                    Icon(Icons.Default.History, contentDescription = AppStrings.tr(isEnglish, "السجل", "History"), modifier = Modifier.size(14.dp))
                 }
                 IconButton(onClick = onEditClick, modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.Default.Edit, contentDescription = "تعديل", modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.Edit, contentDescription = AppStrings.tr(isEnglish, "تعديل", "Edit"), modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = onDeleteClick, modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.Default.Delete, contentDescription = "حذف", tint = MoneyExpenseRed, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.Delete, contentDescription = AppStrings.tr(isEnglish, "حذف", "Delete"), tint = MoneyExpenseRed, modifier = Modifier.size(16.dp))
                 }
             }
         }

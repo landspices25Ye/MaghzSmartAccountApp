@@ -30,6 +30,8 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.ExpenseCategory
 import com.example.data.model.TransactionRecord
 import com.example.data.model.TransactionType
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.theme.MoneyExpenseRed
 import com.example.ui.theme.MoneyGold
 import com.example.ui.theme.MoneyIncomeGreen
@@ -43,6 +45,7 @@ fun BudgetOverviewSection(
     onOpenBudgetsDialog: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isEnglish = LocalIsEnglish.current
     val budgetedCategories = remember(expenseCategories) {
         expenseCategories.filter { it.monthlyBudget > 0 }
     }
@@ -78,7 +81,7 @@ fun BudgetOverviewSection(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "الميزانيات التقديرية للشهر",
+                text = AppStrings.tr(isEnglish, "الميزانيات التقديرية للشهر", "Monthly Budgets"),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
@@ -88,7 +91,7 @@ fun BudgetOverviewSection(
                 onClick = onOpenBudgetsDialog,
                 modifier = Modifier.testTag("dashboard_manage_budgets_button")
             ) {
-                Text("إدارة الميزانيات", fontSize = 12.sp)
+                Text(AppStrings.tr(isEnglish, "إدارة الميزانيات", "Manage Budgets"), fontSize = 12.sp)
             }
         }
 
@@ -165,7 +168,15 @@ fun BudgetOverviewSection(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = if (isExceeded) "تم تجاوز الميزانية بـ ${percent - 100}%" else "المتبقي: ${formatter.format((budget - spent).coerceAtLeast(0.0))} $currencySymbol",
+                            text = if (isExceeded) {
+                                AppStrings.tr(isEnglish, "تم تجاوز الميزانية بـ ${percent - 100}%", "Exceeded budget by ${percent - 100}%")
+                            } else {
+                                AppStrings.tr(
+                                    isEnglish,
+                                    "المتبقي: ${formatter.format((budget - spent).coerceAtLeast(0.0))} $currencySymbol",
+                                    "Remaining: ${formatter.format((budget - spent).coerceAtLeast(0.0))} $currencySymbol"
+                                )
+                            },
                             fontSize = 11.sp,
                             color = if (isExceeded) MoneyExpenseRed else MaterialTheme.colorScheme.onSurfaceVariant
                         )

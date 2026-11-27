@@ -22,6 +22,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.model.Party
 import com.example.data.model.PartyType
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 
 @Composable
 fun EditPartyDialog(
@@ -29,6 +31,7 @@ fun EditPartyDialog(
     onDismiss: () -> Unit,
     onConfirm: (newName: String, newPhone: String, newNotes: String, adjustedBalance: Double?) -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     val isCustomer = party.type == PartyType.CUSTOMER
     var name by remember { mutableStateOf(party.name) }
     var phone by remember { mutableStateOf(party.phone) }
@@ -39,7 +42,11 @@ fun EditPartyDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = if (isCustomer) "تعديل بيانات العميل" else "تعديل بيانات المورد",
+                text = if (isCustomer) {
+                    AppStrings.tr(isEnglish, "تعديل بيانات العميل", "Edit Customer Details")
+                } else {
+                    AppStrings.tr(isEnglish, "تعديل بيانات المورد", "Edit Supplier Details")
+                },
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
@@ -52,7 +59,12 @@ fun EditPartyDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text(if (isCustomer) "اسم العميل" else "اسم المورد / الشركة") },
+                    label = {
+                        Text(
+                            if (isCustomer) AppStrings.tr(isEnglish, "اسم العميل", "Customer Name")
+                            else AppStrings.tr(isEnglish, "اسم المورد / الشركة", "Supplier / Company Name")
+                        )
+                    },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -62,7 +74,7 @@ fun EditPartyDialog(
                 OutlinedTextField(
                     value = phone,
                     onValueChange = { phone = it },
-                    label = { Text("رقم الهاتف / الجوال") },
+                    label = { Text(AppStrings.tr(isEnglish, "رقم الهاتف / الجوال", "Phone / Mobile Number")) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -71,7 +83,12 @@ fun EditPartyDialog(
                 OutlinedTextField(
                     value = balanceText,
                     onValueChange = { balanceText = it },
-                    label = { Text(if (isCustomer) "الرصيد الحالي (ما لك عنده)" else "الرصيد الحالي (ما عليك له)") },
+                    label = {
+                        Text(
+                            if (isCustomer) AppStrings.tr(isEnglish, "الرصيد الحالي (ما لك عنده)", "Current Balance (Receivable)")
+                            else AppStrings.tr(isEnglish, "الرصيد الحالي (ما عليك له)", "Current Balance (Payable)")
+                        )
+                    },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -80,9 +97,11 @@ fun EditPartyDialog(
                 OutlinedTextField(
                     value = notes,
                     onValueChange = { notes = it },
-                    label = { Text("ملاحظات إضافية") },
+                    label = { Text(AppStrings.tr(isEnglish, "ملاحظات إضافية", "Additional Notes")) },
                     modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("مثال: عميل جملة، تسديد شهري...") }
+                    placeholder = {
+                        Text(AppStrings.tr(isEnglish, "مثال: عميل جملة، تسديد شهري...", "e.g., Wholesale client, monthly billing..."))
+                    }
                 )
             }
         },
@@ -97,12 +116,12 @@ fun EditPartyDialog(
                 enabled = name.isNotBlank(),
                 modifier = Modifier.testTag("edit_party_confirm_btn")
             ) {
-                Text("حفظ التعديلات")
+                Text(AppStrings.tr(isEnglish, "حفظ التعديلات", "Save Changes"))
             }
         },
         dismissButton = {
             OutlinedButton(onClick = onDismiss) {
-                Text("إلغاء")
+                Text(AppStrings.tr(isEnglish, "إلغاء", "Cancel"))
             }
         }
     )

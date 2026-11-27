@@ -48,6 +48,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.ExpenseCategory
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.theme.MoneyExpenseRed
 import com.example.ui.theme.PrimaryGreen
 import com.example.ui.viewmodel.AccountingViewModel
@@ -58,9 +60,11 @@ fun ExpenseCategoriesDialog(
     viewModel: AccountingViewModel,
     onDismiss: () -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     val categories by viewModel.expenseCategories.collectAsStateWithLifecycle()
     val defaultCurrency by viewModel.defaultCurrency.collectAsStateWithLifecycle()
-    val currencySymbol = defaultCurrency?.symbol?.ifBlank { "ر.س" } ?: "ر.س"
+    val currencySymbol = defaultCurrency?.symbol?.ifBlank { AppStrings.tr(isEnglish, "ر.س", "SAR") }
+        ?: AppStrings.tr(isEnglish, "ر.س", "SAR")
     val numberFormat = remember { DecimalFormat("#,##0.##") }
 
     var showAddEditDialog by remember { mutableStateOf(false) }
@@ -83,7 +87,7 @@ fun ExpenseCategoriesDialog(
                         modifier = Modifier.size(24.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("إعداد بنود المصروفات", fontWeight = FontWeight.Bold)
+                    Text(AppStrings.tr(isEnglish, "إعداد بنود المصروفات", "Expense Categories"), fontWeight = FontWeight.Bold)
                 }
                 IconButton(
                     onClick = {
@@ -92,7 +96,11 @@ fun ExpenseCategoriesDialog(
                     },
                     modifier = Modifier.testTag("add_expense_category_button")
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = "إضافة بند جديد", tint = PrimaryGreen)
+                    Icon(
+                        Icons.Default.Add,
+                        contentDescription = AppStrings.tr(isEnglish, "إضافة بند جديد", "Add New Category"),
+                        tint = PrimaryGreen
+                    )
                 }
             }
         },
@@ -104,9 +112,10 @@ fun ExpenseCategoriesDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "بنود المصروفات والميزانية المحددة:",
+                        text = AppStrings.tr(isEnglish, "بنود المصروفات والميزانية المحددة:", "Expense categories & budgets:"),
                         fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.outline
+                        color = MaterialTheme.colorScheme.outline,
+                        modifier = Modifier.weight(1f)
                     )
 
                     OutlinedButton(
@@ -115,7 +124,7 @@ fun ExpenseCategoriesDialog(
                     ) {
                         Icon(Icons.Default.Assessment, contentDescription = null, modifier = Modifier.size(14.dp), tint = PrimaryGreen)
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("📊 الميزانيات", fontSize = 11.sp, color = PrimaryGreen)
+                        Text(AppStrings.tr(isEnglish, "📊 الميزانيات", "📊 Budgets"), fontSize = 11.sp, color = PrimaryGreen)
                     }
                 }
 
@@ -164,9 +173,15 @@ fun ExpenseCategoriesDialog(
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.sp
                                     )
-                                    val budgetLabel = if (cat.monthlyBudget > 0)
-                                        "الميزانية: ${numberFormat.format(cat.monthlyBudget)} $currencySymbol (التنبيه عند ${cat.alertThresholdPercent}%)"
-                                    else "بدون ميزانية شهرية"
+                                    val budgetLabel = if (cat.monthlyBudget > 0) {
+                                        AppStrings.tr(
+                                            isEnglish,
+                                            "الميزانية: ${numberFormat.format(cat.monthlyBudget)} $currencySymbol (التنبيه عند ${cat.alertThresholdPercent}%)",
+                                            "Budget: ${numberFormat.format(cat.monthlyBudget)} $currencySymbol (Alert at ${cat.alertThresholdPercent}%)"
+                                        )
+                                    } else {
+                                        AppStrings.tr(isEnglish, "بدون ميزانية شهرية", "No monthly budget")
+                                    }
 
                                     Text(
                                         text = budgetLabel,
@@ -182,19 +197,23 @@ fun ExpenseCategoriesDialog(
                                             categoryToEdit = cat
                                             showAddEditDialog = true
                                         },
-                                        modifier = Modifier.size(32.dp)
+                                        modifier = Modifier.size(36.dp)
                                     ) {
-                                        Icon(Icons.Default.Edit, contentDescription = "تعديل", modifier = Modifier.size(16.dp))
+                                        Icon(
+                                            Icons.Default.Edit,
+                                            contentDescription = AppStrings.tr(isEnglish, "تعديل", "Edit"),
+                                            modifier = Modifier.size(16.dp)
+                                        )
                                     }
 
                                     if (categories.size > 1) {
                                         IconButton(
                                             onClick = { viewModel.deleteExpenseCategory(cat) },
-                                            modifier = Modifier.size(32.dp)
+                                            modifier = Modifier.size(36.dp)
                                         ) {
                                             Icon(
                                                 Icons.Default.Delete,
-                                                contentDescription = "حذف",
+                                                contentDescription = AppStrings.tr(isEnglish, "حذف", "Delete"),
                                                 tint = MaterialTheme.colorScheme.error,
                                                 modifier = Modifier.size(16.dp)
                                             )
@@ -209,7 +228,7 @@ fun ExpenseCategoriesDialog(
         },
         confirmButton = {
             Button(onClick = onDismiss) {
-                Text("إغلاق")
+                Text(AppStrings.tr(isEnglish, "إغلاق", "Close"))
             }
         }
     )
@@ -246,6 +265,7 @@ private fun AddEditExpenseCategorySubDialog(
     onDismiss: () -> Unit,
     onConfirm: (name: String, note: String, budget: Double, alertThresholdPercent: Int) -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     var name by remember { mutableStateOf(category?.name ?: "") }
     var note by remember { mutableStateOf(category?.note ?: "") }
     var budgetText by remember { mutableStateOf(if (category != null && category.monthlyBudget > 0) category.monthlyBudget.toString() else "") }
@@ -255,7 +275,11 @@ private fun AddEditExpenseCategorySubDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = if (category == null) "إضافة بند مصروف جديد" else "تعديل بند المصروف",
+                text = if (category == null) {
+                    AppStrings.tr(isEnglish, "إضافة بند مصروف جديد", "Add Expense Category")
+                } else {
+                    AppStrings.tr(isEnglish, "تعديل بند المصروف", "Edit Expense Category")
+                },
                 fontWeight = FontWeight.Bold
             )
         },
@@ -267,7 +291,7 @@ private fun AddEditExpenseCategorySubDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("اسم بند المصروف (مثال: إيجار، وقود، فواتير)") },
+                    label = { Text(AppStrings.tr(isEnglish, "اسم بند المصروف (مثال: إيجار، وقود، فواتير)", "Category Name (e.g., Rent, Fuel, Bills)")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -275,8 +299,8 @@ private fun AddEditExpenseCategorySubDialog(
                 OutlinedTextField(
                     value = budgetText,
                     onValueChange = { budgetText = it },
-                    label = { Text("الميزانية الشهرية المستهدفة ($currencySymbol) (اختياري)") },
-                    placeholder = { Text("مثال: 3000") },
+                    label = { Text(AppStrings.tr(isEnglish, "الميزانية الشهرية المستهدفة ($currencySymbol) (اختياري)", "Monthly Target Budget ($currencySymbol) (Optional)")) },
+                    placeholder = { Text(AppStrings.tr(isEnglish, "مثال: 3000", "e.g., 3000")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -284,9 +308,9 @@ private fun AddEditExpenseCategorySubDialog(
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
-                    label = { Text("الوصف أو أمثلة (يساعد الذكاء الاصطناعي في الفهم)") },
+                    label = { Text(AppStrings.tr(isEnglish, "الوصف أو أمثلة (يساعد الذكاء الاصطناعي في الفهم)", "Description / Keywords (helps AI categorize)")) },
                     modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("مثال: بنزين، مواصلات، تاكسي، شحن") }
+                    placeholder = { Text(AppStrings.tr(isEnglish, "مثال: بنزين، مواصلات، تاكسي، شحن", "e.g., Fuel, Transport, Taxi, Shipping")) }
                 )
             }
         },
@@ -300,12 +324,12 @@ private fun AddEditExpenseCategorySubDialog(
                 },
                 enabled = name.isNotBlank()
             ) {
-                Text("حفظ البند")
+                Text(AppStrings.tr(isEnglish, "حفظ البند", "Save Category"))
             }
         },
         dismissButton = {
             OutlinedButton(onClick = onDismiss) {
-                Text("إلغاء")
+                Text(AppStrings.tr(isEnglish, "إلغاء", "Cancel"))
             }
         }
     )

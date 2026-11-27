@@ -52,6 +52,10 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         setContent {
             val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+            val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val isEnglish = com.example.localization.LanguagePreferences.isEnglishActive(appLanguage, context)
+            val layoutDirection = if (isEnglish) androidx.compose.ui.unit.LayoutDirection.Ltr else androidx.compose.ui.unit.LayoutDirection.Rtl
             val systemInDark = isSystemInDarkTheme()
             val isDarkTheme = when (themeMode) {
                 com.example.ui.theme.AppThemeMode.DARK -> true
@@ -59,63 +63,69 @@ class MainActivity : FragmentActivity() {
                 com.example.ui.theme.AppThemeMode.SYSTEM -> systemInDark
             }
 
-            MyApplicationTheme(darkTheme = isDarkTheme) {
-                var isSplashActive by remember { mutableStateOf(true) }
-                var isLandingActive by remember {
-                    mutableStateOf(landingPreferences.shouldShowOnLaunch)
-                }
-                var pendingDestination by remember {
-                    mutableStateOf(LandingDestination.DASHBOARD)
-                }
-                val isUnlocked by remember { isUnlockedState }
+            androidx.compose.runtime.CompositionLocalProvider(
+                com.example.localization.LocalAppLanguage provides appLanguage,
+                com.example.localization.LocalIsEnglish provides isEnglish,
+                androidx.compose.ui.platform.LocalLayoutDirection provides layoutDirection
+            ) {
+                MyApplicationTheme(darkTheme = isDarkTheme) {
+                    var isSplashActive by remember { mutableStateOf(true) }
+                    var isLandingActive by remember {
+                        mutableStateOf(landingPreferences.shouldShowOnLaunch)
+                    }
+                    var pendingDestination by remember {
+                        mutableStateOf(LandingDestination.DASHBOARD)
+                    }
+                    val isUnlocked by remember { isUnlockedState }
 
-                val currentStage = when {
-                    isSplashActive -> AppRootStage.SPLASH
-                    isLandingActive -> AppRootStage.LANDING
-                    biometricPreferences.isBiometricEnabled && !isUnlocked -> AppRootStage.BIOMETRIC
-                    else -> AppRootStage.MAIN
-                }
+                    val currentStage = when {
+                        isSplashActive -> AppRootStage.SPLASH
+                        isLandingActive -> AppRootStage.LANDING
+                        biometricPreferences.isBiometricEnabled && !isUnlocked -> AppRootStage.BIOMETRIC
+                        else -> AppRootStage.MAIN
+                    }
 
-                Crossfade(
-                    targetState = currentStage,
-                    animationSpec = tween(durationMillis = 450),
-                    label = "root_stage_crossfade"
-                ) { stage ->
-                    when (stage) {
-                        AppRootStage.SPLASH -> {
-                            SplashScreen(
-                                onSplashFinished = { isSplashActive = false }
-                            )
-                        }
-                        AppRootStage.LANDING -> {
-                            LandingScreen(
-                                isModalOverlay = false,
-                                initialSkipOnNextLaunch = !landingPreferences.shouldShowOnLaunch,
-                                onContinue = { destination, skipFuture ->
-                                    if (skipFuture) {
-                                        landingPreferences.shouldShowOnLaunch = false
+                    Crossfade(
+                        targetState = currentStage,
+                        animationSpec = tween(durationMillis = 450),
+                        label = "root_stage_crossfade"
+                    ) { stage ->
+                        when (stage) {
+                            AppRootStage.SPLASH -> {
+                                SplashScreen(
+                                    onSplashFinished = { isSplashActive = false }
+                                )
+                            }
+                            AppRootStage.LANDING -> {
+                                LandingScreen(
+                                    isModalOverlay = false,
+                                    initialSkipOnNextLaunch = !landingPreferences.shouldShowOnLaunch,
+                                    onContinue = { destination, skipFuture ->
+                                        if (skipFuture) {
+                                            landingPreferences.shouldShowOnLaunch = false
+                                        }
+                                        pendingDestination = destination
+                                        isLandingActive = false
                                     }
-                                    pendingDestination = destination
-                                    isLandingActive = false
-                                }
-                            )
-                        }
-                        AppRootStage.BIOMETRIC -> {
-                            BiometricLockScreen(
-                                onUnlocked = {
-                                    isUnlockedState.value = true
-                                }
-                            )
-                        }
-                        AppRootStage.MAIN -> {
-                            MainAppScreen(
-                                viewModel = viewModel,
-                                initialScreen = when (pendingDestination) {
-                                    LandingDestination.AI_CHAT -> Screen.AI_CHAT
-                                    else -> Screen.DASHBOARD
-                                },
-                                openVoiceOnStart = pendingDestination == LandingDestination.VOICE_ENTRY
-                            )
+                                )
+                            }
+                            AppRootStage.BIOMETRIC -> {
+                                BiometricLockScreen(
+                                    onUnlocked = {
+                                        isUnlockedState.value = true
+                                    }
+                                )
+                            }
+                            AppRootStage.MAIN -> {
+                                MainAppScreen(
+                                    viewModel = viewModel,
+                                    initialScreen = when (pendingDestination) {
+                                        LandingDestination.AI_CHAT -> Screen.AI_CHAT
+                                        else -> Screen.DASHBOARD
+                                    },
+                                    openVoiceOnStart = pendingDestination == LandingDestination.VOICE_ENTRY
+                                )
+                            }
                         }
                     }
                 }

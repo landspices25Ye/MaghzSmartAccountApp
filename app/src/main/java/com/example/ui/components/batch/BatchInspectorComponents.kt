@@ -68,6 +68,8 @@ import com.example.domain.BatchExecutionSummary
 import com.example.domain.BatchVerificationReport
 import com.example.domain.ConflictSeverity
 import com.example.domain.VerificationStatus
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.theme.MoneyExpenseRed
 import com.example.ui.theme.MoneyIncomeGreen
 import com.example.ui.theme.PrimaryGreen
@@ -96,6 +98,7 @@ fun BatchPreviewSummaryHeader(
     onOpenConflictDetails: (() -> Unit)? = null,
     onApplyQuickAutoFix: (() -> Unit)? = null
 ) {
+    val isEnglish = LocalIsEnglish.current
     val selectedCount = items.count { it.isSelected }
     val warningsCount = items.count { it.isSelected && it.hasAnyWarning }
     val failedCount = items.count { it.status == BatchCommandStatus.FAILED }
@@ -139,7 +142,7 @@ fun BatchPreviewSummaryHeader(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "المحدد: $selectedCount / ${items.size}",
+                        text = AppStrings.tr(isEnglish, "المحدد: $selectedCount / ${items.size}", "Selected: $selectedCount / ${items.size}"),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -216,7 +219,7 @@ fun BatchPreviewSummaryHeader(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = statusIcon,
-                            contentDescription = "حالة التحقق الداخلي",
+                            contentDescription = AppStrings.tr(isEnglish, "حالة التحقق الداخلي", "Internal Verification Status"),
                             tint = accentColor,
                             modifier = Modifier.size(16.dp)
                         )
@@ -263,7 +266,7 @@ fun BatchPreviewSummaryHeader(
                                     modifier = Modifier.testTag("open_conflict_details_button")
                                 ) {
                                     Text(
-                                        text = "عرض نافذة الاقتراحات والتصحيح",
+                                        text = AppStrings.tr(isEnglish, "عرض نافذة الاقتراحات والتصحيح", "View Suggestions & Fixes"),
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = accentColor
@@ -277,7 +280,7 @@ fun BatchPreviewSummaryHeader(
                                     modifier = Modifier.testTag("banner_quick_autofix_button")
                                 ) {
                                     Text(
-                                        text = "✨ تطبيق الإصلاح التلقائي",
+                                        text = AppStrings.tr(isEnglish, "✨ تطبيق الإصلاح التلقائي", "✨ Apply Auto-Fix"),
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = PrimaryGreen
@@ -329,13 +332,13 @@ fun BatchPreviewSummaryHeader(
                 FilterChip(
                     selected = activeFilter == BatchPreviewFilter.ALL,
                     onClick = { onFilterChanged(BatchPreviewFilter.ALL) },
-                    label = { Text("الكل (${items.size})", fontSize = 11.sp) }
+                    label = { Text(AppStrings.tr(isEnglish, "الكل (${items.size})", "All (${items.size})"), fontSize = 11.sp) }
                 )
                 if (warningsCount > 0 || activeFilter == BatchPreviewFilter.WARNINGS) {
                     FilterChip(
                         selected = activeFilter == BatchPreviewFilter.WARNINGS,
                         onClick = { onFilterChanged(BatchPreviewFilter.WARNINGS) },
-                        label = { Text("تحذيرات ($warningsCount)", fontSize = 11.sp) },
+                        label = { Text(AppStrings.tr(isEnglish, "تحذيرات ($warningsCount)", "Warnings ($warningsCount)"), fontSize = 11.sp) },
                         leadingIcon = {
                             Icon(
                                 Icons.Default.Warning,
@@ -350,7 +353,7 @@ fun BatchPreviewSummaryHeader(
                     FilterChip(
                         selected = activeFilter == BatchPreviewFilter.NEEDS_REVIEW,
                         onClick = { onFilterChanged(BatchPreviewFilter.NEEDS_REVIEW) },
-                        label = { Text("للمراجعة ($reviewCount)", fontSize = 11.sp) },
+                        label = { Text(AppStrings.tr(isEnglish, "للمراجعة ($reviewCount)", "Review ($reviewCount)"), fontSize = 11.sp) },
                         leadingIcon = {
                             Icon(
                                 Icons.Default.Edit,
@@ -365,7 +368,7 @@ fun BatchPreviewSummaryHeader(
                     FilterChip(
                         selected = activeFilter == BatchPreviewFilter.FAILED,
                         onClick = { onFilterChanged(BatchPreviewFilter.FAILED) },
-                        label = { Text("متعثرة ($failedCount)", fontSize = 11.sp) },
+                        label = { Text(AppStrings.tr(isEnglish, "متعثرة ($failedCount)", "Failed ($failedCount)"), fontSize = 11.sp) },
                         leadingIcon = {
                             Icon(
                                 Icons.Default.Error,
@@ -385,7 +388,8 @@ fun BatchPreviewSummaryHeader(
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                 ) {
                     Text(
-                        text = if (allSelected) "إلغاء الكل" else "تحديد الكل",
+                        text = if (allSelected) AppStrings.tr(isEnglish, "إلغاء الكل", "Deselect All")
+                        else AppStrings.tr(isEnglish, "تحديد الكل", "Select All"),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -407,6 +411,7 @@ fun BatchItemInspectorCard(
     onSaveEdit: (String) -> Unit,
     onToggleBypass: (() -> Unit)? = null
 ) {
+    val isEnglish = LocalIsEnglish.current
     val intent = item.parsedIntent
     val clipboardManager = LocalClipboardManager.current
     var isEditingInline by remember(item.id) { mutableStateOf(false) }
@@ -428,24 +433,24 @@ fun BatchItemInspectorCard(
     }
 
     val actionLabel = when {
-        intent?.transactionType == TransactionType.PRODUCT_SALE || intent?.action == "SALE_INVOICE" -> "فاتورة مبيعات"
-        intent?.transactionType == TransactionType.PRODUCT_PURCHASE || intent?.action == "PURCHASE_INVOICE" -> "فاتورة مشتريات"
-        intent?.action == "WAREHOUSE_TRANSFER" -> "تحويل مخزني"
-        intent?.action == "ADJUST_STOCK" -> "جرد مخزن"
-        intent?.action == "MANAGE_ENTITY" && intent.entityType == "WAREHOUSE" -> "إدارة مخزن"
-        intent?.action == "MANAGE_ENTITY" && intent.entityType == "PRODUCT" -> "إدارة صنف"
-        intent?.action == "MANAGE_ENTITY" && intent.entityOperation == "ADD_PARTY" -> "إضافة طرف"
-        intent?.action == "MANAGE_ENTITY" && intent.entityOperation == "TRANSFER_CASH" -> "تحويل نقدي"
-        intent?.transactionType == TransactionType.CUSTOMER_RECEIPT -> "سند قبض"
-        intent?.transactionType == TransactionType.SUPPLIER_PAYMENT -> "سند دفع مورد"
-        intent?.transactionType == TransactionType.EXPENSE -> "مصروف"
-        intent?.transactionType == TransactionType.INCOME -> "إيراد"
-        intent?.transactionType == TransactionType.CUSTOMER_NEW_DEBIT -> "قيد عميل"
-        intent?.transactionType == TransactionType.SUPPLIER_NEW_CREDIT -> "التزام مورد"
-        intent?.transactionType == TransactionType.TRANSFER -> "تحويل نقدي"
-        intent?.action == "REPORT" -> "استعلام / تقرير"
-        intent?.action == "QUESTION" || intent?.action == "CHAT" -> "غير مكتمل / يحتاج توضيح"
-        else -> intent?.action ?: "أمر مالي"
+        intent?.transactionType == TransactionType.PRODUCT_SALE || intent?.action == "SALE_INVOICE" -> AppStrings.tr(isEnglish, "فاتورة مبيعات", "Sales Invoice")
+        intent?.transactionType == TransactionType.PRODUCT_PURCHASE || intent?.action == "PURCHASE_INVOICE" -> AppStrings.tr(isEnglish, "فاتورة مشتريات", "Purchase Invoice")
+        intent?.action == "WAREHOUSE_TRANSFER" -> AppStrings.tr(isEnglish, "تحويل مخزني", "Stock Transfer")
+        intent?.action == "ADJUST_STOCK" -> AppStrings.tr(isEnglish, "جرد مخزن", "Stock Adjustment")
+        intent?.action == "MANAGE_ENTITY" && intent.entityType == "WAREHOUSE" -> AppStrings.tr(isEnglish, "إدارة مخزن", "Manage Warehouse")
+        intent?.action == "MANAGE_ENTITY" && intent.entityType == "PRODUCT" -> AppStrings.tr(isEnglish, "إدارة صنف", "Manage Product")
+        intent?.action == "MANAGE_ENTITY" && intent.entityOperation == "ADD_PARTY" -> AppStrings.tr(isEnglish, "إضافة طرف", "Add Party")
+        intent?.action == "MANAGE_ENTITY" && intent.entityOperation == "TRANSFER_CASH" -> AppStrings.tr(isEnglish, "تحويل نقدي", "Cash Transfer")
+        intent?.transactionType == TransactionType.CUSTOMER_RECEIPT -> AppStrings.tr(isEnglish, "سند قبض", "Receipt Voucher")
+        intent?.transactionType == TransactionType.SUPPLIER_PAYMENT -> AppStrings.tr(isEnglish, "سند دفع مورد", "Payment Voucher")
+        intent?.transactionType == TransactionType.EXPENSE -> AppStrings.tr(isEnglish, "مصروف", "Expense")
+        intent?.transactionType == TransactionType.INCOME -> AppStrings.tr(isEnglish, "إيراد", "Income")
+        intent?.transactionType == TransactionType.CUSTOMER_NEW_DEBIT -> AppStrings.tr(isEnglish, "قيد عميل", "Customer Debit")
+        intent?.transactionType == TransactionType.SUPPLIER_NEW_CREDIT -> AppStrings.tr(isEnglish, "التزام مورد", "Supplier Credit")
+        intent?.transactionType == TransactionType.TRANSFER -> AppStrings.tr(isEnglish, "تحويل نقدي", "Cash Transfer")
+        intent?.action == "REPORT" -> AppStrings.tr(isEnglish, "استعلام / تقرير", "Query / Report")
+        intent?.action == "QUESTION" || intent?.action == "CHAT" -> AppStrings.tr(isEnglish, "غير مكتمل / يحتاج توضيح", "Incomplete / Needs Clarification")
+        else -> intent?.action ?: AppStrings.tr(isEnglish, "أمر مالي", "Financial Command")
     }
 
     val borderStroke = when {
@@ -518,7 +523,9 @@ fun BatchItemInspectorCard(
                                 shape = RoundedCornerShape(6.dp)
                             ) {
                                 Text(
-                                    text = if (item.isEdited) "معدّل" else if (item.wasCompiledByAi) "AI" else "محلي",
+                                    text = if (item.isEdited) AppStrings.tr(isEnglish, "معدّل", "Edited")
+                                    else if (item.wasCompiledByAi) "AI"
+                                    else AppStrings.tr(isEnglish, "محلي", "Local"),
                                     color = if (item.wasCompiledByAi) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold,
@@ -532,7 +539,7 @@ fun BatchItemInspectorCard(
                                     shape = RoundedCornerShape(6.dp)
                                 ) {
                                     Text(
-                                        text = "تم التجاوز ✓",
+                                        text = AppStrings.tr(isEnglish, "تم التجاوز ✓", "Bypassed ✓"),
                                         color = PrimaryGreen,
                                         fontSize = 9.sp,
                                         fontWeight = FontWeight.Bold,
@@ -547,7 +554,7 @@ fun BatchItemInspectorCard(
                                     shape = RoundedCornerShape(6.dp)
                                 ) {
                                     Text(
-                                        text = "بلا تنفيذ للمراجعة",
+                                        text = AppStrings.tr(isEnglish, "بلا تنفيذ للمراجعة", "Deferred for Review"),
                                         color = Color(0xFFB45309),
                                         fontSize = 9.sp,
                                         fontWeight = FontWeight.Bold,
@@ -563,7 +570,8 @@ fun BatchItemInspectorCard(
                                     shape = RoundedCornerShape(6.dp)
                                 ) {
                                     Text(
-                                        text = if (isCredit) "آجل" else "نقدي",
+                                        text = if (isCredit) AppStrings.tr(isEnglish, "آجل", "Credit")
+                                        else AppStrings.tr(isEnglish, "نقدي", "Cash"),
                                         color = if (isCredit) Color(0xFFB45309) else MoneyIncomeGreen,
                                         fontSize = 9.sp,
                                         fontWeight = FontWeight.Bold,
@@ -606,18 +614,18 @@ fun BatchItemInspectorCard(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MoneyIncomeGreen, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(2.dp))
-                                    Text("تم", fontSize = 10.sp, color = MoneyIncomeGreen, fontWeight = FontWeight.Bold)
+                                    Text(AppStrings.tr(isEnglish, "تم", "Done"), fontSize = 10.sp, color = MoneyIncomeGreen, fontWeight = FontWeight.Bold)
                                 }
                             }
                             BatchCommandStatus.FAILED -> {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Default.Error, contentDescription = null, tint = Color.Red, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(2.dp))
-                                    Text("تعثر", fontSize = 10.sp, color = Color.Red, fontWeight = FontWeight.Bold)
+                                    Text(AppStrings.tr(isEnglish, "تعثر", "Failed"), fontSize = 10.sp, color = Color.Red, fontWeight = FontWeight.Bold)
                                 }
                             }
                             BatchCommandStatus.SKIPPED -> {
-                                Text("مستبعد", fontSize = 10.sp, color = Color.Gray)
+                                Text(AppStrings.tr(isEnglish, "مستبعد", "Skipped"), fontSize = 10.sp, color = Color.Gray)
                             }
                         }
                     }
@@ -648,7 +656,7 @@ fun BatchItemInspectorCard(
                                     isEditingInline = false
                                 }
                             ) {
-                                Text("إلغاء", fontSize = 11.sp)
+                                Text(AppStrings.tr(isEnglish, "إلغاء", "Cancel"), fontSize = 11.sp)
                             }
                             Spacer(modifier = Modifier.width(4.dp))
                             Button(
@@ -662,7 +670,7 @@ fun BatchItemInspectorCard(
                             ) {
                                 Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("حفظ وإعادة فحص", fontSize = 11.sp)
+                                Text(AppStrings.tr(isEnglish, "حفظ وإعادة فحص", "Save & Re-check"), fontSize = 11.sp)
                             }
                         }
                     } else {
@@ -677,41 +685,46 @@ fun BatchItemInspectorCard(
                         // Transparent Parsing Breakdown ("كيف تم تحليل هذا الأمر")
                         if (intent != null) {
                             val parsedChips = buildList {
-                                add("العملية: $actionLabel")
+                                add("${AppStrings.tr(isEnglish, "العملية", "Action")}: $actionLabel")
                                 if (intent.amount > 0) {
-                                    add("المبلغ: ${decimalFormat.format(intent.amount)} $currencySymbol")
+                                    add("${AppStrings.tr(isEnglish, "المبلغ", "Amount")}: ${decimalFormat.format(intent.amount)} $currencySymbol")
+                                }
+                                if (!intent.referenceNumber.isNullOrBlank()) {
+                                    add("${AppStrings.referenceColumnHeader(isEnglish)}: ${intent.referenceNumber}")
                                 }
                                 if (intent.productItems.isNotEmpty()) {
-                                    val itemsStr = intent.productItems.joinToString("، ") {
+                                    val itemsStr = intent.productItems.joinToString(if (isEnglish) ", " else "، ") {
                                         val pricePart = it.unitPrice?.let { p -> "×${decimalFormat.format(p)}" } ?: ""
                                         "${it.productName} (${decimalFormat.format(it.quantity)}$pricePart)"
                                     }
-                                    add("الأصناف: $itemsStr")
+                                    add("${AppStrings.tr(isEnglish, "الأصناف", "Items")}: $itemsStr")
                                 } else if (!intent.newName.isNullOrBlank()) {
-                                    add("الاسم الجديد: ${intent.newName}")
+                                    add("${AppStrings.tr(isEnglish, "الاسم الجديد", "New Name")}: ${intent.newName}")
                                 }
                                 if (intent.action == "SALE_INVOICE" || intent.action == "PURCHASE_INVOICE") {
-                                    add("الدفع: ${if (intent.isCash == false) "آجل" else "نقدي"}")
+                                    val payLabel = if (intent.isCash == false) AppStrings.tr(isEnglish, "آجل", "Credit") else AppStrings.tr(isEnglish, "نقدي", "Cash")
+                                    add("${AppStrings.tr(isEnglish, "الدفع", "Payment")}: $payLabel")
                                 }
                                 if (!intent.partyName.isNullOrBlank()) {
-                                    add("الطرف: ${intent.partyName}")
+                                    add("${AppStrings.tr(isEnglish, "الطرف", "Party")}: ${intent.partyName}")
                                 }
                                 if (!intent.warehouseName.isNullOrBlank()) {
-                                    add("المخزن: ${intent.warehouseName}")
+                                    add("${AppStrings.tr(isEnglish, "المخزن", "Warehouse")}: ${intent.warehouseName}")
                                 }
                                 if (!intent.targetWarehouseName.isNullOrBlank()) {
-                                    add("إلى مخزن: ${intent.targetWarehouseName}")
+                                    add("${AppStrings.tr(isEnglish, "إلى مخزن", "To Warehouse")}: ${intent.targetWarehouseName}")
                                 }
                                 if (!intent.cashBoxName.isNullOrBlank()) {
-                                    add("الصندوق: ${intent.cashBoxName}")
+                                    add("${AppStrings.tr(isEnglish, "الصندوق", "Cash Box")}: ${intent.cashBoxName}")
                                 }
                                 if (!intent.targetCashBoxName.isNullOrBlank()) {
-                                    add("إلى صندوق: ${intent.targetCashBoxName}")
+                                    add("${AppStrings.tr(isEnglish, "إلى صندوق", "To Cash Box")}: ${intent.targetCashBoxName}")
                                 }
                                 if (!intent.category.isNullOrBlank()) {
-                                    add("البند: ${intent.category}")
+                                    add("${AppStrings.tr(isEnglish, "البند", "Category")}: ${intent.category}")
                                 }
-                                add("التاريخ: ${intent.transactionDateLabel ?: "تاريخ الجهاز"}")
+                                val dateStr = intent.transactionDateLabel ?: AppStrings.tr(isEnglish, "تاريخ الجهاز", "Device Date")
+                                add("${AppStrings.tr(isEnglish, "التاريخ", "Date")}: $dateStr")
                             }
 
                             Spacer(modifier = Modifier.height(6.dp))
@@ -727,7 +740,7 @@ fun BatchItemInspectorCard(
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Text(
-                                        text = "كيف تم تحليل الأمر:",
+                                        text = AppStrings.tr(isEnglish, "كيف تم تحليل الأمر:", "Parsed breakdown:"),
                                         fontSize = 9.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.primary
@@ -778,13 +791,21 @@ fun BatchItemInspectorCard(
                         ) {
                             Icon(
                                 imageVector = if (item.isBypassed) Icons.Default.CheckCircle else Icons.Default.Verified,
-                                contentDescription = if (item.isBypassed) "إلغاء التجاوز" else "تجاوز التنبيه وتنفيذ الأمر",
+                                contentDescription = if (item.isBypassed) {
+                                    AppStrings.tr(isEnglish, "إلغاء التجاوز", "Undo Bypass")
+                                } else {
+                                    AppStrings.tr(isEnglish, "تجاوز التنبيه وتنفيذ الأمر", "Bypass Warning & Execute")
+                                },
                                 tint = if (item.isBypassed) PrimaryGreen else Color(0xFFD97706),
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = if (item.isBypassed) "إلغاء التجاوز" else "تجاوز التنبيه",
+                                text = if (item.isBypassed) {
+                                    AppStrings.tr(isEnglish, "إلغاء التجاوز", "Undo Bypass")
+                                } else {
+                                    AppStrings.tr(isEnglish, "تجاوز التنبيه", "Bypass")
+                                },
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (item.isBypassed) PrimaryGreen else Color(0xFFD97706)
@@ -803,7 +824,7 @@ fun BatchItemInspectorCard(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.ContentCopy,
-                                contentDescription = "نسخ الأمر كاملاً",
+                                contentDescription = AppStrings.tr(isEnglish, "نسخ الأمر كاملاً", "Copy Full Command"),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -817,7 +838,7 @@ fun BatchItemInspectorCard(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Edit,
-                                    contentDescription = "تعديل السطر",
+                                    contentDescription = AppStrings.tr(isEnglish, "تعديل السطر", "Edit Line"),
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(17.dp)
                                 )
@@ -830,7 +851,7 @@ fun BatchItemInspectorCard(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
-                                    contentDescription = "حذف السطر",
+                                    contentDescription = AppStrings.tr(isEnglish, "حذف السطر", "Delete Line"),
                                     tint = MaterialTheme.colorScheme.outline,
                                     modifier = Modifier.size(17.dp)
                                 )
@@ -855,7 +876,11 @@ fun BatchItemInspectorCard(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "✓ تم تجاوز التنبيه بناءً على اختيارك — سيُنفذ الأمر عند التشغيل",
+                                text = AppStrings.tr(
+                                    isEnglish,
+                                    "✓ تم تجاوز التنبيه بناءً على اختيارك — سيُنفذ الأمر عند التشغيل",
+                                    "✓ Warning bypassed — command will execute on run"
+                                ),
                                 color = PrimaryGreen,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
@@ -934,7 +959,11 @@ fun BatchItemInspectorCard(
                         .padding(top = 6.dp)
                 ) {
                     Text(
-                        text = "${item.executionMessage} — يمكنك التعديل أو التجاوز أو الحذف",
+                        text = AppStrings.tr(
+                            isEnglish,
+                            "${item.executionMessage} — يمكنك التعديل أو التجاوز أو الحذف",
+                            "${item.executionMessage} — you can edit, bypass, or delete"
+                        ),
                         fontSize = 10.sp,
                         color = bannerFg,
                         fontWeight = FontWeight.Medium,
@@ -963,6 +992,7 @@ fun BatchReportSummaryTab(
     onExecuteReviewedItems: (() -> Unit)? = null
 ) {
     if (summary == null) return
+    val isEnglish = LocalIsEnglish.current
 
     val activeReviewItems = remember(currentItems, summary) {
         if (currentItems.isNotEmpty()) {
@@ -1009,15 +1039,24 @@ fun BatchReportSummaryTab(
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = if (!hasIssues) {
-                                "اكتمل تنفيذ الحزمة المحاسبية بنجاح!"
+                                AppStrings.tr(isEnglish, "اكتمل تنفيذ الحزمة المحاسبية بنجاح!", "Batch execution completed successfully!")
                             } else {
-                                "تم تنفيذ ${summary.successfulCount} أمر وبقي ${activeReviewItems.size.coerceAtLeast(summary.failedCount)} أمر للمراجعة"
+                                val remCount = activeReviewItems.size.coerceAtLeast(summary.failedCount)
+                                AppStrings.tr(
+                                    isEnglish,
+                                    "تم تنفيذ ${summary.successfulCount} أمر وبقي $remCount أمر للمراجعة",
+                                    "Executed ${summary.successfulCount} commands, $remCount left for review"
+                                )
                             },
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "العمليات الناجحة: ${summary.successfulCount} من ${summary.totalCommands} • مع ترحيل قيود اليومية والمخزون",
+                            text = AppStrings.tr(
+                                isEnglish,
+                                "العمليات الناجحة: ${summary.successfulCount} من ${summary.totalCommands} • مع ترحيل قيود اليومية والمخزون",
+                                "Succeeded: ${summary.successfulCount} of ${summary.totalCommands} • Journal & inventory posted"
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1025,13 +1064,28 @@ fun BatchReportSummaryTab(
                             Spacer(modifier = Modifier.height(6.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 if (summary.salesTotal > 0) {
-                                    Text("مبيعات: ${decimalFormat.format(summary.salesTotal)} $currencySymbol", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MoneyIncomeGreen)
+                                    Text(
+                                        "${AppStrings.tr(isEnglish, "مبيعات", "Sales")}: ${decimalFormat.format(summary.salesTotal)} $currencySymbol",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MoneyIncomeGreen
+                                    )
                                 }
                                 if (summary.purchasesTotal > 0) {
-                                    Text("مشتريات: ${decimalFormat.format(summary.purchasesTotal)} $currencySymbol", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0284C7))
+                                    Text(
+                                        "${AppStrings.tr(isEnglish, "مشتريات", "Purchases")}: ${decimalFormat.format(summary.purchasesTotal)} $currencySymbol",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF0284C7)
+                                    )
                                 }
                                 if (summary.warehouseTransfersCount > 0) {
-                                    Text("تحويلات مخزنية: ${summary.warehouseTransfersCount}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0D9488))
+                                    Text(
+                                        "${AppStrings.tr(isEnglish, "تحويلات مخزنية", "Transfers")}: ${summary.warehouseTransfersCount}",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF0D9488)
+                                    )
                                 }
                             }
                         }
@@ -1054,7 +1108,11 @@ fun BatchReportSummaryTab(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "⏸️ أوامر بقيت بلا تنفيذ للمراجعة (${activeReviewItems.size}) — عدّل أو تجاوز أو احذف:",
+                                text = AppStrings.tr(
+                                    isEnglish,
+                                    "⏸️ أوامر بقيت بلا تنفيذ للمراجعة (${activeReviewItems.size}) — عدّل أو تجاوز أو احذف:",
+                                    "⏸️ Commands pending review (${activeReviewItems.size}) — edit, bypass, or delete:"
+                                ),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color(0xFFB45309)
@@ -1084,7 +1142,7 @@ fun BatchReportSummaryTab(
                                 ) {
                                     Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("فتح في المعاينة", fontSize = 11.5.sp)
+                                    Text(AppStrings.tr(isEnglish, "فتح في المعاينة", "Open Preview"), fontSize = 11.5.sp)
                                 }
                                 Button(
                                     onClick = { (onExecuteReviewedItems ?: onRetryFailed)() },
@@ -1098,7 +1156,7 @@ fun BatchReportSummaryTab(
                                 ) {
                                     Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("تنفيذ المتبقي (${activeReviewItems.size})", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                    Text(AppStrings.tr(isEnglish, "تنفيذ المتبقي (${activeReviewItems.size})", "Run Remaining (${activeReviewItems.size})"), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -1120,7 +1178,7 @@ fun BatchReportSummaryTab(
                         ) {
                             Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("مراجعة وتعديل المتعثرة", fontSize = 12.sp)
+                            Text(AppStrings.tr(isEnglish, "مراجعة وتعديل المتعثرة", "Review Failed"), fontSize = 12.sp)
                         }
                         Button(
                             onClick = onRetryFailed,
@@ -1134,7 +1192,7 @@ fun BatchReportSummaryTab(
                         ) {
                             Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("إعادة محاولة المتعثر (${summary.failedCount})", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(AppStrings.tr(isEnglish, "إعادة محاولة المتعثر (${summary.failedCount})", "Retry Failed (${summary.failedCount})"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -1173,7 +1231,7 @@ fun BatchReportSummaryTab(
             ) {
                 Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("نسخ التقرير")
+                Text(AppStrings.tr(isEnglish, "نسخ التقرير", "Copy Report"))
             }
 
             Button(
@@ -1183,7 +1241,7 @@ fun BatchReportSummaryTab(
                     .height(48.dp),
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Text("تم وإغلاق", fontWeight = FontWeight.Bold)
+                Text(AppStrings.tr(isEnglish, "تم وإغلاق", "Done & Close"), fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -1197,6 +1255,7 @@ private fun PostExecutionReviewItemCard(
     onBypass: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     var editing by remember(item.id) { mutableStateOf(false) }
     var draft by remember(item.id, item.rawText) { mutableStateOf(item.rawText) }
 
@@ -1229,14 +1288,14 @@ private fun PostExecutionReviewItemCard(
                             draft = item.rawText
                             editing = false
                         }
-                    ) { Text("إلغاء", fontSize = 11.sp) }
+                    ) { Text(AppStrings.tr(isEnglish, "إلغاء", "Cancel"), fontSize = 11.sp) }
                     Button(
                         onClick = {
                             onSaveEdit(draft)
                             editing = false
                         },
                         enabled = draft.isNotBlank()
-                    ) { Text("حفظ", fontSize = 11.sp) }
+                    ) { Text(AppStrings.tr(isEnglish, "حفظ", "Save"), fontSize = 11.sp) }
                 }
             } else {
                 SelectionContainer {
@@ -1248,7 +1307,7 @@ private fun PostExecutionReviewItemCard(
                 }
                 val reasonText = item.executionMessage
                     ?: item.warnings.firstOrNull { it.severity != ConflictSeverity.INFO }?.message
-                    ?: "يحتاج مراجعة"
+                    ?: AppStrings.tr(isEnglish, "يحتاج مراجعة", "Needs Review")
                 Text(
                     text = reasonText,
                     fontSize = 10.sp,
@@ -1264,9 +1323,9 @@ private fun PostExecutionReviewItemCard(
                         enabled = !isExecuting,
                         modifier = Modifier.height(48.dp)
                     ) {
-                        Icon(Icons.Default.Edit, contentDescription = "تعديل", modifier = Modifier.size(14.dp))
+                        Icon(Icons.Default.Edit, contentDescription = AppStrings.tr(isEnglish, "تعديل", "Edit"), modifier = Modifier.size(14.dp))
                         Spacer(modifier = Modifier.width(3.dp))
-                        Text("تعديل", fontSize = 11.sp)
+                        Text(AppStrings.tr(isEnglish, "تعديل", "Edit"), fontSize = 11.sp)
                     }
                     TextButton(
                         onClick = onBypass,
@@ -1275,13 +1334,14 @@ private fun PostExecutionReviewItemCard(
                     ) {
                         Icon(
                             imageVector = if (item.isBypassed) Icons.Default.CheckCircle else Icons.Default.Verified,
-                            contentDescription = "تجاوز",
+                            contentDescription = AppStrings.tr(isEnglish, "تجاوز", "Bypass"),
                             tint = PrimaryGreen,
                             modifier = Modifier.size(14.dp)
                         )
                         Spacer(modifier = Modifier.width(3.dp))
                         Text(
-                            text = if (item.isBypassed) "متجاوز ✓" else "تجاوز",
+                            text = if (item.isBypassed) AppStrings.tr(isEnglish, "متجاوز ✓", "Bypassed ✓")
+                            else AppStrings.tr(isEnglish, "تجاوز", "Bypass"),
                             fontSize = 11.sp,
                             color = PrimaryGreen,
                             fontWeight = FontWeight.Bold
@@ -1295,7 +1355,7 @@ private fun PostExecutionReviewItemCard(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = "حذف من الحزمة",
+                            contentDescription = AppStrings.tr(isEnglish, "حذف من الحزمة", "Delete from batch"),
                             tint = MoneyExpenseRed,
                             modifier = Modifier.size(16.dp)
                         )

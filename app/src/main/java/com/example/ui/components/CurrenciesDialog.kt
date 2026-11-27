@@ -47,6 +47,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.AppCurrency
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.theme.MoneyGold
 import com.example.ui.theme.PrimaryGreen
 import com.example.ui.viewmodel.AccountingViewModel
@@ -56,6 +58,7 @@ fun CurrenciesDialog(
     viewModel: AccountingViewModel,
     onDismiss: () -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     val currencies by viewModel.currencies.collectAsStateWithLifecycle()
     var showAddEditDialog by remember { mutableStateOf(false) }
     var currencyToEdit by remember { mutableStateOf<AppCurrency?>(null) }
@@ -76,7 +79,7 @@ fun CurrenciesDialog(
                         modifier = Modifier.size(24.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("إعدادات العملات", fontWeight = FontWeight.Bold)
+                    Text(AppStrings.tr(isEnglish, "إعدادات العملات", "Currency Settings"), fontWeight = FontWeight.Bold)
                 }
                 IconButton(
                     onClick = {
@@ -85,7 +88,11 @@ fun CurrenciesDialog(
                     },
                     modifier = Modifier.testTag("add_currency_button")
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = "إضافة عملة جديدة", tint = PrimaryGreen)
+                    Icon(
+                        Icons.Default.Add,
+                        contentDescription = AppStrings.tr(isEnglish, "إضافة عملة جديدة", "Add New Currency"),
+                        tint = PrimaryGreen
+                    )
                 }
             }
         },
@@ -94,7 +101,11 @@ fun CurrenciesDialog(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "حدد العملة الافتراضية التي سيتم استخدامها تلقائياً عند عدم ذكر العملة في العمليات والصوت:",
+                    text = AppStrings.tr(
+                        isEnglish,
+                        "حدد العملة الافتراضية التي سيتم استخدامها تلقائياً عند عدم ذكر العملة في العمليات والصوت:",
+                        "Select the default currency used automatically when none is specified in entries or voice commands:"
+                    ),
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.outline
                 )
@@ -160,7 +171,7 @@ fun CurrenciesDialog(
                                             modifier = Modifier.padding(top = 2.dp)
                                         ) {
                                             Text(
-                                                text = "العملة الافتراضية الرئيسية ✓",
+                                                text = AppStrings.tr(isEnglish, "العملة الافتراضية الرئيسية ✓", "Primary Default Currency ✓"),
                                                 color = PrimaryGreen,
                                                 fontSize = 9.sp,
                                                 fontWeight = FontWeight.Bold,
@@ -174,10 +185,10 @@ fun CurrenciesDialog(
                                     if (!currency.isDefault) {
                                         OutlinedButton(
                                             onClick = { viewModel.setDefaultCurrency(currency.id) },
-                                            modifier = Modifier.height(30.dp),
+                                            modifier = Modifier.height(34.dp),
                                             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                                         ) {
-                                            Text("تعيين كافتراضية", fontSize = 10.sp)
+                                            Text(AppStrings.tr(isEnglish, "تعيين كافتراضية", "Set Default"), fontSize = 10.sp)
                                         }
                                     }
 
@@ -186,19 +197,23 @@ fun CurrenciesDialog(
                                             currencyToEdit = currency
                                             showAddEditDialog = true
                                         },
-                                        modifier = Modifier.size(32.dp)
+                                        modifier = Modifier.size(36.dp)
                                     ) {
-                                        Icon(Icons.Default.Edit, contentDescription = "تعديل", modifier = Modifier.size(16.dp))
+                                        Icon(
+                                            Icons.Default.Edit,
+                                            contentDescription = AppStrings.tr(isEnglish, "تعديل", "Edit"),
+                                            modifier = Modifier.size(16.dp)
+                                        )
                                     }
 
                                     if (!currency.isDefault && currencies.size > 1) {
                                         IconButton(
                                             onClick = { viewModel.deleteCurrency(currency) },
-                                            modifier = Modifier.size(32.dp)
+                                            modifier = Modifier.size(36.dp)
                                         ) {
                                             Icon(
                                                 Icons.Default.Delete,
-                                                contentDescription = "حذف",
+                                                contentDescription = AppStrings.tr(isEnglish, "حذف", "Delete"),
                                                 tint = MaterialTheme.colorScheme.error,
                                                 modifier = Modifier.size(16.dp)
                                             )
@@ -213,7 +228,7 @@ fun CurrenciesDialog(
         },
         confirmButton = {
             Button(onClick = onDismiss) {
-                Text("إغلاق")
+                Text(AppStrings.tr(isEnglish, "إغلاق", "Close"))
             }
         }
     )
@@ -240,6 +255,7 @@ private fun AddEditCurrencySubDialog(
     onDismiss: () -> Unit,
     onConfirm: (code: String, name: String, symbol: String, isDefault: Boolean) -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     var code by remember { mutableStateOf(currency?.code ?: "") }
     var name by remember { mutableStateOf(currency?.name ?: "") }
     var symbol by remember { mutableStateOf(currency?.symbol ?: "") }
@@ -249,7 +265,11 @@ private fun AddEditCurrencySubDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = if (currency == null) "إضافة عملة جديدة" else "تعديل بيانات العملة",
+                text = if (currency == null) {
+                    AppStrings.tr(isEnglish, "إضافة عملة جديدة", "Add New Currency")
+                } else {
+                    AppStrings.tr(isEnglish, "تعديل بيانات العملة", "Edit Currency")
+                },
                 fontWeight = FontWeight.Bold
             )
         },
@@ -261,7 +281,7 @@ private fun AddEditCurrencySubDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("اسم العملة (مثال: ريال سعودي)") },
+                    label = { Text(AppStrings.tr(isEnglish, "اسم العملة (مثال: ريال سعودي)", "Currency Name (e.g., US Dollar)")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -269,7 +289,7 @@ private fun AddEditCurrencySubDialog(
                 OutlinedTextField(
                     value = symbol,
                     onValueChange = { symbol = it },
-                    label = { Text("رمز أو اختصار العملة (مثال: ر.س أو $)") },
+                    label = { Text(AppStrings.tr(isEnglish, "رمز أو اختصار العملة (مثال: ر.س أو $)", "Symbol (e.g., $ or SAR)")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -277,7 +297,7 @@ private fun AddEditCurrencySubDialog(
                 OutlinedTextField(
                     value = code,
                     onValueChange = { code = it },
-                    label = { Text("كود العملة الدولي (مثال: SAR)") },
+                    label = { Text(AppStrings.tr(isEnglish, "كود العملة الدولي (مثال: SAR)", "ISO Currency Code (e.g., USD)")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -291,7 +311,7 @@ private fun AddEditCurrencySubDialog(
                         onCheckedChange = { isDefault = it }
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("جعلها العملة الافتراضية للنظام", fontSize = 12.sp)
+                    Text(AppStrings.tr(isEnglish, "جعلها العملة الافتراضية للنظام", "Set as system default currency"), fontSize = 12.sp)
                 }
             }
         },
@@ -304,12 +324,12 @@ private fun AddEditCurrencySubDialog(
                 },
                 enabled = name.isNotBlank() && symbol.isNotBlank()
             ) {
-                Text("حفظ العملة")
+                Text(AppStrings.tr(isEnglish, "حفظ العملة", "Save Currency"))
             }
         },
         dismissButton = {
             OutlinedButton(onClick = onDismiss) {
-                Text("إلغاء")
+                Text(AppStrings.tr(isEnglish, "إلغاء", "Cancel"))
             }
         }
     )

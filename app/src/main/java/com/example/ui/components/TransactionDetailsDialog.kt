@@ -59,6 +59,9 @@ import com.example.data.model.PartyType
 import com.example.data.model.TransactionRecord
 import com.example.data.model.TransactionType
 import com.example.export.PdfExportHelper
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
+import com.example.localization.displayTitle
 import com.example.ui.theme.MoneyDebtBlue
 import com.example.ui.theme.MoneyExpenseRed
 import com.example.ui.theme.MoneyIncomeGreen
@@ -80,27 +83,46 @@ fun TransactionDetailsDialog(
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
+    val isEnglish = LocalIsEnglish.current
     val currencyFormat = remember { DecimalFormat("#,##0.##") }
-    val dateFormat = remember { SimpleDateFormat("EEEE، dd MMMM yyyy - hh:mm a", Locale.forLanguageTag("ar")) }
+    val dateFormat = remember(isEnglish) {
+        SimpleDateFormat("EEEE, dd MMM yyyy - hh:mm a", if (isEnglish) Locale.ENGLISH else Locale.forLanguageTag("ar"))
+    }
 
     var showDeleteConfirmation by remember { mutableStateOf(false) }
 
     val (voucherName, voucherColor) = when (transaction.type) {
-        TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME -> "سند قبض مالي" to MoneyIncomeGreen
-        TransactionType.SUPPLIER_PAYMENT, TransactionType.EXPENSE -> "سند صرف مالي" to MoneyExpenseRed
-        TransactionType.TRANSFER -> "إشعار تحويل نقدية" to Color(0xFF00897B)
-        TransactionType.CUSTOMER_NEW_DEBIT -> "سند قيد مبيعات (ذمة مدينة)" to MoneyDebtBlue
-        TransactionType.SUPPLIER_NEW_CREDIT -> "سند قيد مشتريات (ذمة دائنة)" to Color(0xFFC2185B)
-        TransactionType.SETTLEMENT -> "سند تسوية حساب" to Color(0xFF7B1FA2)
-        TransactionType.PRODUCT_SALE -> "فاتورة مبيعات مخزنية" to MoneyIncomeGreen
-        TransactionType.PRODUCT_PURCHASE -> "فاتورة مشتريات وتوريد" to Color(0xFF0284C7)
+        TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME ->
+            AppStrings.tr(isEnglish, "سند قبض مالي", "Cash Receipt Voucher") to MoneyIncomeGreen
+        TransactionType.SUPPLIER_PAYMENT, TransactionType.EXPENSE ->
+            AppStrings.tr(isEnglish, "سند صرف مالي", "Cash Payment Voucher") to MoneyExpenseRed
+        TransactionType.TRANSFER ->
+            AppStrings.tr(isEnglish, "إشعار تحويل نقدية", "Cash Transfer Notice") to Color(0xFF00897B)
+        TransactionType.CUSTOMER_NEW_DEBIT ->
+            AppStrings.tr(isEnglish, "سند قيد مبيعات (ذمة مدينة)", "Customer Debit Note") to MoneyDebtBlue
+        TransactionType.SUPPLIER_NEW_CREDIT ->
+            AppStrings.tr(isEnglish, "سند قيد مشتريات (ذمة دائنة)", "Supplier Credit Note") to Color(0xFFC2185B)
+        TransactionType.SETTLEMENT ->
+            AppStrings.tr(isEnglish, "سند تسوية حساب", "Account Settlement Voucher") to Color(0xFF7B1FA2)
+        TransactionType.PRODUCT_SALE ->
+            AppStrings.tr(isEnglish, "فاتورة مبيعات مخزنية", "Inventory Sales Invoice") to MoneyIncomeGreen
+        TransactionType.PRODUCT_PURCHASE ->
+            AppStrings.tr(isEnglish, "فاتورة مشتريات وتوريد", "Inventory Purchase Invoice") to Color(0xFF0284C7)
     }
 
     if (showDeleteConfirmation) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirmation = false },
-            title = { Text("تأكيد حذف العملية", fontWeight = FontWeight.Bold) },
-            text = { Text("هل أنت متأكد من رغبتك في حذف هذا السند نهائياً؟ سيتم تحديث أرصدة الحسابات والصناديق تلقائياً.") },
+            title = { Text(AppStrings.tr(isEnglish, "تأكيد حذف العملية", "Confirm Deletion"), fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    AppStrings.tr(
+                        isEnglish,
+                        "هل أنت متأكد من رغبتك في حذف هذا السند نهائياً؟ سيتم تحديث أرصدة الحسابات والصناديق تلقائياً.",
+                        "Are you sure you want to permanently delete this voucher? Party and cash box balances will update automatically."
+                    )
+                )
+            },
             confirmButton = {
                 Button(
                     onClick = {
@@ -110,12 +132,12 @@ fun TransactionDetailsDialog(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                 ) {
-                    Text("نعم، احذف")
+                    Text(AppStrings.tr(isEnglish, "نعم، احذف", "Yes, Delete"))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirmation = false }) {
-                    Text("إلغاء")
+                    Text(AppStrings.tr(isEnglish, "إلغاء", "Cancel"))
                 }
             }
         )
@@ -136,8 +158,11 @@ fun TransactionDetailsDialog(
                         style = MaterialTheme.typography.titleMedium,
                         color = voucherColor
                     )
+                    val refPart = if (transaction.referenceNumber.isNotBlank()) {
+                        " • ${AppStrings.referenceColumnHeader(isEnglish)}: ${transaction.referenceNumber}"
+                    } else ""
                     Text(
-                        text = "سند رقم #${transaction.id}",
+                        text = "${AppStrings.tr(isEnglish, "سند رقم", "Voucher")} #${transaction.id}$refPart",
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.outline
                     )
@@ -150,13 +175,13 @@ fun TransactionDetailsDialog(
                                 onEdit()
                             },
                             modifier = Modifier
-                                .size(42.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
                                 .background(PrimaryGreen.copy(alpha = 0.12f))
                         ) {
                             Icon(
                                 Icons.Default.Edit,
-                                contentDescription = "تعديل العملية",
+                                contentDescription = AppStrings.tr(isEnglish, "تعديل العملية", "Edit Transaction"),
                                 tint = PrimaryGreen,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -164,7 +189,7 @@ fun TransactionDetailsDialog(
                         Spacer(modifier = Modifier.width(6.dp))
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "إغلاق")
+                        Icon(Icons.Default.Close, contentDescription = AppStrings.tr(isEnglish, "إغلاق", "Close"))
                     }
                 }
             }
@@ -187,7 +212,7 @@ fun TransactionDetailsDialog(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            text = "المبلغ المالي",
+                            text = AppStrings.tr(isEnglish, "المبلغ المالي", "Amount"),
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.outline
                         )
@@ -199,7 +224,7 @@ fun TransactionDetailsDialog(
                             color = voucherColor
                         )
                         Text(
-                            text = transaction.type.titleAr,
+                            text = transaction.type.displayTitle(isEnglish),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = voucherColor
@@ -217,19 +242,29 @@ fun TransactionDetailsDialog(
                         modifier = Modifier.padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        if (transaction.referenceNumber.isNotBlank()) {
+                            VoucherDetailRow(
+                                label = "${AppStrings.referenceLongColumnHeader(isEnglish)}:",
+                                value = transaction.referenceNumber
+                            )
+                        }
+
                         // Date & Time
-                        VoucherDetailRow(label = "التاريخ والوقت:", value = dateFormat.format(Date(transaction.timestamp)))
+                        VoucherDetailRow(
+                            label = AppStrings.tr(isEnglish, "التاريخ والوقت:", "Date & Time:"),
+                            value = dateFormat.format(Date(transaction.timestamp))
+                        )
 
                         // Party
                         if (party != null) {
-                            val role = if (party.type == PartyType.CUSTOMER) "عميل" else "مورد"
+                            val role = party.type.displayTitle(isEnglish)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column {
-                                    Text("الطرف المعني:", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
+                                    Text(AppStrings.tr(isEnglish, "الطرف المعني:", "Party:"), fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
                                     Text("${party.name} ($role)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                 }
                                 if (party.phone.isNotBlank()) {
@@ -240,20 +275,20 @@ fun TransactionDetailsDialog(
                                                     val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${party.phone}"))
                                                     context.startActivity(dialIntent)
                                                 } catch (e: Exception) {
-                                                    Toast.makeText(context, "تعذر فتح الهاتف", Toast.LENGTH_SHORT).show()
+                                                    Toast.makeText(context, AppStrings.tr(isEnglish, "تعذر فتح الهاتف", "Cannot open dialer"), Toast.LENGTH_SHORT).show()
                                                 }
                                             },
                                             modifier = Modifier.size(30.dp)
                                         ) {
-                                            Icon(Icons.Default.Call, contentDescription = "اتصال", tint = PrimaryGreen, modifier = Modifier.size(16.dp))
+                                            Icon(Icons.Default.Call, contentDescription = AppStrings.tr(isEnglish, "اتصال", "Call"), tint = PrimaryGreen, modifier = Modifier.size(16.dp))
                                         }
                                         IconButton(
                                             onClick = {
-                                                shareVoucherViaWhatsApp(context, transaction, party, cashBox, currencySymbol)
+                                                shareVoucherViaWhatsApp(context, transaction, party, cashBox, currencySymbol, isEnglish)
                                             },
                                             modifier = Modifier.size(30.dp)
                                         ) {
-                                            Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = "واتساب", tint = Color(0xFF25D366), modifier = Modifier.size(16.dp))
+                                            Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = AppStrings.tr(isEnglish, "واتساب", "WhatsApp"), tint = Color(0xFF25D366), modifier = Modifier.size(16.dp))
                                         }
                                     }
                                 }
@@ -261,17 +296,20 @@ fun TransactionDetailsDialog(
                         }
 
                         // CashBox
-                        VoucherDetailRow(label = "الصندوق / الخزينة:", value = cashBox?.name ?: "الخزينة الرئيسية")
+                        VoucherDetailRow(
+                            label = AppStrings.tr(isEnglish, "الصندوق / الخزينة:", "Cash Box:"),
+                            value = cashBox?.name ?: AppStrings.tr(isEnglish, "الخزينة الرئيسية", "Main Treasury")
+                        )
 
                         // Category
                         if (transaction.category.isNotBlank()) {
-                            VoucherDetailRow(label = "التصنيف:", value = transaction.category)
+                            VoucherDetailRow(label = AppStrings.tr(isEnglish, "التصنيف:", "Category:"), value = transaction.category)
                         }
 
                         // Description
                         VoucherDetailRow(
-                            label = "البيان والشرح:",
-                            value = transaction.description.ifBlank { transaction.type.titleAr }
+                            label = AppStrings.tr(isEnglish, "البيان والشرح:", "Description:"),
+                            value = transaction.description.ifBlank { transaction.type.displayTitle(isEnglish) }
                         )
                     }
                 }
@@ -294,7 +332,7 @@ fun TransactionDetailsDialog(
                     ) {
                         Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("تعديل العملية وتحديث الأرصدة", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(AppStrings.tr(isEnglish, "تعديل العملية وتحديث الأرصدة", "Edit Entry & Update Balances"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
                 Row(
@@ -310,7 +348,8 @@ fun TransactionDetailsDialog(
                                     transaction = transaction,
                                     party = party,
                                     cashBox = cashBox,
-                                    currencySymbol = currencySymbol
+                                    currencySymbol = currencySymbol,
+                                    isEnglish = isEnglish
                                 )
                             }
                         },
@@ -320,33 +359,33 @@ fun TransactionDetailsDialog(
                     ) {
                         Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("طباعة PDF", fontSize = 12.sp)
+                        Text(AppStrings.tr(isEnglish, "طباعة PDF", "Print PDF"), fontSize = 12.sp)
                     }
 
                     // Share via WhatsApp Button
                     OutlinedButton(
                         onClick = {
-                            shareVoucherViaWhatsApp(context, transaction, party, cashBox, currencySymbol)
+                            shareVoucherViaWhatsApp(context, transaction, party, cashBox, currencySymbol, isEnglish)
                         },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(10.dp)
                     ) {
                         Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("مشاركة", fontSize = 12.sp)
+                        Text(AppStrings.tr(isEnglish, "مشاركة", "Share"), fontSize = 12.sp)
                     }
 
                     // Delete Button
                     IconButton(
                         onClick = { showDeleteConfirmation = true },
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f))
                     ) {
                         Icon(
                             Icons.Default.Delete,
-                            contentDescription = "حذف السند",
+                            contentDescription = AppStrings.tr(isEnglish, "حذف السند", "Delete Voucher"),
                             tint = MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(18.dp)
                         )
@@ -371,24 +410,54 @@ private fun shareVoucherViaWhatsApp(
     transaction: TransactionRecord,
     party: Party?,
     cashBox: CashBox?,
-    currencySymbol: String
+    currencySymbol: String,
+    isEnglish: Boolean
 ) {
     val amountFormatted = DecimalFormat("#,##0.##").format(transaction.amount)
-    val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(transaction.timestamp))
+    val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ENGLISH).format(Date(transaction.timestamp))
 
-    val voucherTitle = when (transaction.type) {
-        TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME -> "سند قبض مالي رسمي"
-        TransactionType.SUPPLIER_PAYMENT, TransactionType.EXPENSE -> "سند صرف مالي رسمي"
-        TransactionType.TRANSFER -> "إشعار تحويل نقدية"
-        TransactionType.PRODUCT_SALE -> "فاتورة مبيعات رسمية"
-        TransactionType.PRODUCT_PURCHASE -> "فاتورة مشتريات وتوريد"
-        else -> "إشعار قيد مالي"
+    val voucherTitle = if (isEnglish) {
+        when (transaction.type) {
+            TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME -> "Official Receipt Voucher"
+            TransactionType.SUPPLIER_PAYMENT, TransactionType.EXPENSE -> "Official Payment Voucher"
+            TransactionType.TRANSFER -> "Cash Transfer Notice"
+            TransactionType.PRODUCT_SALE -> "Official Sales Invoice"
+            TransactionType.PRODUCT_PURCHASE -> "Purchase Invoice"
+            else -> "Financial Journal Voucher"
+        }
+    } else {
+        when (transaction.type) {
+            TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME -> "سند قبض مالي رسمي"
+            TransactionType.SUPPLIER_PAYMENT, TransactionType.EXPENSE -> "سند صرف مالي رسمي"
+            TransactionType.TRANSFER -> "إشعار تحويل نقدية"
+            TransactionType.PRODUCT_SALE -> "فاتورة مبيعات رسمية"
+            TransactionType.PRODUCT_PURCHASE -> "فاتورة مشتريات وتوريد"
+            else -> "إشعار قيد مالي"
+        }
     }
 
-    val message = """
+    val refLine = if (transaction.referenceNumber.isNotBlank()) {
+        if (isEnglish) "\n🔖 *Paper Ref #:* ${transaction.referenceNumber}" else "\n🔖 *رقم المرجع الورقي:* ${transaction.referenceNumber}"
+    } else ""
+
+    val message = if (isEnglish) {
+        """
+        🧾 *$voucherTitle - Smart Accountant*
+        ━━━━━━━━━━━━━━━━━━━━
+        📌 *Voucher #:* #${transaction.id}$refLine
+        📅 *Date:* $dateFormat
+        💰 *Amount:* $amountFormatted $currencySymbol
+        👤 *Party:* ${party?.name ?: "General Cash"}
+        🏦 *Cash Box:* ${cashBox?.name ?: "Main Treasury"}
+        📝 *Details:* ${transaction.description.ifBlank { transaction.type.displayTitle(true) }}
+        ━━━━━━━━━━━━━━━━━━━━
+        ✅ *Verified and recorded in accounting ledger.*
+        """.trimIndent()
+    } else {
+        """
         🧾 *$voucherTitle - محاسبي الذكي*
         ━━━━━━━━━━━━━━━━━━━━
-        📌 *رقم السند:* #${transaction.id}
+        📌 *رقم السند:* #${transaction.id}$refLine
         📅 *التاريخ:* $dateFormat
         💰 *المبلغ:* $amountFormatted $currencySymbol
         👤 *الجهة / الطرف:* ${party?.name ?: "نقدي عام"}
@@ -396,7 +465,10 @@ private fun shareVoucherViaWhatsApp(
         📝 *البيان والتفاصيل:* ${transaction.description.ifBlank { transaction.type.titleAr }}
         ━━━━━━━━━━━━━━━━━━━━
         ✅ *تم التوثيق والاعتماد في النظام المحاسبي.*
-    """.trimIndent()
+        """.trimIndent()
+    }
+
+    val chooserTitle = AppStrings.tr(isEnglish, "مشاركة السند المالي عبر:", "Share voucher via:")
 
     try {
         if (party != null && party.phone.isNotBlank()) {
@@ -409,13 +481,13 @@ private fun shareVoucherViaWhatsApp(
                 type = "text/plain"
                 putExtra(Intent.EXTRA_TEXT, message)
             }
-            context.startActivity(Intent.createChooser(shareIntent, "مشاركة السند المالي عبر:"))
+            context.startActivity(Intent.createChooser(shareIntent, chooserTitle))
         }
     } catch (e: Exception) {
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, message)
         }
-        context.startActivity(Intent.createChooser(shareIntent, "مشاركة السند المالي عبر:"))
+        context.startActivity(Intent.createChooser(shareIntent, chooserTitle))
     }
 }

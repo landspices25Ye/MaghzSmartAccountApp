@@ -75,6 +75,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.AiMemoryFact
 import com.example.data.model.MemoryCategory
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.theme.MoneyExpenseRed
 import com.example.ui.theme.PrimaryGreen
 import com.example.ui.viewmodel.AccountingViewModel
@@ -88,6 +90,7 @@ fun AiMemoryDialog(
     viewModel: AccountingViewModel,
     onDismiss: () -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     val memories by viewModel.aiMemories.collectAsStateWithLifecycle()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -135,7 +138,7 @@ fun AiMemoryDialog(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Psychology,
-                            contentDescription = "ذاكرة المحاسب",
+                            contentDescription = AppStrings.tr(isEnglish, "ذاكرة المحاسب", "Accountant Memory"),
                             tint = PrimaryGreen,
                             modifier = Modifier.size(24.dp)
                         )
@@ -144,7 +147,7 @@ fun AiMemoryDialog(
                     Column {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = "ذاكرة المحاسب الذكي",
+                                text = AppStrings.tr(isEnglish, "ذاكرة المحاسب الذكي", "Smart Accountant Memory"),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
@@ -154,7 +157,11 @@ fun AiMemoryDialog(
                                 shape = RoundedCornerShape(12.dp)
                             ) {
                                 Text(
-                                    text = "${memories.count { it.isActive }} نشطة",
+                                    text = AppStrings.tr(
+                                        isEnglish,
+                                        "${memories.count { it.isActive }} نشطة",
+                                        "${memories.count { it.isActive }} active"
+                                    ),
                                     fontSize = 11.sp,
                                     color = Color.White,
                                     fontWeight = FontWeight.Bold,
@@ -163,7 +170,11 @@ fun AiMemoryDialog(
                             }
                         }
                         Text(
-                            text = "الحقائق والقواعد والتفضيلات التي يتذكرها المحاسب ويتفاعل معك بناءً عليها",
+                            text = AppStrings.tr(
+                                isEnglish,
+                                "الحقائق والقواعد والتفضيلات التي يتذكرها المحاسب ويتفاعل معك بناءً عليها",
+                                "Facts, rules, and preferences remembered by your AI accountant"
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.outline
                         )
@@ -178,7 +189,7 @@ fun AiMemoryDialog(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Delete,
-                                contentDescription = "مسح كل الذاكرة",
+                                contentDescription = AppStrings.tr(isEnglish, "مسح كل الذاكرة", "Clear all memory"),
                                 tint = MoneyExpenseRed
                             )
                         }
@@ -186,7 +197,7 @@ fun AiMemoryDialog(
                     IconButton(onClick = onDismiss) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = "إغلاق"
+                            contentDescription = AppStrings.tr(isEnglish, "إغلاق", "Close")
                         )
                     }
                 }
@@ -214,7 +225,11 @@ fun AiMemoryDialog(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (showAddForm) "إلغاء" else "إضافة معلومة للذاكرة", fontSize = 13.sp)
+                    Text(
+                        if (showAddForm) AppStrings.tr(isEnglish, "إلغاء", "Cancel")
+                        else AppStrings.tr(isEnglish, "إضافة معلومة للذاكرة", "Add Memory Fact"),
+                        fontSize = 13.sp
+                    )
                 }
 
                 Spacer(modifier = Modifier.width(8.dp))
@@ -222,14 +237,14 @@ fun AiMemoryDialog(
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = { Text("بحث في الذاكرة...", fontSize = 12.sp) },
+                    placeholder = { Text(AppStrings.tr(isEnglish, "بحث في الذاكرة...", "Search memory..."), fontSize = 12.sp) },
                     leadingIcon = {
                         Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp))
                     },
                     trailingIcon = {
                         if (searchQuery.isNotBlank()) {
                             IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Default.Close, contentDescription = "مسح", modifier = Modifier.size(16.dp))
+                                Icon(Icons.Default.Close, contentDescription = AppStrings.tr(isEnglish, "مسح", "Clear"), modifier = Modifier.size(16.dp))
                             }
                         }
                     },
@@ -268,7 +283,7 @@ fun AiMemoryDialog(
                     FilterChip(
                         selected = selectedCategoryFilter == null,
                         onClick = { selectedCategoryFilter = null },
-                        label = { Text("الكل (${memories.size})", fontSize = 11.sp) }
+                        label = { Text(AppStrings.tr(isEnglish, "الكل (${memories.size})", "All (${memories.size})"), fontSize = 11.sp) }
                     )
                 }
                 items(MemoryCategory.values()) { cat ->
@@ -285,7 +300,7 @@ fun AiMemoryDialog(
                                 modifier = Modifier.size(14.dp)
                             )
                         },
-                        label = { Text("${cat.titleAr} ($count)", fontSize = 11.sp) }
+                        label = { Text("${categoryDisplayTitle(cat, isEnglish)} ($count)", fontSize = 11.sp) }
                     )
                 }
             }
@@ -313,14 +328,22 @@ fun AiMemoryDialog(
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
-                            text = if (memories.isEmpty()) "ذاكرة المحاسب نظيفة حالياً" else "لا توجد نتائج مطابقة للبحث",
+                            text = if (memories.isEmpty()) {
+                                AppStrings.tr(isEnglish, "ذاكرة المحاسب نظيفة حالياً", "Accountant memory is empty")
+                            } else {
+                                AppStrings.tr(isEnglish, "لا توجد نتائج مطابقة للبحث", "No matching memories found")
+                            },
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "أثناء المحادثة الصوتية أو النصية، سيقوم المحاسب بحفظ الحقائق تلقائياً، أو يمكنك إخباره مباشرة: 'تذكر أن المحل اسمه متجر الأمانة' أو الضغط على زر إضافة معلومة أعلاه.",
+                            text = AppStrings.tr(
+                                isEnglish,
+                                "أثناء المحادثة الصوتية أو النصية، سيقوم المحاسب بحفظ الحقائق تلقائياً، أو يمكنك إخباره مباشرة: 'تذكر أن المحل اسمه متجر الأمانة' أو الضغط على زر إضافة معلومة أعلاه.",
+                                "During voice or text chat, the AI accountant learns facts automatically, or you can tell it directly: 'Remember my main store name is...' or tap Add Memory Fact above."
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.outline,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -368,8 +391,16 @@ fun AiMemoryDialog(
         AlertDialog(
             onDismissRequest = { showClearAllConfirm = false },
             icon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MoneyExpenseRed) },
-            title = { Text("مسح كل ذاكرة المحاسب؟") },
-            text = { Text("سيتم مسح جميع الحقائق والتوجيهات المحفوظة ولن يتذكر المحاسب القواعد السابقة.") },
+            title = { Text(AppStrings.tr(isEnglish, "مسح كل ذاكرة المحاسب؟", "Clear all AI memories?")) },
+            text = {
+                Text(
+                    AppStrings.tr(
+                        isEnglish,
+                        "سيتم مسح جميع الحقائق والتوجيهات المحفوظة ولن يتذكر المحاسب القواعد السابقة.",
+                        "All saved facts and rules will be erased and the assistant will no longer recall previous rules."
+                    )
+                )
+            },
             confirmButton = {
                 Button(
                     onClick = {
@@ -378,12 +409,12 @@ fun AiMemoryDialog(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MoneyExpenseRed)
                 ) {
-                    Text("نعم، مسح الكل")
+                    Text(AppStrings.tr(isEnglish, "نعم، مسح الكل", "Yes, Clear All"))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showClearAllConfirm = false }) {
-                    Text("إلغاء")
+                    Text(AppStrings.tr(isEnglish, "إلغاء", "Cancel"))
                 }
             }
         )
@@ -397,7 +428,8 @@ fun MemoryFactItemCard(
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val dateFormat = remember { SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()) }
+    val isEnglish = LocalIsEnglish.current
+    val dateFormat = remember(isEnglish) { SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.ENGLISH) }
 
     Card(
         shape = RoundedCornerShape(16.dp),
@@ -437,7 +469,7 @@ fun MemoryFactItemCard(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = memory.category.titleAr,
+                                text = categoryDisplayTitle(memory.category, isEnglish),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = getCategoryColor(memory.category)
@@ -452,7 +484,11 @@ fun MemoryFactItemCard(
                         shape = RoundedCornerShape(8.dp)
                     ) {
                         Text(
-                            text = if (memory.isAutoLearned) "🤖 ذكاء اصطناعي" else "👤 يدوي",
+                            text = if (memory.isAutoLearned) {
+                                AppStrings.tr(isEnglish, "🤖 ذكاء اصطناعي", "🤖 Auto-learned")
+                            } else {
+                                AppStrings.tr(isEnglish, "👤 يدوي", "👤 Manual")
+                            },
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Medium,
                             color = if (memory.isAutoLearned) Color(0xFF6750A4) else Color(0xFF00668B),
@@ -463,7 +499,11 @@ fun MemoryFactItemCard(
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = if (memory.isActive) "مفعلة" else "معطلة",
+                        text = if (memory.isActive) {
+                            AppStrings.tr(isEnglish, "مفعلة", "Active")
+                        } else {
+                            AppStrings.tr(isEnglish, "معطلة", "Paused")
+                        },
                         fontSize = 11.sp,
                         color = if (memory.isActive) PrimaryGreen else MaterialTheme.colorScheme.outline,
                         fontWeight = FontWeight.Medium
@@ -517,11 +557,11 @@ fun MemoryFactItemCard(
                 Row {
                     IconButton(
                         onClick = onEdit,
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(36.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Edit,
-                            contentDescription = "تعديل",
+                            contentDescription = AppStrings.tr(isEnglish, "تعديل", "Edit"),
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(16.dp)
                         )
@@ -529,11 +569,11 @@ fun MemoryFactItemCard(
 
                     IconButton(
                         onClick = onDelete,
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(36.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Delete,
-                            contentDescription = "حذف",
+                            contentDescription = AppStrings.tr(isEnglish, "حذف", "Delete"),
                             tint = MoneyExpenseRed,
                             modifier = Modifier.size(16.dp)
                         )
@@ -549,6 +589,7 @@ fun AddMemoryInlineCard(
     onSave: (key: String, fact: String, category: MemoryCategory) -> Unit,
     onCancel: () -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     var keyInput by remember { mutableStateOf("") }
     var factInput by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf(MemoryCategory.ACCOUNTING_RULE) }
@@ -563,7 +604,7 @@ fun AddMemoryInlineCard(
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Text(
-                text = "➕ إضافة قاعدة أو معلومة جديدة لذاكرة المحاسب",
+                text = AppStrings.tr(isEnglish, "➕ إضافة قاعدة أو معلومة جديدة لذاكرة المحاسب", "➕ Add Rule or Fact to AI Memory"),
                 fontWeight = FontWeight.Bold,
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.primary
@@ -572,14 +613,14 @@ fun AddMemoryInlineCard(
             Spacer(modifier = Modifier.height(10.dp))
 
             // Category Picker
-            Text(text = "التصنيف:", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Text(text = AppStrings.tr(isEnglish, "التصنيف:", "Category:"), fontSize = 12.sp, fontWeight = FontWeight.Medium)
             Spacer(modifier = Modifier.height(4.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(MemoryCategory.values()) { cat ->
                     FilterChip(
                         selected = selectedCategory == cat,
                         onClick = { selectedCategory = cat },
-                        label = { Text(cat.titleAr, fontSize = 11.sp) }
+                        label = { Text(categoryDisplayTitle(cat, isEnglish), fontSize = 11.sp) }
                     )
                 }
             }
@@ -589,7 +630,7 @@ fun AddMemoryInlineCard(
             OutlinedTextField(
                 value = keyInput,
                 onValueChange = { keyInput = it },
-                label = { Text("عنوان المعلومة (مثال: شريك الأرباح، بنزين سيارة التوزيع)") },
+                label = { Text(AppStrings.tr(isEnglish, "عنوان المعلومة (مثال: شريك الأرباح، بنزين سيارة التوزيع)", "Fact Title (e.g., Delivery Fuel, Partner Share)")) },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp)
@@ -600,7 +641,15 @@ fun AddMemoryInlineCard(
             OutlinedTextField(
                 value = factInput,
                 onValueChange = { factInput = it },
-                label = { Text("المعلومة أو التوجيه (مثال: خالد شريك بنسبة 30%، مصروفات البنزين تخصم من بنك الراجحي)") },
+                label = {
+                    Text(
+                        AppStrings.tr(
+                            isEnglish,
+                            "المعلومة أو التوجيه (مثال: خالد شريك بنسبة 30%، مصروفات البنزين تخصم من بنك الراجحي)",
+                            "Rule or Fact (e.g., Delivery fuel always posts to Bank Account)"
+                        )
+                    )
+                },
                 modifier = Modifier.fillMaxWidth(),
                 maxLines = 4,
                 shape = RoundedCornerShape(12.dp)
@@ -616,7 +665,7 @@ fun AddMemoryInlineCard(
                     onClick = onCancel,
                     shape = RoundedCornerShape(10.dp)
                 ) {
-                    Text("إلغاء")
+                    Text(AppStrings.tr(isEnglish, "إلغاء", "Cancel"))
                 }
 
                 Spacer(modifier = Modifier.width(8.dp))
@@ -634,7 +683,7 @@ fun AddMemoryInlineCard(
                 ) {
                     Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("حفظ في الذاكرة")
+                    Text(AppStrings.tr(isEnglish, "حفظ في الذاكرة", "Save to Memory"))
                 }
             }
         }
@@ -647,6 +696,7 @@ fun EditMemoryDialog(
     onDismiss: () -> Unit,
     onSave: (key: String, fact: String, category: MemoryCategory, isActive: Boolean) -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     var keyInput by remember(memory) { mutableStateOf(memory.key) }
     var factInput by remember(memory) { mutableStateOf(memory.fact) }
     var selectedCategory by remember(memory) { mutableStateOf(memory.category) }
@@ -655,7 +705,7 @@ fun EditMemoryDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Default.Edit, contentDescription = null, tint = PrimaryGreen) },
-        title = { Text("تعديل المعلومة في الذاكرة") },
+        title = { Text(AppStrings.tr(isEnglish, "تعديل المعلومة في الذاكرة", "Edit Memory Fact")) },
         text = {
             Column(modifier = Modifier.fillMaxWidth()) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -663,7 +713,7 @@ fun EditMemoryDialog(
                         FilterChip(
                             selected = selectedCategory == cat,
                             onClick = { selectedCategory = cat },
-                            label = { Text(cat.titleAr, fontSize = 10.sp) }
+                            label = { Text(categoryDisplayTitle(cat, isEnglish), fontSize = 10.sp) }
                         )
                     }
                 }
@@ -673,7 +723,7 @@ fun EditMemoryDialog(
                 OutlinedTextField(
                     value = keyInput,
                     onValueChange = { keyInput = it },
-                    label = { Text("عنوان المعلومة") },
+                    label = { Text(AppStrings.tr(isEnglish, "عنوان المعلومة", "Fact Title")) },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )
@@ -683,7 +733,7 @@ fun EditMemoryDialog(
                 OutlinedTextField(
                     value = factInput,
                     onValueChange = { factInput = it },
-                    label = { Text("محتوى المعلومة المحفوظة") },
+                    label = { Text(AppStrings.tr(isEnglish, "محتوى المعلومة المحفوظة", "Saved Rule / Fact Details")) },
                     modifier = Modifier.fillMaxWidth(),
                     maxLines = 4
                 )
@@ -695,7 +745,7 @@ fun EditMemoryDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("تضمين في المحاسب (مفعلة)", fontSize = 12.sp)
+                    Text(AppStrings.tr(isEnglish, "تضمين في المحاسب (مفعلة)", "Include in AI context (Active)"), fontSize = 12.sp)
                     Switch(
                         checked = isActiveState,
                         onCheckedChange = { isActiveState = it },
@@ -713,15 +763,27 @@ fun EditMemoryDialog(
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = PrimaryGreen)
             ) {
-                Text("حفظ التعديلات")
+                Text(AppStrings.tr(isEnglish, "حفظ التعديلات", "Save Changes"))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("إلغاء")
+                Text(AppStrings.tr(isEnglish, "إلغاء", "Cancel"))
             }
         }
     )
+}
+
+private fun categoryDisplayTitle(category: MemoryCategory, isEnglish: Boolean): String = if (!isEnglish) {
+    category.titleAr
+} else {
+    when (category) {
+        MemoryCategory.PARTY_NOTE -> "Parties & Clients"
+        MemoryCategory.BUSINESS_INFO -> "Business Info"
+        MemoryCategory.ACCOUNTING_RULE -> "Accounting Rules"
+        MemoryCategory.USER_PREFERENCE -> "Preferences"
+        MemoryCategory.GENERAL -> "General Notes"
+    }
 }
 
 fun getCategoryIcon(category: MemoryCategory) = when (category) {

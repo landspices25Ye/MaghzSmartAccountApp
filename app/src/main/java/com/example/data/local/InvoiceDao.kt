@@ -59,8 +59,8 @@ interface InvoiceDao {
         deleteInvoiceById(invoiceId)
     }
 
-    @Query("UPDATE invoices SET note = :note, timestamp = :timestamp WHERE id = :invoiceId")
-    suspend fun updateInvoiceMetadata(invoiceId: Long, note: String, timestamp: Long)
+    @Query("UPDATE invoices SET note = :note, timestamp = :timestamp, referenceNumber = :referenceNumber WHERE id = :invoiceId")
+    suspend fun updateInvoiceMetadata(invoiceId: Long, note: String, timestamp: Long, referenceNumber: String = "")
 
     @Query("DELETE FROM invoices WHERE id = :invoiceId")
     suspend fun deleteInvoiceById(invoiceId: Long)

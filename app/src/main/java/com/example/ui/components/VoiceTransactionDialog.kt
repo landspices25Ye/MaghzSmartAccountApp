@@ -66,6 +66,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.theme.MoneyExpenseRed
 import com.example.ui.theme.PrimaryGreen
 import com.example.ui.viewmodel.AccountingViewModel
@@ -73,6 +75,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.Locale
+
+private enum class VoiceSpeechStatus {
+    IDLE,
+    RECORDING,
+    TRANSCRIBING,
+    NO_AUDIO,
+    TRANSCRIBED,
+    PARSE_FAILED,
+    ERROR
+}
 
 @Composable
 fun VoiceTransactionDialog(
@@ -80,20 +93,60 @@ fun VoiceTransactionDialog(
     onDismiss: () -> Unit,
     onSuccess: (String) -> Unit = {}
 ) {
+    val isEnglish = LocalIsEnglish.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     var inputQuery by remember { mutableStateOf("") }
     var isProcessing by remember { mutableStateOf(false) }
-    
+
     var isRecordingAudio by remember { mutableStateOf(false) }
     var mediaRecorder by remember { mutableStateOf<MediaRecorder?>(null) }
     var recordingFile by remember { mutableStateOf<File?>(null) }
 
-    var liveSpeechStatus by remember { mutableStateOf("اضغط زر الميكروفون للتحدث بحرية دون انقطاع، ثم انقر لإيقاف التسجيل وتفريغه") }
+    var speechStatus by remember { mutableStateOf(VoiceSpeechStatus.IDLE) }
+    var transcribedSnippet by remember { mutableStateOf("") }
     var audioAmplitude by remember { mutableFloatStateOf(0.15f) }
     var recordingSeconds by remember { mutableIntStateOf(0) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    val liveSpeechStatusText = when (speechStatus) {
+        VoiceSpeechStatus.IDLE -> AppStrings.tr(
+            isEnglish,
+            "اضغط زر الميكروفون للتحدث بحرية دون انقطاع، ثم انقر لإيقاف التسجيل وتفريغه",
+            "Tap the microphone to speak continuously, then tap again to stop and transcribe"
+        )
+        VoiceSpeechStatus.RECORDING -> AppStrings.tr(
+            isEnglish,
+            "🔴 جاري التسجيل... تحدث بكل راحتك دون انقطاع ثم اضغط هنا للإيقاف والاعتماد",
+            "🔴 Recording... speak freely, then tap again to stop and submit"
+        )
+        VoiceSpeechStatus.TRANSCRIBING -> AppStrings.tr(
+            isEnglish,
+            "⏳ جاري تفريغ الصوت وتحويله إلى نص دقيق...",
+            "⏳ Transcribing audio into text..."
+        )
+        VoiceSpeechStatus.NO_AUDIO -> AppStrings.tr(
+            isEnglish,
+            "لم يتم التقاط صوت واضح، اضغط للتحدث مجدداً.",
+            "No clear audio was captured. Tap to try again."
+        )
+        VoiceSpeechStatus.TRANSCRIBED -> AppStrings.tr(
+            isEnglish,
+            "تم التفريغ بنجاح: '$transcribedSnippet'",
+            "Transcribed successfully: '$transcribedSnippet'"
+        )
+        VoiceSpeechStatus.PARSE_FAILED -> AppStrings.tr(
+            isEnglish,
+            "تعذر تحويل المقطع تلقائياً، يمكنك كتابة القيد في المربع أدناه.",
+            "Could not transcribe automatically. You can type your entry below."
+        )
+        VoiceSpeechStatus.ERROR -> AppStrings.tr(
+            isEnglish,
+            "حدث خطأ أثناء التفريغ.",
+            "An error occurred during transcription."
+        )
+    }
 
     fun processSpeechInputAndAutoClose(input: String) {
         if (input.isBlank()) return
@@ -111,7 +164,7 @@ fun VoiceTransactionDialog(
     fun stopAudioRecordingAndTranscribe() {
         if (!isRecordingAudio) return
         isRecordingAudio = false
-        liveSpeechStatus = "⏳ جاري تفريغ الصوت وتحويله إلى نص دقيق..."
+        speechStatus = VoiceSpeechStatus.TRANSCRIBING
         isProcessing = true
         errorMessage = null
 
@@ -128,7 +181,7 @@ fun VoiceTransactionDialog(
         val file = recordingFile
         if (file == null || !file.exists() || file.length() <= 0) {
             isProcessing = false
-            liveSpeechStatus = "لم يتم التقاط صوت واضح، اضغط للتحدث مجدداً."
+            speechStatus = VoiceSpeechStatus.NO_AUDIO
             return
         }
 
@@ -137,17 +190,21 @@ fun VoiceTransactionDialog(
                 val text = viewModel.transcribeAudioFile(file, "audio/mp4")
                 if (!text.isNullOrBlank()) {
                     inputQuery = text
-                    liveSpeechStatus = "تم التفريغ بنجاح: '$text'"
-                    // Process speech and automatically dismiss the dialog!
+                    transcribedSnippet = text
+                    speechStatus = VoiceSpeechStatus.TRANSCRIBED
                     processSpeechInputAndAutoClose(text)
                 } else {
                     isProcessing = false
-                    liveSpeechStatus = "تعذر تحويل المقطع تلقائياً، يمكنك كتابة القيد في المربع أدناه."
-                    errorMessage = "لم يتم التعرف على الصوت بدقة، يمكنك كتابته يدوياً."
+                    speechStatus = VoiceSpeechStatus.PARSE_FAILED
+                    errorMessage = AppStrings.tr(
+                        isEnglish,
+                        "لم يتم التعرف على الصوت بدقة، يمكنك كتابته يدوياً.",
+                        "Speech could not be recognized clearly; you can type it manually."
+                    )
                 }
             } catch (e: Throwable) {
                 isProcessing = false
-                liveSpeechStatus = "حدث خطأ أثناء التفريغ."
+                speechStatus = VoiceSpeechStatus.ERROR
                 errorMessage = e.localizedMessage
             }
         }
@@ -158,7 +215,11 @@ fun VoiceTransactionDialog(
         contract = ActivityResultContracts.RequestPermission()
     ) { isGranted ->
         if (!isGranted) {
-            errorMessage = "يرجى منح إذن الميكروفون لاستخدام التسجيل الصوتي."
+            errorMessage = AppStrings.tr(
+                isEnglish,
+                "يرجى منح إذن الميكروفون لاستخدام التسجيل الصوتي.",
+                "Please grant microphone permission to use voice recording."
+            )
         }
     }
 
@@ -172,7 +233,11 @@ fun VoiceTransactionDialog(
             try {
                 permissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
             } catch (e: Throwable) {
-                errorMessage = "يرجى السماح بالوصول للميكروفون من إعدادات جهازك."
+                errorMessage = AppStrings.tr(
+                    isEnglish,
+                    "يرجى السماح بالوصول للميكروفون من إعدادات جهازك.",
+                    "Please allow microphone access in your device settings."
+                )
             }
             return
         }
@@ -199,11 +264,15 @@ fun VoiceTransactionDialog(
             mediaRecorder = recorder
             isRecordingAudio = true
             recordingSeconds = 0
-            liveSpeechStatus = "🔴 جاري التسجيل... تحدث بكل راحتك دون انقطاع ثم اضغط هنا للإيقاف والاعتماد"
+            speechStatus = VoiceSpeechStatus.RECORDING
             errorMessage = null
         } catch (e: Throwable) {
             isRecordingAudio = false
-            errorMessage = "تعذر تشغيل الميكروفون: ${e.localizedMessage}"
+            errorMessage = AppStrings.tr(
+                isEnglish,
+                "تعذر تشغيل الميكروفون: ${e.localizedMessage ?: ""}",
+                "Could not start microphone: ${e.localizedMessage ?: ""}"
+            )
         }
     }
 
@@ -275,14 +344,20 @@ fun VoiceTransactionDialog(
                 ) {
                     Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color.White)
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("إيقاف واعتماد التسجيل", color = Color.White)
+                    Text(
+                        AppStrings.tr(isEnglish, "إيقاف واعتماد التسجيل", "Stop & Submit"),
+                        color = Color.White
+                    )
                 }
             } else if (inputQuery.isNotBlank() && !isProcessing) {
                 Button(
                     onClick = { processSpeechInputAndAutoClose(inputQuery) },
                     colors = ButtonDefaults.buttonColors(containerColor = PrimaryGreen)
                 ) {
-                    Text("تنفيذ ومعالجة القيد", color = Color.White)
+                    Text(
+                        AppStrings.tr(isEnglish, "تنفيذ ومعالجة القيد", "Process & Post Entry"),
+                        color = Color.White
+                    )
                 }
             }
         },
@@ -300,7 +375,7 @@ fun VoiceTransactionDialog(
                 }
                 onDismiss()
             }) {
-                Text("إلغاء")
+                Text(AppStrings.tr(isEnglish, "إلغاء", "Cancel"))
             }
         },
         title = {
@@ -309,7 +384,10 @@ fun VoiceTransactionDialog(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Icon(
                         imageVector = Icons.Default.Mic,
                         contentDescription = null,
@@ -318,13 +396,18 @@ fun VoiceTransactionDialog(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "التسجيل والإملاء الصوتي",
+                        text = AppStrings.tr(isEnglish, "التسجيل والإملاء الصوتي", "Voice Dictation & Entry"),
                         fontWeight = FontWeight.Bold,
                         fontSize = 17.sp
                     )
                 }
-                IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
-                    Icon(Icons.Default.Close, contentDescription = "إغلاق")
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("close_voice_dialog_btn")
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = AppStrings.tr(isEnglish, "إغلاق", "Close"))
                 }
             }
         },
@@ -365,7 +448,7 @@ fun VoiceTransactionDialog(
                     ) {
                         Icon(
                             imageVector = if (isRecordingAudio) Icons.Default.Stop else Icons.Default.Mic,
-                            contentDescription = "تسجيل صوتي",
+                            contentDescription = AppStrings.tr(isEnglish, "تسجيل صوتي", "Voice recording"),
                             tint = Color.White,
                             modifier = Modifier.size(34.dp)
                         )
@@ -377,7 +460,7 @@ fun VoiceTransactionDialog(
                 // Listening Status Indicator & Wave Bars
                 if (isRecordingAudio) {
                     val secs = recordingSeconds / 10
-                    val formattedTime = String.format("%02d:%02d", secs / 60, secs % 60)
+                    val formattedTime = String.format(Locale.ENGLISH, "%02d:%02d", secs / 60, secs % 60)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
@@ -390,7 +473,11 @@ fun VoiceTransactionDialog(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "🔴 جاري التسجيل ($formattedTime) - تحدث ثم اضغط للإيقاف والاعتماد",
+                            text = AppStrings.tr(
+                                isEnglish,
+                                "🔴 جاري التسجيل ($formattedTime) - تحدث ثم اضغط للإيقاف والاعتماد",
+                                "🔴 Recording ($formattedTime) - Speak then tap to stop & submit"
+                            ),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = MoneyExpenseRed,
@@ -419,7 +506,7 @@ fun VoiceTransactionDialog(
                     }
                 } else {
                     Text(
-                        text = liveSpeechStatus,
+                        text = liveSpeechStatusText,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -436,14 +523,23 @@ fun VoiceTransactionDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("voice_input_field"),
-                    label = { Text("النص المفرّغ من التسجيل", fontSize = 11.sp) },
-                    placeholder = { Text("سيعرض النص المفرغ هنا فور إيقاف التسجيل...", fontSize = 12.sp) },
+                    label = { Text(AppStrings.tr(isEnglish, "النص المفرّغ من التسجيل", "Transcribed Voice Command"), fontSize = 11.sp) },
+                    placeholder = {
+                        Text(
+                            AppStrings.tr(
+                                isEnglish,
+                                "سيعرض النص المفرغ هنا فور إيقاف التسجيل...",
+                                "Transcribed text will appear here once recording stops..."
+                            ),
+                            fontSize = 12.sp
+                        )
+                    },
                     trailingIcon = {
                         if (inputQuery.isNotBlank() && !isProcessing) {
                             IconButton(onClick = { processSpeechInputAndAutoClose(inputQuery) }) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.Send,
-                                    contentDescription = "معالجة والقيد",
+                                    contentDescription = AppStrings.tr(isEnglish, "معالجة والقيد", "Process & post entry"),
                                     tint = PrimaryGreen,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -461,7 +557,11 @@ fun VoiceTransactionDialog(
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = PrimaryGreen)
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "جاري فهم القيد وتنفيذه وإغلاق النافذة تلقائياً...",
+                            text = AppStrings.tr(
+                                isEnglish,
+                                "جاري فهم القيد وتنفيذه وإغلاق النافذة تلقائياً...",
+                                "Parsing & posting entry..."
+                            ),
                             fontSize = 12.sp,
                             color = PrimaryGreen
                         )
@@ -482,7 +582,11 @@ fun VoiceTransactionDialog(
 
                 // Voice Quick Examples / Presets
                 Text(
-                    text = "أمثلة نموذجية بنقرة واحدة للتجربة المباشرة:",
+                    text = AppStrings.tr(
+                        isEnglish,
+                        "أمثلة نموذجية بنقرة واحدة للتجربة المباشرة:",
+                        "One-tap sample voice commands:"
+                    ),
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.outline,
                     modifier = Modifier.align(Alignment.Start)
@@ -493,14 +597,24 @@ fun VoiceTransactionDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    val examples = listOf(
+                    val examples = if (isEnglish) listOf(
+                        "Sold 5 Arabic coffee to Ahmed cash",
+                        "Bought 10 cardamom at 80 for Main Warehouse",
+                        "Transferred 3 coffee from Main Warehouse to Jeddah Warehouse",
+                        "Received 1000 from Mohammed ref 105",
+                        "Transferred 500 from Main Cash Box to Bank",
+                        "Vouchers report",
+                        "Sales and inventory report",
+                        "Spent 60 fuel ref 204"
+                    ) else listOf(
                         "بعت 5 قهوة عربية للعميل أحمد نقداً",
                         "اشتريت 10 هيل بسعر 80 للمخزن الرئيسي",
                         "حول 3 قهوة من المخزن الرئيسي إلى مخزن جدة",
-                        "استلمت 1000 من محمد",
+                        "استلمت 1000 من محمد مرجع 105",
                         "حول 500 من الصندوق الرئيسي إلى بنك الراجحي",
+                        "تقرير السندات",
                         "تقرير المبيعات والمخزون",
-                        "صرفت 60 بنزين"
+                        "صرفت 60 بنزين مرجع 204"
                     )
                     items(examples) { ex ->
                         SuggestionChip(

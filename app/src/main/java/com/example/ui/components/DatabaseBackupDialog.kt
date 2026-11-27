@@ -86,12 +86,16 @@ import com.example.data.backup.BackupFormat
 import com.example.data.backup.BackupScheduleConfig
 import com.example.data.backup.BackupScheduleInterval
 import com.example.data.backup.BackupScheduler
+import com.example.data.backup.GoogleDriveBackupManager
 import com.example.data.backup.LocalDatabaseBackupManager
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.theme.MoneyIncomeGreen
 import com.example.ui.theme.PrimaryGreen
 import com.example.ui.viewmodel.AccountingViewModel
 import kotlinx.coroutines.launch
 import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -102,6 +106,7 @@ fun DatabaseBackupDialog(
     viewModel: AccountingViewModel,
     onDismiss: () -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val scheduler = remember { BackupScheduler(context) }
@@ -119,6 +124,8 @@ fun DatabaseBackupDialog(
     var enableEncryptionAfterPassphrase by remember { mutableStateOf(false) }
     var enableScheduleAfterPassphrase by remember { mutableStateOf(false) }
     var launchDeviceExportAfterPassphrase by remember { mutableStateOf(false) }
+    var cloudRefreshNonce by remember { mutableStateOf(0) }
+    var pendingDrivePassphraseCallback by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     var backupToRestore by remember { mutableStateOf<BackupFileInfo?>(null) }
     var externalUriToRestore by remember { mutableStateOf<Uri?>(null) }
@@ -129,8 +136,10 @@ fun DatabaseBackupDialog(
     var backupToDelete by remember { mutableStateOf<BackupFileInfo?>(null) }
     var pendingFileToExportToDevice by remember { mutableStateOf<BackupFileInfo?>(null) }
 
-    val dateFormat = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.forLanguageTag("ar")) }
-    val sizeFormat = remember { DecimalFormat("#,##0.0") }
+    val dateFormat = remember(isEnglish) {
+        SimpleDateFormat("dd MMM yyyy, hh:mm a", if (isEnglish) Locale.ENGLISH else Locale.forLanguageTag("ar"))
+    }
+    val sizeFormat = remember { DecimalFormat("#,##0.0", DecimalFormatSymbols(Locale.ENGLISH)) }
 
     fun refreshAllState() {
         scope.launch {
@@ -181,16 +190,26 @@ fun DatabaseBackupDialog(
                 isLoading = false
                 if (result.isSuccess) {
                     val kb = sizeFormat.format((result.getOrNull() ?: 0) / 1024.0)
-                    val encLabel = if (isEncryptionEnabled) " (مشفرة AES-256)" else ""
+                    val encLabel = if (isEncryptionEnabled) {
+                        AppStrings.tr(isEnglish, " (مشفرة AES-256)", " (AES-256 Encrypted)")
+                    } else ""
                     Toast.makeText(
                         context,
-                        "تم حفظ النسخة في ذاكرة الجهاز$encLabel ($kb KB) ✓",
+                        AppStrings.tr(
+                            isEnglish,
+                            "تم حفظ النسخة في ذاكرة الجهاز$encLabel ($kb KB) ✓",
+                            "Backup saved to device storage$encLabel ($kb KB) ✓"
+                        ),
                         Toast.LENGTH_LONG
                     ).show()
                 } else {
                     Toast.makeText(
                         context,
-                        result.exceptionOrNull()?.localizedMessage ?: "فشل الحفظ في ذاكرة الجهاز",
+                        result.exceptionOrNull()?.localizedMessage ?: AppStrings.tr(
+                            isEnglish,
+                            "فشل الحفظ في ذاكرة الجهاز",
+                            "Failed to save backup to device storage"
+                        ),
                         Toast.LENGTH_LONG
                     ).show()
                 }
@@ -210,9 +229,17 @@ fun DatabaseBackupDialog(
                 val res = LocalDatabaseBackupManager.exportExistingBackupToUri(context, source.file, uri)
                 isLoading = false
                 if (res.isSuccess) {
-                    Toast.makeText(context, "تم حفظ الملف في ذاكرة الجهاز بنجاح ✓", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        context,
+                        AppStrings.tr(isEnglish, "تم حفظ الملف في ذاكرة الجهاز بنجاح ✓", "File saved to device storage ✓"),
+                        Toast.LENGTH_SHORT
+                    ).show()
                 } else {
-                    Toast.makeText(context, res.exceptionOrNull()?.localizedMessage ?: "فشل التصدير", Toast.LENGTH_LONG).show()
+                    Toast.makeText(
+                        context,
+                        res.exceptionOrNull()?.localizedMessage ?: AppStrings.tr(isEnglish, "فشل التصدير", "Export failed"),
+                        Toast.LENGTH_LONG
+                    ).show()
                 }
             }
         }
@@ -246,9 +273,13 @@ fun DatabaseBackupDialog(
                 }
                 Spacer(modifier = Modifier.width(10.dp))
                 Column {
-                    Text("النسخ الاحتياطي والتشفير", fontWeight = FontWeight.Bold)
+                    Text(AppStrings.tr(isEnglish, "النسخ الاحتياطي والتشفير", "Backup & Encryption"), fontWeight = FontWeight.Bold)
                     Text(
-                        "جدولة وحفظ وتشفير قاعدة Room محلياً",
+                        AppStrings.tr(
+                            isEnglish,
+                            "حفظ وتشفير محلياً وعلى Google Drive",
+                            "Save & encrypt locally and on Google Drive"
+                        ),
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.outline
                     )
@@ -286,7 +317,7 @@ fun DatabaseBackupDialog(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "صيغة النسخ والتشفير",
+                                    text = AppStrings.tr(isEnglish, "صيغة النسخ والتشفير", "Backup Format & Encryption"),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp
                                 )
@@ -303,7 +334,7 @@ fun DatabaseBackupDialog(
                                         BackupCryptoManager.setPreferredBackupFormat(context, BackupFormat.ROOM_DB)
                                         updateSchedule(scheduleConfig.copy(backupFormat = BackupFormat.ROOM_DB))
                                     },
-                                    label = { Text("قاعدة Room (.db)", fontSize = 11.sp) },
+                                    label = { Text(backupFormatLabel(BackupFormat.ROOM_DB, isEnglish), fontSize = 11.sp) },
                                     modifier = Modifier.testTag("format_room_db_chip")
                                 )
                                 FilterChip(
@@ -313,7 +344,7 @@ fun DatabaseBackupDialog(
                                         BackupCryptoManager.setPreferredBackupFormat(context, BackupFormat.JSON)
                                         updateSchedule(scheduleConfig.copy(backupFormat = BackupFormat.JSON))
                                     },
-                                    label = { Text("ملف JSON", fontSize = 11.sp) },
+                                    label = { Text(backupFormatLabel(BackupFormat.JSON, isEnglish), fontSize = 11.sp) },
                                     modifier = Modifier.testTag("format_json_chip")
                                 )
                             }
@@ -335,19 +366,28 @@ fun DatabaseBackupDialog(
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            text = "تشفير ملف القاعدة (AES-256)",
+                                            text = AppStrings.tr(isEnglish, "تشفير ملف القاعدة (AES-256)", "Encrypt Backup File (AES-256)"),
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 12.sp
                                         )
                                     }
                                     Text(
                                         text = when {
-                                            isEncryptionEnabled && hasSavedPassphrase ->
-                                                "مفعل — يتم تشفير القاعدة بكلمة المرور المحفوظة قبل الحفظ"
-                                            isEncryptionEnabled ->
-                                                "مفعل — يرجى تعيين كلمة مرور التشفير"
-                                            else ->
-                                                "حماية ملف القاعدة بكلمة مرور قبل الحفظ في ذاكرة الجهاز"
+                                            isEncryptionEnabled && hasSavedPassphrase -> AppStrings.tr(
+                                                isEnglish,
+                                                "مفعل — يتم تشفير القاعدة بكلمة المرور المحفوظة قبل الحفظ",
+                                                "Enabled — backup encrypted with saved passphrase before saving"
+                                            )
+                                            isEncryptionEnabled -> AppStrings.tr(
+                                                isEnglish,
+                                                "مفعل — يرجى تعيين كلمة مرور التشفير",
+                                                "Enabled — please set an encryption passphrase"
+                                            )
+                                            else -> AppStrings.tr(
+                                                isEnglish,
+                                                "حماية ملف القاعدة بكلمة مرور قبل الحفظ في ذاكرة الجهاز",
+                                                "Protect your backup file with a passphrase before saving"
+                                            )
                                         },
                                         fontSize = 10.sp,
                                         color = MaterialTheme.colorScheme.outline
@@ -386,7 +426,11 @@ fun DatabaseBackupDialog(
                                         Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(14.dp))
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text(
-                                            text = if (hasSavedPassphrase) "تغيير كلمة مرور التشفير" else "تعيين كلمة مرور",
+                                            text = if (hasSavedPassphrase) {
+                                                AppStrings.tr(isEnglish, "تغيير كلمة مرور التشفير", "Change Encryption Passphrase")
+                                            } else {
+                                                AppStrings.tr(isEnglish, "تعيين كلمة مرور", "Set Passphrase")
+                                            },
                                             fontSize = 11.sp
                                         )
                                     }
@@ -426,13 +470,17 @@ fun DatabaseBackupDialog(
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            text = "جدولة النسخ الاحتياطي المحلي",
+                                            text = AppStrings.tr(isEnglish, "جدولة النسخ الاحتياطي المحلي", "Scheduled Local Backup"),
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 13.sp
                                         )
                                     }
                                     Text(
-                                        text = "نسخ تلقائي مجدول لقاعدة Room في مواعيد ثابتة",
+                                        text = AppStrings.tr(
+                                            isEnglish,
+                                            "نسخ تلقائي مجدول لقاعدة Room في مواعيد ثابتة",
+                                            "Automatic scheduled Room DB backups on a fixed interval"
+                                        ),
                                         fontSize = 10.sp,
                                         color = MaterialTheme.colorScheme.outline
                                     )
@@ -462,7 +510,7 @@ fun DatabaseBackupDialog(
                             AnimatedVisibility(visible = scheduleConfig.enabled) {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text(
-                                        text = "التكرار:",
+                                        text = AppStrings.tr(isEnglish, "التكرار:", "Frequency:"),
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold
                                     )
@@ -476,7 +524,7 @@ fun DatabaseBackupDialog(
                                                 onClick = {
                                                     updateSchedule(scheduleConfig.copy(interval = interval))
                                                 },
-                                                label = { Text(interval.labelAr, fontSize = 10.sp) },
+                                                label = { Text(scheduleIntervalLabel(interval, isEnglish), fontSize = 10.sp) },
                                                 modifier = Modifier.testTag("schedule_interval_${interval.name.lowercase()}")
                                             )
                                         }
@@ -487,7 +535,7 @@ fun DatabaseBackupDialog(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        val timeLabel = formatScheduleTimeAr(scheduleConfig.hour, scheduleConfig.minute)
+                                        val timeLabel = formatScheduleTime(scheduleConfig.hour, scheduleConfig.minute, isEnglish)
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Icon(
                                                 imageVector = Icons.Default.AccessTime,
@@ -497,7 +545,7 @@ fun DatabaseBackupDialog(
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Text(
-                                                text = "وقت التنفيذ: $timeLabel",
+                                                text = AppStrings.tr(isEnglish, "وقت التنفيذ: $timeLabel", "Run Time: $timeLabel"),
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.Medium
                                             )
@@ -522,13 +570,17 @@ fun DatabaseBackupDialog(
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                             modifier = Modifier.testTag("schedule_time_picker_btn")
                                         ) {
-                                            Text("تعديل الوقت", fontSize = 10.sp)
+                                            Text(AppStrings.tr(isEnglish, "تعديل الوقت", "Change Time"), fontSize = 10.sp)
                                         }
                                     }
 
                                     if (scheduleConfig.nextRunTimestamp > 0L) {
                                         Text(
-                                            text = "الموعد القادم: ${dateFormat.format(Date(scheduleConfig.nextRunTimestamp))}",
+                                            text = AppStrings.tr(
+                                                isEnglish,
+                                                "الموعد القادم: ${dateFormat.format(Date(scheduleConfig.nextRunTimestamp))}",
+                                                "Next Run: ${dateFormat.format(Date(scheduleConfig.nextRunTimestamp))}"
+                                            ),
                                             fontSize = 10.sp,
                                             color = PrimaryGreen,
                                             fontWeight = FontWeight.SemiBold
@@ -536,7 +588,11 @@ fun DatabaseBackupDialog(
                                     }
                                     if (scheduleConfig.lastRunTimestamp > 0L) {
                                         Text(
-                                            text = "آخر تشغيل (${dateFormat.format(Date(scheduleConfig.lastRunTimestamp))}): ${scheduleConfig.lastRunMessage}",
+                                            text = AppStrings.tr(
+                                                isEnglish,
+                                                "آخر تشغيل (${dateFormat.format(Date(scheduleConfig.lastRunTimestamp))}): ${scheduleConfig.lastRunMessage}",
+                                                "Last Run (${dateFormat.format(Date(scheduleConfig.lastRunTimestamp))}): ${scheduleConfig.lastRunMessage}"
+                                            ),
                                             fontSize = 10.sp,
                                             color = if (scheduleConfig.lastRunSuccess) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.error
                                         )
@@ -548,11 +604,24 @@ fun DatabaseBackupDialog(
                                                 isLoading = true
                                                 val res = scheduler.executeScheduledBackup(afterExecution = false)
                                                 if (res.isSuccess) {
-                                                    Toast.makeText(context, "تم تنفيذ النسخ المجدول الآن ✓", Toast.LENGTH_SHORT).show()
+                                                    Toast.makeText(
+                                                        context,
+                                                        AppStrings.tr(isEnglish, "تم تنفيذ النسخ المجدول الآن ✓", "Scheduled backup completed ✓"),
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
                                                 } else {
-                                                    Toast.makeText(context, res.exceptionOrNull()?.localizedMessage ?: "فشل النسخ المجدول", Toast.LENGTH_LONG).show()
+                                                    Toast.makeText(
+                                                        context,
+                                                        res.exceptionOrNull()?.localizedMessage ?: AppStrings.tr(
+                                                            isEnglish,
+                                                            "فشل النسخ المجدول",
+                                                            "Scheduled backup failed"
+                                                        ),
+                                                        Toast.LENGTH_LONG
+                                                    ).show()
                                                 }
                                                 refreshAllState()
+                                                cloudRefreshNonce++
                                             }
                                         },
                                         modifier = Modifier
@@ -562,7 +631,7 @@ fun DatabaseBackupDialog(
                                     ) {
                                         Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("تشغيل النسخ المجدول الآن", fontSize = 11.sp)
+                                        Text(AppStrings.tr(isEnglish, "تشغيل النسخ المجدول الآن", "Run Scheduled Backup Now"), fontSize = 11.sp)
                                     }
                                 }
                             }
@@ -596,13 +665,17 @@ fun DatabaseBackupDialog(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "النسخ التلقائي عند العمليات",
+                                        text = AppStrings.tr(isEnglish, "النسخ التلقائي عند العمليات", "Auto-Backup on Changes"),
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 12.sp
                                     )
                                 }
                                 Text(
-                                    text = "حفظ نسخة تلقائية كل 12 ساعة أو كل 3 عمليات جديدة",
+                                    text = AppStrings.tr(
+                                        isEnglish,
+                                        "حفظ نسخة تلقائية كل 12 ساعة أو كل 3 عمليات جديدة",
+                                        "Automatically save every 12 hours or every 3 new entries"
+                                    ),
                                     fontSize = 10.sp,
                                     color = MaterialTheme.colorScheme.outline
                                 )
@@ -617,7 +690,7 @@ fun DatabaseBackupDialog(
                                         scope.launch {
                                             val pass = if (isEncryptionEnabled) BackupCryptoManager.getSavedPassphrase(context) else null
                                             val encryptNow = isEncryptionEnabled && !pass.isNullOrBlank()
-                                            LocalDatabaseBackupManager.performBackup(
+                                            val backupInfo = LocalDatabaseBackupManager.performBackup(
                                                 context = context,
                                                 repository = viewModel.repository,
                                                 isAuto = true,
@@ -625,7 +698,13 @@ fun DatabaseBackupDialog(
                                                 encrypt = encryptNow,
                                                 passphrase = pass
                                             )
+                                            GoogleDriveBackupManager.syncBackupToDriveIfAutoEnabled(
+                                                context = context,
+                                                backupInfo = backupInfo,
+                                                isEnglish = isEnglish
+                                            )
                                             refreshAllState()
+                                            cloudRefreshNonce++
                                         }
                                     }
                                 },
@@ -651,7 +730,7 @@ fun DatabaseBackupDialog(
                                         scope.launch {
                                             isLoading = true
                                             val pass = if (isEncryptionEnabled) BackupCryptoManager.getSavedPassphrase(context) else null
-                                            LocalDatabaseBackupManager.performBackup(
+                                            val backupInfo = LocalDatabaseBackupManager.performBackup(
                                                 context = context,
                                                 repository = viewModel.repository,
                                                 isAuto = false,
@@ -659,9 +738,28 @@ fun DatabaseBackupDialog(
                                                 encrypt = isEncryptionEnabled,
                                                 passphrase = pass
                                             )
-                                            val encNote = if (isEncryptionEnabled) " ومشفرة AES-256" else ""
-                                            Toast.makeText(context, "تم إنشاء النسخة الاحتياطية$encNote بنجاح ✓", Toast.LENGTH_SHORT).show()
+                                            val driveSyncRes = GoogleDriveBackupManager.syncBackupToDriveIfAutoEnabled(
+                                                context = context,
+                                                backupInfo = backupInfo,
+                                                isEnglish = isEnglish
+                                            )
+                                            val encNote = if (isEncryptionEnabled) {
+                                                AppStrings.tr(isEnglish, " ومشفرة AES-256", " (AES-256 encrypted)")
+                                            } else ""
+                                            val driveNote = if (driveSyncRes?.isSuccess == true) {
+                                                AppStrings.tr(isEnglish, " + Google Drive", " + Google Drive")
+                                            } else ""
+                                            Toast.makeText(
+                                                context,
+                                                AppStrings.tr(
+                                                    isEnglish,
+                                                    "تم إنشاء النسخة الاحتياطية$encNote$driveNote بنجاح ✓",
+                                                    "Backup created$encNote$driveNote ✓"
+                                                ),
+                                                Toast.LENGTH_SHORT
+                                            ).show()
                                             refreshAllState()
+                                            cloudRefreshNonce++
                                         }
                                     }
                                 },
@@ -672,7 +770,7 @@ fun DatabaseBackupDialog(
                             ) {
                                 Icon(Icons.Default.Backup, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("نسخ فوري الآن", fontSize = 11.sp)
+                                Text(AppStrings.tr(isEnglish, "نسخ فوري الآن", "Backup Now"), fontSize = 11.sp)
                             }
 
                             OutlinedButton(
@@ -696,7 +794,7 @@ fun DatabaseBackupDialog(
                             ) {
                                 Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("حفظ في ذاكرة الجهاز", fontSize = 11.sp)
+                                Text(AppStrings.tr(isEnglish, "حفظ في ذاكرة الجهاز", "Save to Device"), fontSize = 11.sp)
                             }
                         }
 
@@ -709,9 +807,37 @@ fun DatabaseBackupDialog(
                         ) {
                             Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("استيراد واستعادة نسخة (.db / .enc / .json) من الجهاز", fontSize = 11.sp)
+                            Text(
+                                AppStrings.tr(
+                                    isEnglish,
+                                    "استيراد واستعادة نسخة (.db / .enc / .json) من الجهاز",
+                                    "Import & Restore Backup (.db / .enc / .json)"
+                                ),
+                                fontSize = 11.sp
+                            )
                         }
                     }
+                }
+
+                // 4b. Optional Encrypted Google Drive Backup Card
+                item {
+                    GoogleDriveBackupCard(
+                        viewModel = viewModel,
+                        selectedFormat = selectedFormat,
+                        isEncryptionEnabled = isEncryptionEnabled,
+                        hasSavedPassphrase = hasSavedPassphrase,
+                        dateFormat = dateFormat,
+                        sizeFormat = sizeFormat,
+                        refreshNonce = cloudRefreshNonce,
+                        onRequestPassphraseSetup = { onPassphraseReady ->
+                            enableEncryptionAfterPassphrase = true
+                            pendingDrivePassphraseCallback = onPassphraseReady
+                            showPassphraseSetupDialog = true
+                        },
+                        onLocalBackupsChanged = {
+                            refreshAllState()
+                        }
+                    )
                 }
 
                 // 5. Backups List Header
@@ -723,7 +849,11 @@ fun DatabaseBackupDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "النسخ المحفوظة محلياً (${backupsList.size}):",
+                            text = AppStrings.tr(
+                                isEnglish,
+                                "النسخ المحفوظة محلياً (${backupsList.size}):",
+                                "Local Backups (${backupsList.size}):"
+                            ),
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp
                         )
@@ -747,9 +877,17 @@ fun DatabaseBackupDialog(
                                     .padding(16.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Text("لا توجد نسخ احتياطية مسجلة بعد", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 Text(
-                                    "اضغط 'نسخ فوري الآن' أو فعّل الجدولة لحماية قاعدة البيانات",
+                                    AppStrings.tr(isEnglish, "لا توجد نسخ احتياطية مسجلة بعد", "No backups recorded yet"),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    AppStrings.tr(
+                                        isEnglish,
+                                        "اضغط 'نسخ فوري الآن' أو فعّل الجدولة لحماية قاعدة البيانات",
+                                        "Tap 'Backup Now' or enable scheduling to protect your database"
+                                    ),
                                     fontSize = 10.sp,
                                     color = MaterialTheme.colorScheme.outline
                                 )
@@ -785,7 +923,7 @@ fun DatabaseBackupDialog(
                 onClick = onDismiss,
                 modifier = Modifier.testTag("close_backup_dialog_btn")
             ) {
-                Text("تم")
+                Text(AppStrings.tr(isEnglish, "تم", "Done"))
             }
         }
     )
@@ -798,6 +936,7 @@ fun DatabaseBackupDialog(
                 enableEncryptionAfterPassphrase = false
                 enableScheduleAfterPassphrase = false
                 launchDeviceExportAfterPassphrase = false
+                pendingDrivePassphraseCallback = null
             },
             onSave = { passphrase ->
                 BackupCryptoManager.savePassphrase(context, passphrase)
@@ -814,12 +953,18 @@ fun DatabaseBackupDialog(
                 updateSchedule(newSchedule)
 
                 val shouldExportNow = launchDeviceExportAfterPassphrase
+                val driveCallback = pendingDrivePassphraseCallback
                 showPassphraseSetupDialog = false
                 enableEncryptionAfterPassphrase = false
                 enableScheduleAfterPassphrase = false
                 launchDeviceExportAfterPassphrase = false
+                pendingDrivePassphraseCallback = null
 
-                Toast.makeText(context, "تم حفظ كلمة مرور التشفير AES-256 بأمان ✓", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    context,
+                    AppStrings.tr(isEnglish, "تم حفظ كلمة مرور التشفير AES-256 بأمان ✓", "AES-256 encryption passphrase saved ✓"),
+                    Toast.LENGTH_SHORT
+                ).show()
                 if (shouldExportNow) {
                     val suggested = LocalDatabaseBackupManager.generateExportFilename(
                         format = selectedFormat,
@@ -827,6 +972,7 @@ fun DatabaseBackupDialog(
                     )
                     exportNewBackupLauncher.launch(suggested)
                 }
+                driveCallback?.invoke()
             }
         )
     }
@@ -851,14 +997,20 @@ fun DatabaseBackupDialog(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                     }
-                    Text("تأكيد استعادة البيانات", fontWeight = FontWeight.Bold)
+                    Text(AppStrings.tr(isEnglish, "تأكيد استعادة البيانات", "Confirm Data Restore"), fontWeight = FontWeight.Bold)
                 }
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("هل أنت متأكد من استعادة النسخة الاحتياطية بتاريخ:")
+                    Text(AppStrings.tr(isEnglish, "هل أنت متأكد من استعادة النسخة الاحتياطية بتاريخ:", "Restore backup from:"))
                     Text(dateFormat.format(Date(b.timestamp)), fontWeight = FontWeight.Bold, color = PrimaryGreen)
-                    Text("الصيغة: ${b.format.labelAr} • ${b.transactionCount} حركة • ${b.partyCount} طرف")
+                    Text(
+                        AppStrings.tr(
+                            isEnglish,
+                            "الصيغة: ${backupFormatLabel(b.format, false)} • ${b.transactionCount} حركة • ${b.partyCount} طرف",
+                            "Format: ${backupFormatLabel(b.format, true)} • ${b.transactionCount} txns • ${b.partyCount} parties"
+                        )
+                    )
 
                     if (b.isEncrypted) {
                         OutlinedTextField(
@@ -867,7 +1019,7 @@ fun DatabaseBackupDialog(
                                 restorePassphraseInput = it
                                 restoreErrorMessage = null
                             },
-                            label = { Text("كلمة مرور فك التشفير") },
+                            label = { Text(AppStrings.tr(isEnglish, "كلمة مرور فك التشفير", "Decryption Passphrase")) },
                             singleLine = true,
                             visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -875,7 +1027,7 @@ fun DatabaseBackupDialog(
                                 IconButton(onClick = { showPass = !showPass }) {
                                     Icon(
                                         imageVector = if (showPass) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                        contentDescription = "إظهار أو إخفاء كلمة المرور"
+                                        contentDescription = AppStrings.tr(isEnglish, "إظهار أو إخفاء كلمة المرور", "Show or hide passphrase")
                                     )
                                 }
                             },
@@ -896,7 +1048,11 @@ fun DatabaseBackupDialog(
                     }
 
                     Text(
-                        "تنبيه: سيتم استبدال البيانات الحالية بالبيانات الموجودة في النسخة الاحتياطية.",
+                        AppStrings.tr(
+                            isEnglish,
+                            "تنبيه: سيتم استبدال البيانات الحالية بالبيانات الموجودة في النسخة الاحتياطية.",
+                            "Warning: Current data will be replaced by the selected backup."
+                        ),
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.error
                     )
@@ -914,18 +1070,26 @@ fun DatabaseBackupDialog(
                             )
                             if (result.isSuccess) {
                                 viewModel.refreshFinancialStatements()
-                                Toast.makeText(context, result.getOrNull() ?: "تمت الاستعادة بنجاح ✓", Toast.LENGTH_LONG).show()
+                                Toast.makeText(
+                                    context,
+                                    result.getOrNull() ?: AppStrings.tr(isEnglish, "تمت الاستعادة بنجاح ✓", "Restore completed ✓"),
+                                    Toast.LENGTH_LONG
+                                ).show()
                                 backupToRestore = null
                                 restoreErrorMessage = null
                             } else {
-                                restoreErrorMessage = result.exceptionOrNull()?.localizedMessage ?: "فشل الاستعادة"
+                                restoreErrorMessage = result.exceptionOrNull()?.localizedMessage ?: AppStrings.tr(
+                                    isEnglish,
+                                    "فشل الاستعادة",
+                                    "Restore failed"
+                                )
                             }
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = PrimaryGreen),
                     modifier = Modifier.testTag("confirm_restore_btn")
                 ) {
-                    Text("نعم، استعد البيانات")
+                    Text(AppStrings.tr(isEnglish, "نعم، استعد البيانات", "Yes, Restore Data"))
                 }
             },
             dismissButton = {
@@ -935,7 +1099,7 @@ fun DatabaseBackupDialog(
                         restoreErrorMessage = null
                     }
                 ) {
-                    Text("إلغاء")
+                    Text(AppStrings.tr(isEnglish, "إلغاء", "Cancel"))
                 }
             }
         )
@@ -961,12 +1125,18 @@ fun DatabaseBackupDialog(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                     }
-                    Text("استعادة من ملف خارجي", fontWeight = FontWeight.Bold)
+                    Text(AppStrings.tr(isEnglish, "استعادة من ملف خارجي", "Restore from External File"), fontWeight = FontWeight.Bold)
                 }
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("هل ترغب في استعادة قاعدة البيانات من الملف المختار؟ سيتم استبدال البيانات الحالية بمحتوى النسخة.")
+                    Text(
+                        AppStrings.tr(
+                            isEnglish,
+                            "هل ترغب في استعادة قاعدة البيانات من الملف المختار؟ سيتم استبدال البيانات الحالية بمحتوى النسخة.",
+                            "Restore the database from the selected file? Current data will be overwritten."
+                        )
+                    )
                     if (externalUriIsEncrypted) {
                         OutlinedTextField(
                             value = restorePassphraseInput,
@@ -974,7 +1144,7 @@ fun DatabaseBackupDialog(
                                 restorePassphraseInput = it
                                 restoreErrorMessage = null
                             },
-                            label = { Text("كلمة مرور فك التشفير") },
+                            label = { Text(AppStrings.tr(isEnglish, "كلمة مرور فك التشفير", "Decryption Passphrase")) },
                             singleLine = true,
                             visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -982,7 +1152,7 @@ fun DatabaseBackupDialog(
                                 IconButton(onClick = { showPass = !showPass }) {
                                     Icon(
                                         imageVector = if (showPass) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                        contentDescription = "إظهار أو إخفاء كلمة المرور"
+                                        contentDescription = AppStrings.tr(isEnglish, "إظهار أو إخفاء كلمة المرور", "Show or hide passphrase")
                                     )
                                 }
                             },
@@ -1014,18 +1184,26 @@ fun DatabaseBackupDialog(
                             )
                             if (result.isSuccess) {
                                 viewModel.refreshFinancialStatements()
-                                Toast.makeText(context, result.getOrNull() ?: "تمت الاستعادة بنجاح ✓", Toast.LENGTH_LONG).show()
+                                Toast.makeText(
+                                    context,
+                                    result.getOrNull() ?: AppStrings.tr(isEnglish, "تمت الاستعادة بنجاح ✓", "Restore completed ✓"),
+                                    Toast.LENGTH_LONG
+                                ).show()
                                 externalUriToRestore = null
                                 restoreErrorMessage = null
                                 refreshAllState()
                             } else {
-                                restoreErrorMessage = result.exceptionOrNull()?.localizedMessage ?: "فشل الاستعادة"
+                                restoreErrorMessage = result.exceptionOrNull()?.localizedMessage ?: AppStrings.tr(
+                                    isEnglish,
+                                    "فشل الاستعادة",
+                                    "Restore failed"
+                                )
                             }
                         }
                     },
                     modifier = Modifier.testTag("confirm_external_restore_btn")
                 ) {
-                    Text("استعادة الآن")
+                    Text(AppStrings.tr(isEnglish, "استعادة الآن", "Restore Now"))
                 }
             },
             dismissButton = {
@@ -1035,7 +1213,7 @@ fun DatabaseBackupDialog(
                         restoreErrorMessage = null
                     }
                 ) {
-                    Text("إلغاء")
+                    Text(AppStrings.tr(isEnglish, "إلغاء", "Cancel"))
                 }
             }
         )
@@ -1046,8 +1224,16 @@ fun DatabaseBackupDialog(
         val b = backupToDelete!!
         AlertDialog(
             onDismissRequest = { backupToDelete = null },
-            title = { Text("حذف النسخة الاحتياطية", fontWeight = FontWeight.Bold) },
-            text = { Text("هل أنت متأكد من رغبتك في حذف ملف النسخة الاحتياطية (${b.filename})؟") },
+            title = { Text(AppStrings.tr(isEnglish, "حذف النسخة الاحتياطية", "Delete Backup"), fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    AppStrings.tr(
+                        isEnglish,
+                        "هل أنت متأكد من رغبتك في حذف ملف النسخة الاحتياطية (${b.filename})؟",
+                        "Are you sure you want to delete backup file (${b.filename})?"
+                    )
+                )
+            },
             confirmButton = {
                 Button(
                     onClick = {
@@ -1057,12 +1243,12 @@ fun DatabaseBackupDialog(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                 ) {
-                    Text("حذف")
+                    Text(AppStrings.tr(isEnglish, "حذف", "Delete"))
                 }
             },
             dismissButton = {
                 OutlinedButton(onClick = { backupToDelete = null }) {
-                    Text("إلغاء")
+                    Text(AppStrings.tr(isEnglish, "إلغاء", "Cancel"))
                 }
             }
         )
@@ -1074,6 +1260,7 @@ private fun SetBackupPassphraseDialog(
     onDismiss: () -> Unit,
     onSave: (String) -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     var passphrase by remember { mutableStateOf("") }
     var confirmPassphrase by remember { mutableStateOf("") }
     var showPass by remember { mutableStateOf(false) }
@@ -1085,13 +1272,17 @@ private fun SetBackupPassphraseDialog(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Lock, contentDescription = null, tint = PrimaryGreen)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("تعيين كلمة مرور التشفير", fontWeight = FontWeight.Bold)
+                Text(AppStrings.tr(isEnglish, "تعيين كلمة مرور التشفير", "Set Encryption Passphrase"), fontWeight = FontWeight.Bold)
             }
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "تُستخدم كلمة المرور لتشفير قاعدة البيانات بخوارزمية AES-256 قبل حفظها على الجهاز أو عند النسخ المجدول.",
+                    text = AppStrings.tr(
+                        isEnglish,
+                        "تُستخدم كلمة المرور لتشفير قاعدة البيانات بخوارزمية AES-256 قبل حفظها على الجهاز أو عند النسخ المجدول.",
+                        "Used to encrypt your database with AES-256 before saving to device storage or during scheduled backups."
+                    ),
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.outline
                 )
@@ -1101,7 +1292,7 @@ private fun SetBackupPassphraseDialog(
                         passphrase = it
                         errorMsg = null
                     },
-                    label = { Text("كلمة المرور (4 أحرف على الأقل)") },
+                    label = { Text(AppStrings.tr(isEnglish, "كلمة المرور (4 أحرف على الأقل)", "Passphrase (min 4 characters)")) },
                     singleLine = true,
                     visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -1109,7 +1300,7 @@ private fun SetBackupPassphraseDialog(
                         IconButton(onClick = { showPass = !showPass }) {
                             Icon(
                                 imageVector = if (showPass) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                contentDescription = "إظهار أو إخفاء"
+                                contentDescription = AppStrings.tr(isEnglish, "إظهار أو إخفاء", "Show or hide")
                             )
                         }
                     },
@@ -1123,7 +1314,7 @@ private fun SetBackupPassphraseDialog(
                         confirmPassphrase = it
                         errorMsg = null
                     },
-                    label = { Text("تأكيد كلمة المرور") },
+                    label = { Text(AppStrings.tr(isEnglish, "تأكيد كلمة المرور", "Confirm Passphrase")) },
                     singleLine = true,
                     visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -1146,19 +1337,27 @@ private fun SetBackupPassphraseDialog(
                 onClick = {
                     val trimmed = passphrase.trim()
                     when {
-                        trimmed.length < 4 -> errorMsg = "يرجى إدخال كلمة مرور من 4 أحرف على الأقل"
-                        trimmed != confirmPassphrase.trim() -> errorMsg = "كلمتا المرور غير متطابقتين"
+                        trimmed.length < 4 -> errorMsg = AppStrings.tr(
+                            isEnglish,
+                            "يرجى إدخال كلمة مرور من 4 أحرف على الأقل",
+                            "Please enter at least 4 characters"
+                        )
+                        trimmed != confirmPassphrase.trim() -> errorMsg = AppStrings.tr(
+                            isEnglish,
+                            "كلمتا المرور غير متطابقتين",
+                            "Passphrases do not match"
+                        )
                         else -> onSave(trimmed)
                     }
                 },
                 modifier = Modifier.testTag("save_passphrase_btn")
             ) {
-                Text("حفظ وتفعيل")
+                Text(AppStrings.tr(isEnglish, "حفظ وتفعيل", "Save & Enable"))
             }
         },
         dismissButton = {
             OutlinedButton(onClick = onDismiss) {
-                Text("إلغاء")
+                Text(AppStrings.tr(isEnglish, "إلغاء", "Cancel"))
             }
         }
     )
@@ -1175,15 +1374,16 @@ private fun BackupCardItem(
     onShare: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     val originColor = when {
         backup.isScheduled -> Color(0xFF7B1FA2)
         backup.isAuto -> PrimaryGreen
         else -> Color(0xFF1976D2)
     }
     val originLabel = when {
-        backup.isScheduled -> "مجدول"
-        backup.isAuto -> "تلقائي"
-        else -> "يدوي"
+        backup.isScheduled -> AppStrings.tr(isEnglish, "مجدول", "Scheduled")
+        backup.isAuto -> AppStrings.tr(isEnglish, "تلقائي", "Auto")
+        else -> AppStrings.tr(isEnglish, "يدوي", "Manual")
     }
 
     Card(
@@ -1263,7 +1463,7 @@ private fun BackupCardItem(
                                 shape = RoundedCornerShape(4.dp)
                             ) {
                                 Text(
-                                    text = "مشفر AES-256",
+                                    text = AppStrings.tr(isEnglish, "مشفر AES-256", "AES-256 Encrypted"),
                                     fontSize = 8.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = PrimaryGreen,
@@ -1273,7 +1473,11 @@ private fun BackupCardItem(
                         }
                     }
                     Text(
-                        text = "${backup.transactionCount} حركة • ${backup.partyCount} طرف • ${sizeFormat.format(backup.sizeBytes / 1024.0)} KB",
+                        text = AppStrings.tr(
+                            isEnglish,
+                            "${backup.transactionCount} حركة • ${backup.partyCount} طرف • ${sizeFormat.format(backup.sizeBytes / 1024.0)} KB",
+                            "${backup.transactionCount} txns • ${backup.partyCount} parties • ${sizeFormat.format(backup.sizeBytes / 1024.0)} KB"
+                        ),
                         fontSize = 10.sp,
                         color = MaterialTheme.colorScheme.outline
                     )
@@ -1291,13 +1495,13 @@ private fun BackupCardItem(
                 ) {
                     Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("استعادة", fontSize = 10.sp)
+                    Text(AppStrings.tr(isEnglish, "استعادة", "Restore"), fontSize = 10.sp)
                 }
 
                 IconButton(onClick = onSaveToDevice) {
                     Icon(
                         Icons.Default.Download,
-                        contentDescription = "حفظ في ذاكرة الجهاز",
+                        contentDescription = AppStrings.tr(isEnglish, "حفظ في ذاكرة الجهاز", "Save to device storage"),
                         tint = PrimaryGreen,
                         modifier = Modifier.size(18.dp)
                     )
@@ -1306,7 +1510,7 @@ private fun BackupCardItem(
                 IconButton(onClick = onShare) {
                     Icon(
                         Icons.Default.Share,
-                        contentDescription = "مشاركة",
+                        contentDescription = AppStrings.tr(isEnglish, "مشاركة", "Share"),
                         tint = MaterialTheme.colorScheme.outline,
                         modifier = Modifier.size(18.dp)
                     )
@@ -1315,7 +1519,7 @@ private fun BackupCardItem(
                 IconButton(onClick = onDelete) {
                     Icon(
                         Icons.Default.Delete,
-                        contentDescription = "حذف",
+                        contentDescription = AppStrings.tr(isEnglish, "حذف", "Delete"),
                         tint = MaterialTheme.colorScheme.error,
                         modifier = Modifier.size(18.dp)
                     )
@@ -1325,13 +1529,37 @@ private fun BackupCardItem(
     }
 }
 
-private fun formatScheduleTimeAr(hour24: Int, minute: Int): String {
+private fun backupFormatLabel(format: BackupFormat, isEnglish: Boolean): String = if (!isEnglish) {
+    format.labelAr
+} else {
+    when (format) {
+        BackupFormat.ROOM_DB -> "Room DB (.db)"
+        BackupFormat.JSON -> "JSON File"
+    }
+}
+
+private fun scheduleIntervalLabel(interval: BackupScheduleInterval, isEnglish: Boolean): String = if (!isEnglish) {
+    interval.labelAr
+} else {
+    when (interval) {
+        BackupScheduleInterval.EVERY_12_HOURS -> "Every 12 Hours"
+        BackupScheduleInterval.DAILY -> "Daily"
+        BackupScheduleInterval.EVERY_3_DAYS -> "Every 3 Days"
+        BackupScheduleInterval.WEEKLY -> "Weekly"
+    }
+}
+
+private fun formatScheduleTime(hour24: Int, minute: Int, isEnglish: Boolean): String {
     val isPm = hour24 >= 12
     val hour12 = when {
         hour24 == 0 -> 12
         hour24 > 12 -> hour24 - 12
         else -> hour24
     }
-    val period = if (isPm) "م" else "ص"
+    val period = if (isEnglish) {
+        if (isPm) "PM" else "AM"
+    } else {
+        if (isPm) "م" else "ص"
+    }
     return String.format(Locale.ENGLISH, "%02d:%02d %s", hour12, minute, period)
 }

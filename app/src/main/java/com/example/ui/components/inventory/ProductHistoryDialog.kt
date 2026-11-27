@@ -39,6 +39,9 @@ import androidx.compose.ui.window.Dialog
 import com.example.data.model.InventoryMovement
 import com.example.data.model.InventoryMovementType
 import com.example.data.model.Product
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
+import com.example.localization.displayTitle
 import com.example.ui.theme.MoneyExpenseRed
 import com.example.ui.theme.MoneyIncomeGreen
 import com.example.ui.theme.PrimaryGreen
@@ -54,8 +57,11 @@ fun ProductHistoryDialog(
     currencySymbol: String = "ر.س",
     onDismiss: () -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     val decimalFormat = remember { DecimalFormat("#,##0.##") }
-    val dateFormat = remember { SimpleDateFormat("yyyy/MM/dd HH:mm", Locale("ar")) }
+    val dateFormat = remember(isEnglish) {
+        SimpleDateFormat("yyyy/MM/dd HH:mm", if (isEnglish) Locale.ENGLISH else Locale("ar"))
+    }
 
     Dialog(onDismissRequest = onDismiss) {
         Card(
@@ -94,14 +100,14 @@ fun ProductHistoryDialog(
                             }
                         }
                         Spacer(modifier = Modifier.width(10.dp))
-                        Column {
+                        Column(modifier = Modifier.weight(1f, fill = false)) {
                             Text(
-                                text = "سجل حركات الصنف - [${product.name}]",
+                                text = AppStrings.tr(isEnglish, "سجل حركات الصنف - [${product.name}]", "Stock History - [${product.name}]"),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "إجمالي الحركات المسجلة: ${movements.size}",
+                                text = AppStrings.tr(isEnglish, "إجمالي الحركات المسجلة: ${movements.size}", "Total recorded movements: ${movements.size}"),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.outline
                             )
@@ -109,7 +115,7 @@ fun ProductHistoryDialog(
                     }
 
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "إغلاق")
+                        Icon(Icons.Default.Close, contentDescription = AppStrings.tr(isEnglish, "إغلاق", "Close"))
                     }
                 }
 
@@ -124,7 +130,7 @@ fun ProductHistoryDialog(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "لا توجد حركات مخزنية مسجلة لهذا الصنف بعد.",
+                            text = AppStrings.tr(isEnglish, "لا توجد حركات مخزنية مسجلة لهذا الصنف بعد.", "No inventory movements recorded for this product yet."),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.outline
                         )
@@ -161,7 +167,7 @@ fun ProductHistoryDialog(
                                             shape = RoundedCornerShape(6.dp)
                                         ) {
                                             Text(
-                                                text = mv.type.titleAr,
+                                                text = mv.type.displayTitle(isEnglish),
                                                 color = typeColor,
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold,
@@ -183,14 +189,14 @@ fun ProductHistoryDialog(
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Text(
-                                            text = "الكمية: ${if (isAdd) "+" else "-"}${decimalFormat.format(mv.quantity)} ${product.unit}",
+                                            text = "${AppStrings.tr(isEnglish, "الكمية", "Qty")}: ${if (isAdd) "+" else "-"}${decimalFormat.format(mv.quantity)} ${product.unit}",
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 12.sp,
                                             color = typeColor
                                         )
 
                                         Text(
-                                            text = "الإجمالي: ${decimalFormat.format(mv.totalPrice)} $currencySymbol",
+                                            text = "${AppStrings.tr(isEnglish, "الإجمالي", "Total")}: ${decimalFormat.format(mv.totalPrice)} $currencySymbol",
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 12.sp
                                         )
@@ -201,12 +207,17 @@ fun ProductHistoryDialog(
                                         val details = mutableListOf<String>()
                                         if (mv.warehouseName.isNotBlank()) {
                                             if (!mv.targetWarehouseName.isNullOrBlank()) {
-                                                details.add("${mv.warehouseName} ← ${mv.targetWarehouseName}")
+                                                details.add(
+                                                    if (isEnglish) "${mv.warehouseName} → ${mv.targetWarehouseName}"
+                                                    else "${mv.warehouseName} ← ${mv.targetWarehouseName}"
+                                                )
                                             } else {
-                                                details.add("المخزن: ${mv.warehouseName}")
+                                                details.add("${AppStrings.tr(isEnglish, "المخزن", "Warehouse")}: ${mv.warehouseName}")
                                             }
                                         }
-                                        if (!mv.partyName.isNullOrBlank()) details.add("الجهة: ${mv.partyName}")
+                                        if (!mv.partyName.isNullOrBlank()) {
+                                            details.add("${AppStrings.tr(isEnglish, "الجهة", "Party")}: ${mv.partyName}")
+                                        }
                                         if (mv.note.isNotBlank()) details.add(mv.note)
                                         Text(
                                             text = details.joinToString(" • "),
@@ -227,7 +238,7 @@ fun ProductHistoryDialog(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text("إغلاق")
+                    Text(AppStrings.tr(isEnglish, "إغلاق", "Close"))
                 }
             }
         }

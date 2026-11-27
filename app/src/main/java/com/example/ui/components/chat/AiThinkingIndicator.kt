@@ -30,10 +30,13 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.theme.PrimaryGreen
 
 @Composable
 fun AiThinkingIndicator(modifier: Modifier = Modifier) {
+    val isEnglish = LocalIsEnglish.current
     val infiniteTransition = rememberInfiniteTransition(label = "thinking_dots")
 
     val alpha1 by infiniteTransition.animateFloat(
@@ -99,7 +102,7 @@ fun AiThinkingIndicator(modifier: Modifier = Modifier) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    text = "جاري التفكير والتحليل المحاسبي",
+                    text = AppStrings.tr(isEnglish, "جاري التفكير والتحليل المحاسبي", "Analyzing your accounts"),
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

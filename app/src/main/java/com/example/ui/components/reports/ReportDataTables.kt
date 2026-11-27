@@ -46,8 +46,12 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.CashBox
 import com.example.data.model.Party
 import com.example.data.model.PartyType
+import com.example.data.model.ReferenceNumberUtils
 import com.example.data.model.TransactionRecord
 import com.example.data.model.TransactionType
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
+import com.example.localization.displayTitle
 import com.example.ui.theme.MoneyDebtBlue
 import com.example.ui.theme.MoneyExpenseRed
 import com.example.ui.theme.MoneyIncomeGreen
@@ -60,7 +64,9 @@ import java.util.Locale
 enum class ReportSortOrder(val titleAr: String) {
     NEWEST("الأحدث أولاً"),
     OLDEST("الأقدم أولاً"),
-    HIGHEST_AMOUNT("الأعلى مبلغاً")
+    HIGHEST_AMOUNT("الأعلى مبلغاً"),
+    REFERENCE_ASC("المرجع (تصاعدي)"),
+    REFERENCE_DESC("المرجع (تنازلي)")
 }
 
 data class CustomReportLedgerRow(
@@ -128,7 +134,8 @@ fun CompactCustomReportTable(
     currencyFormat: DecimalFormat,
     onRowClick: (TransactionRecord) -> Unit,
     onEditClick: (TransactionRecord) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isEnglish: Boolean = LocalIsEnglish.current
 ) {
     val dateFormat = remember { SimpleDateFormat("yy/MM/dd HH:mm", Locale.ENGLISH) }
     val scrollState = rememberScrollState()
@@ -158,6 +165,18 @@ fun CompactCustomReportTable(
             ReportSortOrder.NEWEST -> computed.asReversed()
             ReportSortOrder.OLDEST -> computed
             ReportSortOrder.HIGHEST_AMOUNT -> computed.sortedByDescending { it.tx.amount }
+            ReportSortOrder.REFERENCE_ASC -> computed.sortedWith(
+                Comparator { a, b ->
+                    val refCmp = ReferenceNumberUtils.compareNatural(a.tx.referenceNumber, b.tx.referenceNumber, ascending = true)
+                    if (refCmp != 0) refCmp else a.tx.timestamp.compareTo(b.tx.timestamp)
+                }
+            )
+            ReportSortOrder.REFERENCE_DESC -> computed.sortedWith(
+                Comparator { a, b ->
+                    val refCmp = ReferenceNumberUtils.compareNatural(a.tx.referenceNumber, b.tx.referenceNumber, ascending = false)
+                    if (refCmp != 0) refCmp else b.tx.timestamp.compareTo(a.tx.timestamp)
+                }
+            )
         }
     }
 
@@ -186,17 +205,18 @@ fun CompactCustomReportTable(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TableHeaderCell("#", 38.dp, TextAlign.Center)
-                TableHeaderCell("سند", 48.dp, TextAlign.Center)
-                TableHeaderCell("التاريخ والوقت", 108.dp)
-                TableHeaderCell("النوع", 96.dp)
-                TableHeaderCell("التصنيف", 88.dp)
-                TableHeaderCell("الطرف", 110.dp)
-                TableHeaderCell("الصندوق", 104.dp)
-                TableHeaderCell("البيان والتفاصيل", 168.dp)
-                TableHeaderCell("مدين / وارد", 94.dp, TextAlign.End)
-                TableHeaderCell("دائن / منصرف", 94.dp, TextAlign.End)
-                TableHeaderCell("التراكمي", 100.dp, TextAlign.End)
-                TableHeaderCell("تعديل", 48.dp, TextAlign.Center)
+                TableHeaderCell(AppStrings.tr(isEnglish, "سند", "Vouch."), 48.dp, TextAlign.Center)
+                TableHeaderCell(AppStrings.referenceColumnHeader(isEnglish), 78.dp, TextAlign.Center)
+                TableHeaderCell(AppStrings.tr(isEnglish, "التاريخ والوقت", "Date & Time"), 108.dp)
+                TableHeaderCell(AppStrings.tr(isEnglish, "النوع", "Type"), 112.dp)
+                TableHeaderCell(AppStrings.tr(isEnglish, "التصنيف", "Category"), 88.dp)
+                TableHeaderCell(AppStrings.tr(isEnglish, "الطرف", "Party"), 110.dp)
+                TableHeaderCell(AppStrings.tr(isEnglish, "الصندوق", "Cash Box"), 104.dp)
+                TableHeaderCell(AppStrings.tr(isEnglish, "البيان والتفاصيل", "Details"), 168.dp)
+                TableHeaderCell(AppStrings.tr(isEnglish, "مدين / وارد", "Debit / In"), 94.dp, TextAlign.End)
+                TableHeaderCell(AppStrings.tr(isEnglish, "دائن / منصرف", "Credit / Out"), 94.dp, TextAlign.End)
+                TableHeaderCell(AppStrings.tr(isEnglish, "التراكمي", "Running"), 100.dp, TextAlign.End)
+                TableHeaderCell(AppStrings.tr(isEnglish, "تعديل", "Edit"), 48.dp, TextAlign.Center)
             }
 
             // Zebra-Striped Data Rows
@@ -211,14 +231,15 @@ fun CompactCustomReportTable(
                 val partyName = tx.partyId?.let { partyMap[it]?.name } ?: "-"
                 val boxLabel = when {
                     tx.type == TransactionType.TRANSFER -> {
-                        val fromName = tx.cashBoxId?.let { boxMap[it]?.name } ?: "صندوق"
-                        val toName = tx.targetCashBoxId?.let { boxMap[it]?.name } ?: "هدف"
+                        val fromName = tx.cashBoxId?.let { boxMap[it]?.name } ?: AppStrings.tr(isEnglish, "صندوق", "Box")
+                        val toName = tx.targetCashBoxId?.let { boxMap[it]?.name } ?: AppStrings.tr(isEnglish, "هدف", "Target")
                         "$fromName ← $toName"
                     }
                     tx.cashBoxId != null -> boxMap[tx.cashBoxId]?.name ?: "-"
                     else -> "-"
                 }
                 val categoryLabel = tx.category.ifBlank { "-" }
+                val refLabel = tx.referenceNumber.ifBlank { "-" }
                 val txCurrency = tx.currency.ifBlank { currencySymbol }
                 val typeColor = when (tx.type) {
                     TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME, TransactionType.PRODUCT_SALE -> MoneyIncomeGreen
@@ -248,13 +269,20 @@ fun CompactCustomReportTable(
                         alignment = TextAlign.Center
                     )
                     TableBodyCell(
+                        text = refLabel,
+                        width = 78.dp,
+                        color = if (refLabel != "-") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                        fontWeight = if (refLabel != "-") FontWeight.Bold else FontWeight.Normal,
+                        alignment = TextAlign.Center
+                    )
+                    TableBodyCell(
                         text = dateFormat.format(Date(tx.timestamp)),
                         width = 108.dp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Box(
                         modifier = Modifier
-                            .width(96.dp)
+                            .width(112.dp)
                             .padding(horizontal = 4.dp, vertical = 4.dp),
                         contentAlignment = Alignment.CenterStart
                     ) {
@@ -263,7 +291,7 @@ fun CompactCustomReportTable(
                             shape = RoundedCornerShape(5.dp)
                         ) {
                             Text(
-                                text = tx.type.titleAr,
+                                text = tx.type.displayTitle(isEnglish),
                                 color = typeColor,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
@@ -289,11 +317,11 @@ fun CompactCustomReportTable(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     TableBodyCell(
-                        text = tx.description.ifBlank { tx.type.titleAr },
+                        text = tx.description.ifBlank { tx.type.displayTitle(isEnglish) },
                         width = 168.dp
                     )
                     TableBodyCell(
-                        text = if (item.debit > 0) "+${currencyFormat.format(item.debit)} $txCurrency" else if (tx.type == TransactionType.TRANSFER) "${currencyFormat.format(tx.amount)} تح" else "-",
+                        text = if (item.debit > 0) "+${currencyFormat.format(item.debit)} $txCurrency" else if (tx.type == TransactionType.TRANSFER) "${currencyFormat.format(tx.amount)} ${AppStrings.tr(isEnglish, "تح", "Tr")}" else "-",
                         width = 94.dp,
                         color = if (item.debit > 0) MoneyIncomeGreen else if (tx.type == TransactionType.TRANSFER) Color(0xFF00897B) else MaterialTheme.colorScheme.outline,
                         fontWeight = if (item.debit > 0) FontWeight.Bold else FontWeight.Normal,
@@ -323,7 +351,7 @@ fun CompactCustomReportTable(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Edit,
-                                contentDescription = "تعديل العملية",
+                                contentDescription = AppStrings.tr(isEnglish, "تعديل العملية", "Edit Transaction"),
                                 tint = PrimaryGreen,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -342,8 +370,8 @@ fun CompactCustomReportTable(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TableBodyCell(
-                    text = "الإجمالي (${ledgerRows.size} صف)",
-                    width = 38.dp + 48.dp + 108.dp + 96.dp + 88.dp + 110.dp + 104.dp + 168.dp,
+                    text = AppStrings.tr(isEnglish, "الإجمالي (${ledgerRows.size} صف)", "Total (${ledgerRows.size} rows)"),
+                    width = 38.dp + 48.dp + 78.dp + 108.dp + 112.dp + 88.dp + 110.dp + 104.dp + 168.dp,
                     color = PrimaryGreen,
                     fontWeight = FontWeight.Bold,
                     alignment = TextAlign.Center
@@ -383,7 +411,8 @@ fun CategoryAndTypeSummaryTable(
     transactions: List<TransactionRecord>,
     currencySymbol: String,
     currencyFormat: DecimalFormat,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isEnglish: Boolean = LocalIsEnglish.current
 ) {
     val typeGroups = remember(transactions) {
         val grandTotal = transactions.sumOf { it.amount }.coerceAtLeast(1.0)
@@ -405,7 +434,7 @@ fun CategoryAndTypeSummaryTable(
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Text(
-                text = "تحليل ملخص التقرير حسب نوع الحركة",
+                text = AppStrings.tr(isEnglish, "تحليل ملخص التقرير حسب نوع الحركة", "Summary Breakdown by Transaction Type"),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = PrimaryGreen
@@ -418,10 +447,10 @@ fun CategoryAndTypeSummaryTable(
                     .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
                     .padding(horizontal = 8.dp, vertical = 6.dp)
             ) {
-                Text("النوع", fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.8f))
-                Text("العدد", fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.weight(0.7f))
-                Text("النسبة", fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.weight(0.8f))
-                Text("الإجمالي", fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.weight(1.3f))
+                Text(AppStrings.tr(isEnglish, "النوع", "Type"), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.8f))
+                Text(AppStrings.tr(isEnglish, "العدد", "Count"), fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.weight(0.7f))
+                Text(AppStrings.tr(isEnglish, "النسبة", "Share"), fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.weight(0.8f))
+                Text(AppStrings.tr(isEnglish, "الإجمالي", "Total"), fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.weight(1.3f))
             }
 
             typeGroups.forEachIndexed { idx, (type, count, sumAndPct) ->
@@ -441,7 +470,7 @@ fun CategoryAndTypeSummaryTable(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(type.titleAr, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1.8f))
+                        Text(type.displayTitle(isEnglish), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1.8f))
                         Text("$count", fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(0.7f))
                         Text("${String.format(Locale.ENGLISH, "%.1f", pct)}%", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline, textAlign = TextAlign.Center, modifier = Modifier.weight(0.8f))
                         Text(
@@ -481,16 +510,18 @@ fun CompactPartyLedgerTable(
     currencyFormat: DecimalFormat,
     onRowClick: (TransactionRecord) -> Unit,
     onEditClick: (TransactionRecord) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    sortOrder: ReportSortOrder = ReportSortOrder.OLDEST,
+    isEnglish: Boolean = LocalIsEnglish.current
 ) {
     val dateFormat = remember { SimpleDateFormat("yy/MM/dd HH:mm", Locale.ENGLISH) }
     val scrollState = rememberScrollState()
     val isCustomer = party.type == PartyType.CUSTOMER
 
-    val rowsData = remember(transactions, party.id, party.type) {
+    val rowsData = remember(transactions, party.id, party.type, sortOrder, isEnglish) {
         val sorted = transactions.sortedWith(compareBy({ it.timestamp }, { it.id }))
         var runningBalance = 0.0
-        sorted.mapIndexed { idx, tx ->
+        val computed = sorted.mapIndexed { idx, tx ->
             var debit = 0.0
             var credit = 0.0
             if (isCustomer) {
@@ -543,11 +574,28 @@ fun CompactPartyLedgerTable(
                 }
             }
             val side = if (isCustomer) {
-                if (runningBalance >= 0) "عليه" else "له"
+                if (runningBalance >= 0) AppStrings.tr(isEnglish, "عليه", "Dr") else AppStrings.tr(isEnglish, "له", "Cr")
             } else {
-                if (runningBalance >= 0) "له" else "عليه"
+                if (runningBalance >= 0) AppStrings.tr(isEnglish, "له", "Cr") else AppStrings.tr(isEnglish, "عليه", "Dr")
             }
             CustomReportLedgerRow(idx + 1, tx, debit, credit, runningBalance) to side
+        }
+        when (sortOrder) {
+            ReportSortOrder.NEWEST -> computed.asReversed()
+            ReportSortOrder.OLDEST -> computed
+            ReportSortOrder.HIGHEST_AMOUNT -> computed.sortedByDescending { it.first.tx.amount }
+            ReportSortOrder.REFERENCE_ASC -> computed.sortedWith(
+                Comparator { a, b ->
+                    val refCmp = ReferenceNumberUtils.compareNatural(a.first.tx.referenceNumber, b.first.tx.referenceNumber, ascending = true)
+                    if (refCmp != 0) refCmp else a.first.tx.timestamp.compareTo(b.first.tx.timestamp)
+                }
+            )
+            ReportSortOrder.REFERENCE_DESC -> computed.sortedWith(
+                Comparator { a, b ->
+                    val refCmp = ReferenceNumberUtils.compareNatural(a.first.tx.referenceNumber, b.first.tx.referenceNumber, ascending = false)
+                    if (refCmp != 0) refCmp else b.first.tx.timestamp.compareTo(a.first.tx.timestamp)
+                }
+            )
         }
     }
 
@@ -572,15 +620,16 @@ fun CompactPartyLedgerTable(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TableHeaderCell("#", 38.dp, TextAlign.Center)
-                TableHeaderCell("التاريخ والوقت", 108.dp)
-                TableHeaderCell("النوع", 94.dp)
-                TableHeaderCell("الصندوق", 96.dp)
-                TableHeaderCell("البيان والتفاصيل", 170.dp)
-                TableHeaderCell("مدين (عليه)", 92.dp, TextAlign.End)
-                TableHeaderCell("دائن (له)", 92.dp, TextAlign.End)
-                TableHeaderCell("الرصيد التراكمي", 108.dp, TextAlign.End)
-                TableHeaderCell("الحالة", 54.dp, TextAlign.Center)
-                TableHeaderCell("تعديل", 48.dp, TextAlign.Center)
+                TableHeaderCell(AppStrings.referenceColumnHeader(isEnglish), 78.dp, TextAlign.Center)
+                TableHeaderCell(AppStrings.tr(isEnglish, "التاريخ والوقت", "Date & Time"), 108.dp)
+                TableHeaderCell(AppStrings.tr(isEnglish, "النوع", "Type"), 110.dp)
+                TableHeaderCell(AppStrings.tr(isEnglish, "الصندوق", "Cash Box"), 96.dp)
+                TableHeaderCell(AppStrings.tr(isEnglish, "البيان والتفاصيل", "Details"), 170.dp)
+                TableHeaderCell(AppStrings.tr(isEnglish, "مدين (عليه)", "Debit"), 92.dp, TextAlign.End)
+                TableHeaderCell(AppStrings.tr(isEnglish, "دائن (له)", "Credit"), 92.dp, TextAlign.End)
+                TableHeaderCell(AppStrings.tr(isEnglish, "الرصيد التراكمي", "Running Bal."), 108.dp, TextAlign.End)
+                TableHeaderCell(AppStrings.tr(isEnglish, "الحالة", "Side"), 54.dp, TextAlign.Center)
+                TableHeaderCell(AppStrings.tr(isEnglish, "تعديل", "Edit"), 48.dp, TextAlign.Center)
             }
 
             rowsData.forEachIndexed { idx, (item, side) ->
@@ -588,6 +637,8 @@ fun CompactPartyLedgerTable(
                 val rowBg = if (idx % 2 == 0) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f)
                 val boxName = tx.cashBoxId?.let { boxMap[it]?.name } ?: "-"
                 val txCurr = tx.currency.ifBlank { currencySymbol }
+                val refLabel = tx.referenceNumber.ifBlank { "-" }
+                val isDebitSideLabel = side == "عليه" || side == "Dr"
 
                 Row(
                     modifier = Modifier
@@ -596,10 +647,17 @@ fun CompactPartyLedgerTable(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TableBodyCell("${item.rowNumber}", 38.dp, color = MaterialTheme.colorScheme.outline, alignment = TextAlign.Center)
+                    TableBodyCell(
+                        text = refLabel,
+                        width = 78.dp,
+                        color = if (refLabel != "-") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                        fontWeight = if (refLabel != "-") FontWeight.Bold else FontWeight.Normal,
+                        alignment = TextAlign.Center
+                    )
                     TableBodyCell(dateFormat.format(Date(tx.timestamp)), 108.dp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TableBodyCell(tx.type.titleAr, 94.dp, fontWeight = FontWeight.Medium)
+                    TableBodyCell(tx.type.displayTitle(isEnglish), 110.dp, fontWeight = FontWeight.Medium)
                     TableBodyCell(boxName, 96.dp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TableBodyCell(tx.description.ifBlank { tx.type.titleAr }, 170.dp)
+                    TableBodyCell(tx.description.ifBlank { tx.type.displayTitle(isEnglish) }, 170.dp)
                     TableBodyCell(
                         text = if (item.debit > 0) "${currencyFormat.format(item.debit)} $txCurr" else "-",
                         width = 92.dp,
@@ -624,13 +682,13 @@ fun CompactPartyLedgerTable(
                     TableBodyCell(
                         text = side,
                         width = 54.dp,
-                        color = if (side == "عليه") MoneyIncomeGreen else MoneyExpenseRed,
+                        color = if (isDebitSideLabel) MoneyIncomeGreen else MoneyExpenseRed,
                         fontWeight = FontWeight.Bold,
                         alignment = TextAlign.Center
                     )
                     Box(modifier = Modifier.width(48.dp), contentAlignment = Alignment.Center) {
                         IconButton(onClick = { onEditClick(tx) }, modifier = Modifier.size(36.dp)) {
-                            Icon(Icons.Default.Edit, contentDescription = "تعديل العملية", tint = PrimaryGreen, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.Edit, contentDescription = AppStrings.tr(isEnglish, "تعديل العملية", "Edit Transaction"), tint = PrimaryGreen, modifier = Modifier.size(16.dp))
                         }
                     }
                 }
@@ -642,8 +700,8 @@ fun CompactPartyLedgerTable(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TableBodyCell(
-                    text = "إجمالي كشف الحساب (${rowsData.size} حركة)",
-                    width = 38.dp + 108.dp + 94.dp + 96.dp + 170.dp,
+                    text = AppStrings.tr(isEnglish, "إجمالي كشف الحساب (${rowsData.size} حركة)", "Statement Total (${rowsData.size} entries)"),
+                    width = 38.dp + 78.dp + 108.dp + 110.dp + 96.dp + 170.dp,
                     color = PrimaryGreen,
                     fontWeight = FontWeight.Bold,
                     alignment = TextAlign.Center
@@ -670,7 +728,11 @@ fun CompactPartyLedgerTable(
                     alignment = TextAlign.End
                 )
                 TableBodyCell(
-                    text = if (isCustomer) { if (party.balance >= 0) "عليه" else "له" } else { if (party.balance >= 0) "له" else "عليه" },
+                    text = if (isCustomer) {
+                        if (party.balance >= 0) AppStrings.tr(isEnglish, "عليه", "Dr") else AppStrings.tr(isEnglish, "له", "Cr")
+                    } else {
+                        if (party.balance >= 0) AppStrings.tr(isEnglish, "له", "Cr") else AppStrings.tr(isEnglish, "عليه", "Dr")
+                    },
                     width = 54.dp,
                     color = PrimaryGreen,
                     fontWeight = FontWeight.Bold,
@@ -694,7 +756,8 @@ fun CompactPartiesTrialBalanceTable(
     onOpenStatement: (Party) -> Unit,
     onWhatsApp: (Party) -> Unit,
     onExportExcel: (Party, List<TransactionRecord>) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isEnglish: Boolean = LocalIsEnglish.current
 ) {
     val scrollState = rememberScrollState()
 
@@ -746,15 +809,15 @@ fun CompactPartiesTrialBalanceTable(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TableHeaderCell("#", 38.dp, TextAlign.Center)
-                TableHeaderCell("اسم الطرف", 136.dp)
-                TableHeaderCell("الفئة", 64.dp, TextAlign.Center)
-                TableHeaderCell("الهاتف", 96.dp)
-                TableHeaderCell("حركات", 54.dp, TextAlign.Center)
-                TableHeaderCell("إجمالي مدين", 96.dp, TextAlign.End)
-                TableHeaderCell("إجمالي دائن", 96.dp, TextAlign.End)
-                TableHeaderCell("الرصيد الصافي", 102.dp, TextAlign.End)
-                TableHeaderCell("الحالة", 100.dp, TextAlign.Center)
-                TableHeaderCell("إجراءات", 108.dp, TextAlign.Center)
+                TableHeaderCell(AppStrings.tr(isEnglish, "اسم الطرف", "Party Name"), 136.dp)
+                TableHeaderCell(AppStrings.tr(isEnglish, "الفئة", "Type"), 72.dp, TextAlign.Center)
+                TableHeaderCell(AppStrings.tr(isEnglish, "الهاتف", "Phone"), 96.dp)
+                TableHeaderCell(AppStrings.tr(isEnglish, "حركات", "Entries"), 56.dp, TextAlign.Center)
+                TableHeaderCell(AppStrings.tr(isEnglish, "إجمالي مدين", "Total Debit"), 96.dp, TextAlign.End)
+                TableHeaderCell(AppStrings.tr(isEnglish, "إجمالي دائن", "Total Credit"), 96.dp, TextAlign.End)
+                TableHeaderCell(AppStrings.tr(isEnglish, "الرصيد الصافي", "Net Balance"), 102.dp, TextAlign.End)
+                TableHeaderCell(AppStrings.tr(isEnglish, "الحالة", "Status"), 112.dp, TextAlign.Center)
+                TableHeaderCell(AppStrings.tr(isEnglish, "إجراءات", "Actions"), 108.dp, TextAlign.Center)
             }
 
             computedRows.forEachIndexed { idx, (rowNum, party, details) ->
@@ -762,9 +825,9 @@ fun CompactPartiesTrialBalanceTable(
                 val isCustomer = party.type == PartyType.CUSTOMER
                 val rowBg = if (idx % 2 == 0) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f)
                 val statusLabel = when {
-                    party.balance > 0 -> if (isCustomer) "عليه (لنا)" else "له (علينا)"
-                    party.balance < 0 -> if (isCustomer) "له (دائن)" else "عليه (لنا)"
-                    else -> "خالص"
+                    party.balance > 0 -> if (isCustomer) AppStrings.tr(isEnglish, "عليه (لنا)", "Owes Us") else AppStrings.tr(isEnglish, "له (علينا)", "Owed To")
+                    party.balance < 0 -> if (isCustomer) AppStrings.tr(isEnglish, "له (دائن)", "Credit Bal.") else AppStrings.tr(isEnglish, "عليه (لنا)", "Owes Us")
+                    else -> AppStrings.tr(isEnglish, "خالص", "Settled")
                 }
                 val statusColor = when {
                     party.balance > 0 -> if (isCustomer) MoneyIncomeGreen else MoneyExpenseRed
@@ -781,14 +844,14 @@ fun CompactPartiesTrialBalanceTable(
                     TableBodyCell("$rowNum", 38.dp, color = MaterialTheme.colorScheme.outline, alignment = TextAlign.Center)
                     TableBodyCell(party.name, 136.dp, fontWeight = FontWeight.Bold)
                     TableBodyCell(
-                        text = if (isCustomer) "عميل" else "مورد",
-                        width = 64.dp,
+                        text = party.type.displayTitle(isEnglish),
+                        width = 72.dp,
                         color = if (isCustomer) PrimaryGreen else MoneyDebtBlue,
                         fontWeight = FontWeight.Bold,
                         alignment = TextAlign.Center
                     )
                     TableBodyCell(party.phone.ifBlank { "-" }, 96.dp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TableBodyCell("${partyTx.size}", 54.dp, alignment = TextAlign.Center)
+                    TableBodyCell("${partyTx.size}", 56.dp, alignment = TextAlign.Center)
                     TableBodyCell(
                         text = "${currencyFormat.format(partyDebit)} $currencySymbol",
                         width = 96.dp,
@@ -810,22 +873,22 @@ fun CompactPartiesTrialBalanceTable(
                         fontWeight = FontWeight.Bold,
                         alignment = TextAlign.End
                     )
-                    TableBodyCell(statusLabel, 100.dp, color = statusColor, fontWeight = FontWeight.Bold, alignment = TextAlign.Center)
+                    TableBodyCell(statusLabel, 112.dp, color = statusColor, fontWeight = FontWeight.Bold, alignment = TextAlign.Center)
                     Row(
                         modifier = Modifier.width(108.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         IconButton(onClick = { onOpenStatement(party) }, modifier = Modifier.size(34.dp)) {
-                            Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = "كشف حساب", tint = PrimaryGreen, modifier = Modifier.size(16.dp))
+                            Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = AppStrings.tr(isEnglish, "كشف حساب", "Account Statement"), tint = PrimaryGreen, modifier = Modifier.size(16.dp))
                         }
                         if (party.phone.isNotBlank()) {
                             IconButton(onClick = { onWhatsApp(party) }, modifier = Modifier.size(34.dp)) {
-                                Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = "واتساب", tint = Color(0xFF25D366), modifier = Modifier.size(16.dp))
+                                Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = AppStrings.tr(isEnglish, "واتساب", "WhatsApp"), tint = Color(0xFF25D366), modifier = Modifier.size(16.dp))
                             }
                         }
                         IconButton(onClick = { onExportExcel(party, partyTx) }, modifier = Modifier.size(34.dp)) {
-                            Icon(Icons.Default.TableChart, contentDescription = "إكسل", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.TableChart, contentDescription = AppStrings.tr(isEnglish, "إكسل", "Excel"), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                         }
                     }
                 }
@@ -837,8 +900,8 @@ fun CompactPartiesTrialBalanceTable(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TableBodyCell(
-                    text = "إجمالي حركة الأطراف (${computedRows.size})",
-                    width = 38.dp + 136.dp + 64.dp + 96.dp + 54.dp,
+                    text = AppStrings.tr(isEnglish, "إجمالي حركة الأطراف (${computedRows.size})", "Total Party Activity (${computedRows.size})"),
+                    width = 38.dp + 136.dp + 72.dp + 96.dp + 56.dp,
                     color = PrimaryGreen,
                     fontWeight = FontWeight.Bold,
                     alignment = TextAlign.Center
@@ -857,7 +920,7 @@ fun CompactPartiesTrialBalanceTable(
                     fontWeight = FontWeight.Bold,
                     alignment = TextAlign.End
                 )
-                TableBodyCell("", 102.dp + 100.dp + 108.dp)
+                TableBodyCell("", 102.dp + 112.dp + 108.dp)
             }
         }
     }

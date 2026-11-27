@@ -37,6 +37,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.data.model.Warehouse
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.theme.PrimaryGreen
 
 @Composable
@@ -51,6 +53,7 @@ fun AddEditWarehouseDialog(
         isDefault: Boolean
     ) -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     var name by remember { mutableStateOf(warehouseToEdit?.name ?: "") }
     var location by remember { mutableStateOf(warehouseToEdit?.location ?: "") }
     var managerName by remember { mutableStateOf(warehouseToEdit?.managerName ?: "") }
@@ -88,20 +91,24 @@ fun AddEditWarehouseDialog(
                         }
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = if (warehouseToEdit != null) "تعديل بيانات المخزن" else "إضافة مخزن / مستودع جديد",
+                            text = if (warehouseToEdit != null) {
+                                AppStrings.tr(isEnglish, "تعديل بيانات المخزن", "Edit Warehouse")
+                            } else {
+                                AppStrings.tr(isEnglish, "إضافة مخزن / مستودع جديد", "Add New Warehouse")
+                            },
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "إغلاق")
+                        Icon(Icons.Default.Close, contentDescription = AppStrings.tr(isEnglish, "إغلاق", "Close"))
                     }
                 }
 
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("اسم المخزن / المستودع *") },
+                    label = { Text(AppStrings.tr(isEnglish, "اسم المخزن / المستودع *", "Warehouse Name *")) },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
@@ -112,7 +119,7 @@ fun AddEditWarehouseDialog(
                 OutlinedTextField(
                     value = location,
                     onValueChange = { location = it },
-                    label = { Text("الموقع / الفرع (مثال: جدة، المنطقة الصناعية)") },
+                    label = { Text(AppStrings.tr(isEnglish, "الموقع / الفرع (مثال: جدة، المنطقة الصناعية)", "Location / Branch")) },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
@@ -123,7 +130,7 @@ fun AddEditWarehouseDialog(
                 OutlinedTextField(
                     value = managerName,
                     onValueChange = { managerName = it },
-                    label = { Text("أمين المخزن / المسؤول") },
+                    label = { Text(AppStrings.tr(isEnglish, "أمين المخزن / المسؤول", "Warehouse Manager")) },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -132,7 +139,7 @@ fun AddEditWarehouseDialog(
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
-                    label = { Text("ملاحظات") },
+                    label = { Text(AppStrings.tr(isEnglish, "ملاحظات", "Notes")) },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -143,9 +150,17 @@ fun AddEditWarehouseDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
-                        Text("تعيين كمخزن افتراضي رئيسي", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        Text("يُستخدم افتراضياً عند البيع والشراء السريع", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            AppStrings.tr(isEnglish, "تعيين كمخزن افتراضي رئيسي", "Set as Main Default Warehouse"),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
+                        Text(
+                            AppStrings.tr(isEnglish, "يُستخدم افتراضياً عند البيع والشراء السريع", "Used by default for quick sales and purchases"),
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.outline
+                        )
                     }
                     Switch(
                         checked = isDefault,
@@ -163,7 +178,7 @@ fun AddEditWarehouseDialog(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text("إلغاء")
+                        Text(AppStrings.tr(isEnglish, "إلغاء", "Cancel"))
                     }
 
                     Button(
@@ -179,7 +194,14 @@ fun AddEditWarehouseDialog(
                             .testTag("save_warehouse_button"),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text(if (warehouseToEdit != null) "حفظ التعديلات" else "إنشاء المخزن", fontWeight = FontWeight.Bold)
+                        Text(
+                            text = if (warehouseToEdit != null) {
+                                AppStrings.tr(isEnglish, "حفظ التعديلات", "Save Changes")
+                            } else {
+                                AppStrings.tr(isEnglish, "إنشاء المخزن", "Create Warehouse")
+                            },
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }

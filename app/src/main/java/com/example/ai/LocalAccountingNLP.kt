@@ -1,6 +1,7 @@
 package com.example.ai
 
 import com.example.data.model.PartyType
+import com.example.data.model.ReferenceNumberUtils
 import com.example.data.model.TransactionType
 import java.util.regex.Pattern
 
@@ -57,7 +58,11 @@ data class ParsedAccountingIntent(
     val filterPartyTypeOnly: PartyType? = null,
     val targetTxTypes: List<TransactionType> = emptyList(),
     val voucherNumberFilter: Long? = null,
-    val searchKeyword: String? = null
+    val searchKeyword: String? = null,
+    // Paper reference number fields
+    val referenceNumber: String = "",
+    val referenceFilter: String? = null,
+    val hasReferenceOnly: Boolean = false
 )
 
 object LocalAccountingNLP {
@@ -122,7 +127,12 @@ object LocalAccountingNLP {
         }
 
         val dateInfo = ArabicDateParser.extractDateInfo(text)
-        val textForExtraction = dateInfo.strippedText.ifBlank { text }
+        val rawDateStripped = dateInfo.strippedText.ifBlank { text }
+        val extractedPaperRef = ReferenceNumberUtils.extractReferenceNumber(rawDateStripped).orEmpty()
+        val normalizedPaperRef = ReferenceNumberUtils.normalizeReference(extractedPaperRef)
+        val textForExtraction = stripReferencePhrases(rawDateStripped).ifBlank { rawDateStripped }
+        val refOnlyFlag = ReferenceNumberUtils.hasReferenceOnlyKeyword(lowerText)
+        val refSortOrder = ReferenceNumberUtils.detectReferenceSortOrder(lowerText)
         val amount = extractAmount(textForExtraction)
         val extractedCurrency = extractCurrency(textForExtraction).ifBlank { defaultCurrencySymbol }
 
@@ -144,7 +154,9 @@ object LocalAccountingNLP {
                 "حركة صندوق", "تصدير", "أظهر", "اظهر", "بين لي", "وضح لي", "ابحث",
                 "استعلام", "استخرج", "تفاصيل ",
                 "report", "statement", "summary", "voucher", "vouchers",
-                "inventory movement", "stock movement", "product movement"
+                "receipt voucher", "payment voucher", "receipts", "payments",
+                "inventory movement", "stock movement", "product movement",
+                "paper ref", "with reference", "sorted by reference", "sort by reference", "sort by ref"
             )
         )
 
@@ -272,7 +284,7 @@ object LocalAccountingNLP {
         val extractedVoucherNum = extractVoucherNumber(text)
         val isCreateVoucherImperative = matchesAny(
             lowerText,
-            listOf("سجل سند", "سجل لي سند", "أضف سند", "اضف سند", "اعمل سند", "أنشئ سند", "انشئ سند", "حرر سند")
+            listOf("سجل سند", "سجل لي سند", "أضف سند", "اضف سند", "اعمل سند", "أنشئ سند", "انشئ سند", "حرر سند", "create voucher", "record voucher")
         ) && amount > 0 && extractedVoucherNum == null
         val isVoucherReportRequest = !isCreateVoucherImperative && (
             extractedVoucherNum != null ||
@@ -282,7 +294,8 @@ object LocalAccountingNLP {
                         "سندات", "السندات", "سجل السندات", "دفتر السندات", "دفتر اليومية",
                         "سجل اليومية", "قيود اليومية", "إيصالات", "ايصالات", "الإيصالات", "الايصالات",
                         "مقبوضات", "المقبوضات", "مدفوعات", "المدفوعات",
-                        "vouchers", "voucher report", "receipts report", "payments report"
+                        "vouchers", "voucher report", "receipts report", "payments report",
+                        "receipt voucher", "payment voucher"
                     )
                 ) ||
                 (matchesAny(lowerText, listOf("سند", "إيصال", "ايصال", "voucher")) && isReadOnlyQuerySignal)
@@ -397,6 +410,7 @@ object LocalAccountingNLP {
                     val matchedCat = availableCategories.firstOrNull { lowerText.contains(it.lowercase()) }
                         ?: extractSpecificExpenseKeyword(lowerText, availableCategories)
                     val keyword = if (extractedVoucherNum == null &&
+                        normalizedPaperRef.isBlank() &&
                         requestedTypes.isEmpty() &&
                         matchedKnownParty.isNullOrBlank() &&
                         extractedBox.isNullOrBlank() &&
@@ -418,7 +432,9 @@ object LocalAccountingNLP {
                         reportStartDateMillis = reportDateRange.startMillis,
                         reportEndDateMillis = reportDateRange.endMillis,
                         reportDateRangeLabel = reportDateRange.label,
-                        sortBy = if (minAmountFilter != null) "HIGHEST" else "NEWEST",
+                        sortBy = refSortOrder ?: if (minAmountFilter != null) "HIGHEST" else "NEWEST",
+                        referenceFilter = normalizedPaperRef.ifBlank { null },
+                        hasReferenceOnly = refOnlyFlag || normalizedPaperRef.isNotBlank(),
                         replyMessage = "تقرير السندات التفصيلي"
                     )
                 }
@@ -434,10 +450,10 @@ object LocalAccountingNLP {
                     )
                 }
 
-                matchesAny(lowerText, listOf("مبيعات", "مشتريات", "فواتير", "فاتورة", "sales", "purchases", "invoices")) &&
+                matchesAny(lowerText, listOf("مبيعات", "مشتريات", "فواتير", "فاتورة", "sales", "purchases", "invoices", "invoice")) &&
                     !matchesAny(lowerText, listOf("كشف حساب")) -> {
                     val isCreditFlag = when {
-                        matchesAny(lowerText, listOf("آجل", "اجل", "غير مدفوعة", "متبقي")) -> false
+                        matchesAny(lowerText, listOf("آجل", "اجل", "غير مدفوعة", "متبقي", "credit")) -> false
                         matchesAny(lowerText, listOf("نقد", "نقدي", "نقدية", "نقداً", "نقدا", "كاش", "cash")) -> true
                         else -> null
                     }
@@ -451,6 +467,9 @@ object LocalAccountingNLP {
                         reportStartDateMillis = reportDateRange.startMillis,
                         reportEndDateMillis = reportDateRange.endMillis,
                         reportDateRangeLabel = reportDateRange.label,
+                        sortBy = refSortOrder ?: "NEWEST",
+                        referenceFilter = normalizedPaperRef.ifBlank { null },
+                        hasReferenceOnly = refOnlyFlag || normalizedPaperRef.isNotBlank(),
                         replyMessage = "تقرير المبيعات والمشتريات التفصيلي"
                     )
                 }
@@ -556,17 +575,19 @@ object LocalAccountingNLP {
                     )
                 }
 
-                minAmountFilter != null || maxAmountFilter != null -> {
+                minAmountFilter != null || maxAmountFilter != null || normalizedPaperRef.isNotBlank() || refOnlyFlag || refSortOrder != null -> {
                     return ParsedAccountingIntent(
                         action = "REPORT",
-                        reportType = "CUSTOM_LEDGER",
+                        reportType = if (normalizedPaperRef.isNotBlank() || refOnlyFlag) "VOUCHERS" else "CUSTOM_LEDGER",
                         cashBoxName = extractedBox,
                         reportStartDateMillis = reportDateRange.startMillis,
                         reportEndDateMillis = reportDateRange.endMillis,
                         reportDateRangeLabel = reportDateRange.label,
                         minAmount = minAmountFilter,
                         maxAmount = maxAmountFilter,
-                        sortBy = if (minAmountFilter != null) "HIGHEST" else "NEWEST",
+                        sortBy = refSortOrder ?: if (minAmountFilter != null) "HIGHEST" else "NEWEST",
+                        referenceFilter = normalizedPaperRef.ifBlank { null },
+                        hasReferenceOnly = refOnlyFlag || normalizedPaperRef.isNotBlank(),
                         replyMessage = "تقرير العمليات المخصص حسب الفلاتر"
                     )
                 }
@@ -578,6 +599,7 @@ object LocalAccountingNLP {
                         reportStartDateMillis = reportDateRange.startMillis,
                         reportEndDateMillis = reportDateRange.endMillis,
                         reportDateRangeLabel = reportDateRange.label,
+                        sortBy = refSortOrder,
                         replyMessage = "تقرير حركة وملخص اليوم التنفيذي"
                     )
                 }
@@ -585,11 +607,12 @@ object LocalAccountingNLP {
                 else -> {
                     val pName = matchedKnownParty ?: extractPartyNameFromReportQuery(reportTextClean)
                         .takeIf { it.isNotBlank() && it !in listOf("الشامل", "العام", "المالي", "اليومي", "الأسبوعي", "الشهري", "مفصل", "تفصيلي", "كامل", "احترافي") }
-                    val extractedKeyword = if (pName == null && extractedBox == null) {
+                    val extractedKeyword = if (pName == null && extractedBox == null && normalizedPaperRef.isBlank()) {
                         extractSearchKeywordFromQuery(reportTextClean)
                     } else null
                     val reportKind = when {
                         pName != null -> "PARTY"
+                        normalizedPaperRef.isNotBlank() || refOnlyFlag -> "VOUCHERS"
                         !extractedKeyword.isNullOrBlank() -> "CUSTOM_LEDGER"
                         else -> "PERIOD_SUMMARY"
                     }
@@ -604,6 +627,9 @@ object LocalAccountingNLP {
                         reportStartDateMillis = reportDateRange.startMillis,
                         reportEndDateMillis = reportDateRange.endMillis,
                         reportDateRangeLabel = reportDateRange.label,
+                        sortBy = refSortOrder,
+                        referenceFilter = normalizedPaperRef.ifBlank { null },
+                        hasReferenceOnly = refOnlyFlag || normalizedPaperRef.isNotBlank(),
                         replyMessage = when {
                             pName != null -> "كشف حساب $pName"
                             !extractedKeyword.isNullOrBlank() -> "تقرير مفصل عن [$extractedKeyword]"
@@ -857,8 +883,10 @@ object LocalAccountingNLP {
 
                 val partyName = if (isSale) {
                     extractPartyName(textForExtraction, listOf("للعميل", "إلى العميل", "الى العميل", "على العميل", "لـ", "على", "للزبون"))
+                        .ifBlank { extractEnglishPartyName(textForExtraction, listOf("to customer", "to client", "to")) }
                 } else {
                     extractPartyName(textForExtraction, listOf("من المورد", "للمورد", "من شركة", "من"))
+                        .ifBlank { extractEnglishPartyName(textForExtraction, listOf("from supplier", "from")) }
                 }.takeIf { it.isNotBlank() && it != whName }
 
                 val baseItems = if (parsedItems.isNotEmpty()) {
@@ -876,7 +904,7 @@ object LocalAccountingNLP {
                 val finalItems = if (baseItems.size == 1 && baseItems[0].unitPrice == null) {
                     val trailingUnitPrice = extractNumberAfterKeywords(
                         textForExtraction,
-                        listOf("بسعر الوحدة", "سعر الوحدة", "بسعر الحبة", "سعر الحبة", "بسعر", "سعر")
+                        listOf("بسعر الوحدة", "سعر الوحدة", "بسعر الحبة", "سعر الحبة", "بسعر", "سعر", "at price", "unit price", "price", "at", "@")
                     )
                     if (trailingUnitPrice != null) {
                         listOf(baseItems[0].copy(unitPrice = trailingUnitPrice))
@@ -904,7 +932,8 @@ object LocalAccountingNLP {
                         description = text,
                         replyMessage = if (isSale) "تسجيل فاتورة مبيعات" else "تسجيل فاتورة مشتريات",
                         transactionDateMillis = dateInfo.timestampMillis,
-                        transactionDateLabel = dateInfo.formattedLabel
+                        transactionDateLabel = dateInfo.formattedLabel,
+                        referenceNumber = normalizedPaperRef
                     )
                 }
             }
@@ -1162,7 +1191,8 @@ object LocalAccountingNLP {
                 description = if (desc.isNotBlank()) desc else "Expense / مصروف",
                 replyMessage = "تم تسجيل مصروف بقيمة $amount $extractedCurrency ($desc) في بند [$predictedCat] من $defaultCashBoxName",
                 transactionDateMillis = dateInfo.timestampMillis,
-                transactionDateLabel = dateInfo.formattedLabel
+                transactionDateLabel = dateInfo.formattedLabel,
+                referenceNumber = normalizedPaperRef
             )
         }
 
@@ -1179,7 +1209,8 @@ object LocalAccountingNLP {
                 description = "Payment to supplier $party",
                 replyMessage = "Recorded payment of $amount $extractedCurrency to supplier $party / تم تسجيل سند صرف لمورد $party",
                 transactionDateMillis = dateInfo.timestampMillis,
-                transactionDateLabel = dateInfo.formattedLabel
+                transactionDateLabel = dateInfo.formattedLabel,
+                referenceNumber = normalizedPaperRef
             )
         }
 
@@ -1198,7 +1229,8 @@ object LocalAccountingNLP {
                 description = "Receipt from customer $party",
                 replyMessage = "Recorded receipt of $amount $extractedCurrency from $party / تم تسجيل سند قبض من العميل $party",
                 transactionDateMillis = dateInfo.timestampMillis,
-                transactionDateLabel = dateInfo.formattedLabel
+                transactionDateLabel = dateInfo.formattedLabel,
+                referenceNumber = normalizedPaperRef
             )
         }
 
@@ -1215,7 +1247,8 @@ object LocalAccountingNLP {
                 description = "Loan/Debit to $party",
                 replyMessage = "Recorded new debt of $amount $extractedCurrency on $party (receivable) / تم قيد دين على $party",
                 transactionDateMillis = dateInfo.timestampMillis,
-                transactionDateLabel = dateInfo.formattedLabel
+                transactionDateLabel = dateInfo.formattedLabel,
+                referenceNumber = normalizedPaperRef
             )
         }
 
@@ -1232,7 +1265,8 @@ object LocalAccountingNLP {
                 description = "Debt from supplier $party",
                 replyMessage = "Recorded new payable of $amount $extractedCurrency from $party / تم تسجيل التزام مالي لـ $party",
                 transactionDateMillis = dateInfo.timestampMillis,
-                transactionDateLabel = dateInfo.formattedLabel
+                transactionDateLabel = dateInfo.formattedLabel,
+                referenceNumber = normalizedPaperRef
             )
         }
 
@@ -1246,7 +1280,8 @@ object LocalAccountingNLP {
                 description = "Income / Salary / إيراد",
                 replyMessage = "Recorded income of $amount $extractedCurrency in $defaultCashBoxName / تم تسجيل إيراد $amount في $defaultCashBoxName",
                 transactionDateMillis = dateInfo.timestampMillis,
-                transactionDateLabel = dateInfo.formattedLabel
+                transactionDateLabel = dateInfo.formattedLabel,
+                referenceNumber = normalizedPaperRef
             )
         }
 
@@ -1260,7 +1295,8 @@ object LocalAccountingNLP {
                 description = "Transfer between cash boxes",
                 replyMessage = "Transferred $amount $extractedCurrency between cash boxes / تم تحويل المبلغ بين الصناديق",
                 transactionDateMillis = dateInfo.timestampMillis,
-                transactionDateLabel = dateInfo.formattedLabel
+                transactionDateLabel = dateInfo.formattedLabel,
+                referenceNumber = normalizedPaperRef
             )
         }
 
@@ -1282,7 +1318,8 @@ object LocalAccountingNLP {
                 description = note.ifBlank { "قبض نقدي من $party" },
                 replyMessage = "تم تسجيل سند قبض بقيمة $amount $extractedCurrency من $party في $defaultCashBoxName بنجاح",
                 transactionDateMillis = dateInfo.timestampMillis,
-                transactionDateLabel = dateInfo.formattedLabel
+                transactionDateLabel = dateInfo.formattedLabel,
+                referenceNumber = normalizedPaperRef
             )
         }
 
@@ -1302,7 +1339,8 @@ object LocalAccountingNLP {
                 description = note.ifBlank { "سداد نقدي للمورد $party" },
                 replyMessage = "تم تسجيل سداد نقدي بقيمة $amount $extractedCurrency للمورد $party من $defaultCashBoxName بنجاح",
                 transactionDateMillis = dateInfo.timestampMillis,
-                transactionDateLabel = dateInfo.formattedLabel
+                transactionDateLabel = dateInfo.formattedLabel,
+                referenceNumber = normalizedPaperRef
             )
         }
 
@@ -1320,7 +1358,8 @@ object LocalAccountingNLP {
                 description = note.ifBlank { "دين/مبيعات آجل على $party" },
                 replyMessage = "تم قيد دين جديد على العميل $party بمبلغ $amount $extractedCurrency (ما لك عنده)",
                 transactionDateMillis = dateInfo.timestampMillis,
-                transactionDateLabel = dateInfo.formattedLabel
+                transactionDateLabel = dateInfo.formattedLabel,
+                referenceNumber = normalizedPaperRef
             )
         }
 
@@ -1338,7 +1377,8 @@ object LocalAccountingNLP {
                 description = note.ifBlank { "دين جديد/مشتريات آجل من $party" },
                 replyMessage = "تم تسجيل التزام مالي جديد للمورد $party بمبلغ $amount $extractedCurrency (ما عليك له)",
                 transactionDateMillis = dateInfo.timestampMillis,
-                transactionDateLabel = dateInfo.formattedLabel
+                transactionDateLabel = dateInfo.formattedLabel,
+                referenceNumber = normalizedPaperRef
             )
         }
 
@@ -1352,7 +1392,8 @@ object LocalAccountingNLP {
                 description = "تحويل نقدي بين الصناديق",
                 replyMessage = "تم تحويل مبلغ $amount $extractedCurrency بين الصناديق بنجاح",
                 transactionDateMillis = dateInfo.timestampMillis,
-                transactionDateLabel = dateInfo.formattedLabel
+                transactionDateLabel = dateInfo.formattedLabel,
+                referenceNumber = normalizedPaperRef
             )
         }
 
@@ -1373,7 +1414,8 @@ object LocalAccountingNLP {
                 description = if (desc.isNotBlank()) desc else "مصروف ($predictedCat)",
                 replyMessage = "تم تسجيل مصروف بقيمة $amount $extractedCurrency في بند [$predictedCat] من $defaultCashBoxName",
                 transactionDateMillis = dateInfo.timestampMillis,
-                transactionDateLabel = dateInfo.formattedLabel
+                transactionDateLabel = dateInfo.formattedLabel,
+                referenceNumber = normalizedPaperRef
             )
         }
 
@@ -1391,7 +1433,8 @@ object LocalAccountingNLP {
                 description = if (desc.isNotBlank()) desc else "إيراد إضافي",
                 replyMessage = "تم تسجيل إيراد نقدي بقيمة $amount $extractedCurrency في $defaultCashBoxName",
                 transactionDateMillis = dateInfo.timestampMillis,
-                transactionDateLabel = dateInfo.formattedLabel
+                transactionDateLabel = dateInfo.formattedLabel,
+                referenceNumber = normalizedPaperRef
             )
         }
 
@@ -1454,31 +1497,33 @@ object LocalAccountingNLP {
             !matchedKnownWh.isNullOrBlank() || !matchedKnownProduct.isNullOrBlank() ||
             availableCategories.any { lowerText.contains(it.lowercase()) }
 
-        val fallbackSearchKeyword = if (hasInquiryTrigger) extractSearchKeywordFromQuery(reportTextClean) else null
+        val fallbackSearchKeyword = if (hasInquiryTrigger && normalizedPaperRef.isBlank()) extractSearchKeywordFromQuery(reportTextClean) else null
 
-        if (hasInquiryTrigger && (hasAccountingDomainNoun || !fallbackSearchKeyword.isNullOrBlank())) {
+        if (hasInquiryTrigger && (hasAccountingDomainNoun || !fallbackSearchKeyword.isNullOrBlank() || normalizedPaperRef.isNotBlank() || refOnlyFlag)) {
             val voucherTypesInFallback = detectRequestedVoucherTypes(lowerText)
             val isVoucherInFallback = extractedVoucherNum != null ||
                 voucherTypesInFallback.isNotEmpty() ||
-                matchesAny(lowerText, listOf("سند", "سندات", "إيصال", "ايصال", "إيصالات", "ايصالات", "مقبوضات", "مدفوعات", "يومية", "دفتر", "voucher"))
+                normalizedPaperRef.isNotBlank() ||
+                refOnlyFlag ||
+                matchesAny(lowerText, listOf("سند", "سندات", "إيصال", "ايصال", "إيصالات", "ايصالات", "مقبوضات", "مدفوعات", "يومية", "دفتر", "voucher", "vouchers"))
             val inferredReportType = when {
                 isComprehensiveMultiDomain -> "PERIOD_SUMMARY"
                 isVoucherInFallback -> "VOUCHERS"
                 mentionsProductOrCategory && mentionsPartyRoleOrEntity -> "PRODUCT_PARTY_MOVEMENTS"
                 matchesAny(lowerText, listOf("حركة المخزون", "حركة المخازن", "حركة المستودع", "حركات المخزون", "حركة الصنف", "حركة صنف", "تحويلات المخازن")) -> "INVENTORY_MOVEMENTS"
-                matchesAny(lowerText, listOf("مخزون", "مخازن", "مستودع", "نواقص", "جرد")) -> "INVENTORY"
-                matchesAny(lowerText, listOf("أرباح", "ارباح", "خسائر", "صافي الربح", "قائمة الدخل")) -> "PROFIT_LOSS"
-                matchesAny(lowerText, listOf("مبيعات", "مشتريات", "فواتير", "فاتورة")) -> "SALES_PURCHASES_DETAILED"
-                matchesAny(lowerText, listOf("مصروف", "مصروفات", "مصاريف", "ميزانية")) -> "EXPENSE_ANALYSIS"
+                matchesAny(lowerText, listOf("مخزون", "مخازن", "مستودع", "نواقص", "جرد", "inventory", "stock")) -> "INVENTORY"
+                matchesAny(lowerText, listOf("أرباح", "ارباح", "خسائر", "صافي الربح", "قائمة الدخل", "profit", "income statement")) -> "PROFIT_LOSS"
+                matchesAny(lowerText, listOf("مبيعات", "مشتريات", "فواتير", "فاتورة", "sales", "purchase", "invoice")) -> "SALES_PURCHASES_DETAILED"
+                matchesAny(lowerText, listOf("مصروف", "مصروفات", "مصاريف", "ميزانية", "expense")) -> "EXPENSE_ANALYSIS"
                 !matchedKnownParty.isNullOrBlank() -> "PARTY"
-                matchesAny(lowerText, listOf("عميل", "عملاء", "مورد", "موردين", "ديون", "ذمم", "مستحقات", "التزامات")) -> "PARTIES_TRIAL_BALANCE"
-                !matchedKnownBox.isNullOrBlank() || matchesAny(lowerText, listOf("صندوق", "صناديق", "خزينة", "بنك", "سيولة", "أموال", "اموال", "نقد")) -> "CASH"
+                matchesAny(lowerText, listOf("عميل", "عملاء", "مورد", "موردين", "ديون", "ذمم", "مستحقات", "التزامات", "customer", "supplier", "debt")) -> "PARTIES_TRIAL_BALANCE"
+                !matchedKnownBox.isNullOrBlank() || matchesAny(lowerText, listOf("صندوق", "صناديق", "خزينة", "بنك", "سيولة", "أموال", "اموال", "نقد", "cash", "bank")) -> "CASH"
                 minAmountFilter != null || maxAmountFilter != null || !fallbackSearchKeyword.isNullOrBlank() -> "CUSTOM_LEDGER"
                 else -> "PERIOD_SUMMARY"
             }
             val inferredPartyType = when {
-                matchesAny(lowerText, listOf("عملاء", "العملاء", "عميل")) && !matchesAny(lowerText, listOf("مورد", "موردين", "الموردين")) -> PartyType.CUSTOMER
-                matchesAny(lowerText, listOf("مورد", "موردين", "الموردين")) && !matchesAny(lowerText, listOf("عميل", "عملاء", "العملاء")) -> PartyType.SUPPLIER
+                matchesAny(lowerText, listOf("عملاء", "العملاء", "عميل", "customer")) && !matchesAny(lowerText, listOf("مورد", "موردين", "الموردين", "supplier")) -> PartyType.CUSTOMER
+                matchesAny(lowerText, listOf("مورد", "موردين", "الموردين", "supplier")) && !matchesAny(lowerText, listOf("عميل", "عملاء", "العملاء", "customer")) -> PartyType.SUPPLIER
                 else -> null
             }
             val inferredCat = availableCategories.firstOrNull { lowerText.contains(it.lowercase()) }
@@ -1492,7 +1537,7 @@ object LocalAccountingNLP {
                 category = inferredCat,
                 productItems = if (!matchedKnownProduct.isNullOrBlank()) listOf(ParsedInvoiceItem(matchedKnownProduct)) else emptyList(),
                 filterPartyTypeOnly = inferredPartyType,
-                filterLowStockOnly = matchesAny(lowerText, listOf("نواقص", "ناقصة", "ناقص", "منخفض", "نافد")),
+                filterLowStockOnly = matchesAny(lowerText, listOf("نواقص", "ناقصة", "ناقص", "منخفض", "نافد", "low stock")),
                 targetTxTypes = voucherTypesInFallback,
                 voucherNumberFilter = extractedVoucherNum,
                 searchKeyword = if (inferredReportType == "CUSTOM_LEDGER" && matchedKnownParty == null && matchedKnownBox == null && inferredCat.isBlank()) fallbackSearchKeyword else null,
@@ -1501,6 +1546,9 @@ object LocalAccountingNLP {
                 reportStartDateMillis = reportDateRange.startMillis,
                 reportEndDateMillis = reportDateRange.endMillis,
                 reportDateRangeLabel = reportDateRange.label,
+                sortBy = refSortOrder,
+                referenceFilter = normalizedPaperRef.ifBlank { null },
+                hasReferenceOnly = refOnlyFlag || normalizedPaperRef.isNotBlank(),
                 replyMessage = "تقرير تحليلي وفق استفسارك"
             )
         }
@@ -1519,7 +1567,7 @@ object LocalAccountingNLP {
         val norm = normalizeArabicDigits(text)
         // Strip leading verb and trailing party / warehouse / payment clauses for cleaner item segmentation
         var core = norm
-            .replace(Regex("^(فاتورة مبيعات|فاتورة بيع|فاتورة مشتريات|فاتورة شراء|مبيعات|مشتريات|توريد|بعت|بيع|اشتريت|شراء|شريت|sold|bought|purchase|sale)\\s*:?\\s*", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("^(فاتورة مبيعات|فاتورة بيع|فاتورة مشتريات|فاتورة شراء|مبيعات|مشتريات|توريد|بعت|بيع|اشتريت|شراء|شريت|sale invoice|purchase invoice|sold|bought|purchase|sale)\\s*:?\\s*", RegexOption.IGNORE_CASE), "")
             .replace(Regex("^(?:للعميل|إلى العميل|الى العميل|على العميل|من المورد|للمورد|في مخزن|من مخزن|إلى مخزن|الى مخزن|في مستودع|من مستودع)\\s+(?:[^\\d\\n]+?(?=\\s+\\d|\\s+بسعر|\\s+سعر|$))\\s*"), "")
             .trim()
 
@@ -1528,7 +1576,8 @@ object LocalAccountingNLP {
             " للعميل ", " إلى العميل ", " الى العميل ", " من المورد ", " للمورد ",
             " من مخزن ", " إلى مخزن ", " الى مخزن ", " في مخزن ", " لمخزن ", " للمخزن ",
             " من مستودع ", " إلى مستودع ", " الى مستودع ", " في مستودع ", " لمستودع ", " للمستودع ",
-            " من صندوق ", " في صندوق ", " دفع منها ", " المدفوع ", " بخصم "
+            " من صندوق ", " في صندوق ", " دفع منها ", " المدفوع ", " بخصم ",
+            " to customer ", " to client ", " to ", " from supplier ", " from ", " warehouse ", " ref "
         )
         var cutIdx = core.length
         for (marker in tailMarkers) {
@@ -1560,10 +1609,10 @@ object LocalAccountingNLP {
 
         if (cleanSeg.isBlank()) return null
 
-        // Check for explicit unit price marker: "بسعر X" or "سعر X" or "بـ X" or "ب X" or "@ X"
+        // Check for explicit unit price marker: "بسعر X" or "سعر X" or "بـ X" or "ب X" or "@ X" or "price X"
         var explicitPrice: Double? = null
         var isTotalAmountMarker = false
-        val priceRegex = Regex("(?:بسعر|سعر الحبة|سعر الوحدة|سعر|بـ|ب|بقيمة|بإجمالي|بمبلغ|@)\\s*(\\d+(?:\\.\\d+)?)")
+        val priceRegex = Regex("(?:بسعر|سعر الحبة|سعر الوحدة|سعر|بـ|ب|بقيمة|بإجمالي|بمبلغ|unit price|at price|price|at|@)\\s*(\\d+(?:\\.\\d+)?)", RegexOption.IGNORE_CASE)
         val priceMatch = priceRegex.find(cleanSeg)
         var nameAndQtyPart = cleanSeg
         if (priceMatch != null) {
@@ -1833,7 +1882,11 @@ object LocalAccountingNLP {
                 val words = after.split(Regex("\\s+")).filter { it.isNotBlank() }
                 val cleanWords = mutableListOf<String>()
                 for (w in words) {
-                    if (w.matches(Regex(".*\\d.*")) || w.lowercase() in listOf("dollars", "usd", "cash", "box", "bank", "yesterday", "today", "date")) {
+                    if (w.matches(Regex(".*\\d.*")) || w.lowercase() in listOf(
+                            "dollars", "usd", "sar", "cash", "credit", "box", "bank",
+                            "yesterday", "today", "date", "ref", "reference", "at", "price", "from", "warehouse"
+                        )
+                    ) {
                         break
                     }
                     cleanWords.add(w)
@@ -2032,38 +2085,54 @@ object LocalAccountingNLP {
             lowerText,
             listOf(
                 "كل السندات", "جميع السندات", "كافة السندات", "تقرير السندات الشامل",
-                "سجل السندات الكامل", "تقرير السندات (قبض وصرف)", "(قبض وصرف)"
+                "سجل السندات الكامل", "تقرير السندات (قبض وصرف)", "(قبض وصرف)",
+                "all vouchers", "vouchers register"
             )
         )
         if (isAllExplicit) return emptyList()
 
-        if (matchesAny(lowerText, listOf("قبض", "مقبوضات", "تحصيل", "إيراد", "ايراد", "إيرادات", "ايرادات", "receipt"))) {
+        if (matchesAny(lowerText, listOf("قبض", "مقبوضات", "تحصيل", "إيراد", "ايراد", "إيرادات", "ايرادات", "receipt", "receipts"))) {
             types.add(TransactionType.CUSTOMER_RECEIPT)
             types.add(TransactionType.INCOME)
         }
-        if (matchesAny(lowerText, listOf("صرف", "مدفوعات", "سداد", "مصروفات", "مصاريف", "payment"))) {
+        if (matchesAny(lowerText, listOf("صرف", "مدفوعات", "سداد", "مصروفات", "مصاريف", "payment", "payments", "expense", "expenses"))) {
             types.add(TransactionType.SUPPLIER_PAYMENT)
             types.add(TransactionType.EXPENSE)
         }
-        if (matchesAny(lowerText, listOf("سندات القيد", "سند قيد", "القيود الآجلة", "الآجل", "آجل", "قيد آجل", "ديون آجلة"))) {
+        if (matchesAny(lowerText, listOf("سندات القيد", "سند قيد", "القيود الآجلة", "الآجل", "آجل", "قيد آجل", "ديون آجلة", "credit debit", "receivable", "payable"))) {
             types.add(TransactionType.CUSTOMER_NEW_DEBIT)
             types.add(TransactionType.SUPPLIER_NEW_CREDIT)
         }
-        if (matchesAny(lowerText, listOf("تحويل", "تحويلات"))) {
+        if (matchesAny(lowerText, listOf("تحويل", "تحويلات", "transfer", "transfers"))) {
             types.add(TransactionType.TRANSFER)
         }
-        if (matchesAny(lowerText, listOf("تسوية", "تسويات"))) {
+        if (matchesAny(lowerText, listOf("تسوية", "تسويات", "settlement", "settlements"))) {
             types.add(TransactionType.SETTLEMENT)
         }
-        if (matchesAny(lowerText, listOf("فواتير", "مبيعات", "مشتريات"))) {
-            if (lowerText.contains("مبيعات")) types.add(TransactionType.PRODUCT_SALE)
-            if (lowerText.contains("مشتريات")) types.add(TransactionType.PRODUCT_PURCHASE)
-            if (!lowerText.contains("مبيعات") && !lowerText.contains("مشتريات")) {
+        if (matchesAny(lowerText, listOf("فواتير", "مبيعات", "مشتريات", "invoice", "invoices", "sales", "purchase", "purchases"))) {
+            if (lowerText.contains("مبيعات") || lowerText.contains("sale")) types.add(TransactionType.PRODUCT_SALE)
+            if (lowerText.contains("مشتريات") || lowerText.contains("purchase")) types.add(TransactionType.PRODUCT_PURCHASE)
+            if (!lowerText.contains("مبيعات") && !lowerText.contains("مشتريات") && !lowerText.contains("sale") && !lowerText.contains("purchase")) {
                 types.add(TransactionType.PRODUCT_SALE)
                 types.add(TransactionType.PRODUCT_PURCHASE)
             }
         }
         return types.toList()
+    }
+
+    private fun stripReferencePhrases(rawText: String): String {
+        val norm = normalizeArabicDigits(rawText)
+        return norm
+            .replace(
+                Regex("""(?:رقم\s*المرجع|مرجع\s*رقمي|مرجع\s*ورقي|المرجع\s*الورقي|مرجع|مستند\s*رقم|دفتر\s*رقم|برقم\s*مرجع)\s*[:#\-]?\s*[A-Za-z0-9/_-]{1,32}""", RegexOption.IGNORE_CASE),
+                " "
+            )
+            .replace(
+                Regex("""(?:paper\s*ref(?:erence)?|ref(?:erence)?\s*(?:no|num|number|#)?)\s*[:#\-]?\s*[A-Za-z0-9/_-]{1,32}""", RegexOption.IGNORE_CASE),
+                " "
+            )
+            .replace(Regex("\\s+"), " ")
+            .trim()
     }
 
     private fun extractSearchKeywordFromQuery(text: String): String? {

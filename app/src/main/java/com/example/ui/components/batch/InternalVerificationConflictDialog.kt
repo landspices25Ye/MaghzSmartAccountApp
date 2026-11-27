@@ -50,6 +50,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.domain.BatchCommandWarning
 import com.example.domain.ConflictSeverity
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.theme.PrimaryGreen
 import com.example.ui.viewmodel.BatchConflictAlertEvent
 
@@ -67,17 +69,23 @@ fun InternalVerificationConflictDialog(
     onBypassAndExecuteAll: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     val report = event.report
     val hasBlocking = report.hasBlockingConflicts
 
-    val conflictEntries = remember(event) {
+    val conflictEntries = remember(event, isEnglish) {
         val entries = mutableListOf<ConflictDisplayEntry>()
         val seenKeys = mutableSetOf<String>()
 
         report.interCommandConflicts.forEach { conflict ->
             val key = "${conflict.code}:${conflict.message}"
             if (seenKeys.add(key)) {
-                entries.add(ConflictDisplayEntry(warning = conflict, contextLabel = "تعارض منطقي بين العمليات"))
+                entries.add(
+                    ConflictDisplayEntry(
+                        warning = conflict,
+                        contextLabel = AppStrings.tr(isEnglish, "تعارض منطقي بين العمليات", "Cross-command logical conflict")
+                    )
+                )
             }
         }
 
@@ -91,7 +99,11 @@ fun InternalVerificationConflictDialog(
                         entries.add(
                             ConflictDisplayEntry(
                                 warning = warn,
-                                contextLabel = "الأمر #${idx + 1}: ${item.rawText}"
+                                contextLabel = AppStrings.tr(
+                                    isEnglish,
+                                    "الأمر #${idx + 1}: ${item.rawText}",
+                                    "Command #${idx + 1}: ${item.rawText}"
+                                )
                             )
                         )
                     }
@@ -107,7 +119,7 @@ fun InternalVerificationConflictDialog(
         MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f)
     }
 
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+    CompositionLocalProvider(LocalLayoutDirection provides if (isEnglish) LayoutDirection.Ltr else LayoutDirection.Rtl) {
         Dialog(
             onDismissRequest = onDismiss,
             properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -145,7 +157,7 @@ fun InternalVerificationConflictDialog(
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = if (hasBlocking) Icons.Default.Error else Icons.Default.Shield,
-                                        contentDescription = "تنبيه التحقق الداخلي",
+                                        contentDescription = AppStrings.tr(isEnglish, "تنبيه التحقق الداخلي", "Internal Verification Alert"),
                                         tint = headerAccent,
                                         modifier = Modifier.size(22.dp)
                                     )
@@ -155,9 +167,9 @@ fun InternalVerificationConflictDialog(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = if (hasBlocking) {
-                                        "تعارض منطقي مانع في الأوامر المجمعة"
+                                        AppStrings.tr(isEnglish, "تعارض منطقي مانع في الأوامر المجمعة", "Blocking Batch Logic Conflict")
                                     } else {
-                                        "تنبيه منطقي من نظام التحقق الداخلي"
+                                        AppStrings.tr(isEnglish, "تنبيه منطقي من نظام التحقق الداخلي", "Internal Verification Warning")
                                     },
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
@@ -191,7 +203,7 @@ fun InternalVerificationConflictDialog(
                             } else {
                                 MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.35f)
                             }
-                            val resolvedSuggestion = warn.suggestion ?: fallbackSuggestionForCode(warn.code)
+                            val resolvedSuggestion = warn.suggestion ?: fallbackSuggestionForCode(warn.code, isEnglish)
 
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
@@ -218,7 +230,11 @@ fun InternalVerificationConflictDialog(
                                             shape = RoundedCornerShape(6.dp)
                                         ) {
                                             Text(
-                                                text = if (isCritical) "تعارض حرج" else "تحذير منطقي",
+                                                text = if (isCritical) {
+                                                    AppStrings.tr(isEnglish, "تعارض حرج", "Critical Conflict")
+                                                } else {
+                                                    AppStrings.tr(isEnglish, "تحذير منطقي", "Logic Warning")
+                                                },
                                                 color = tint,
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold,
@@ -253,7 +269,7 @@ fun InternalVerificationConflictDialog(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.Lightbulb,
-                                                contentDescription = "اقتراح التصحيح",
+                                                contentDescription = AppStrings.tr(isEnglish, "اقتراح التصحيح", "Suggested Fix"),
                                                 tint = PrimaryGreen,
                                                 modifier = Modifier
                                                     .size(15.dp)
@@ -261,7 +277,7 @@ fun InternalVerificationConflictDialog(
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Text(
-                                                text = "اقتراح التصحيح: $resolvedSuggestion",
+                                                text = "${AppStrings.tr(isEnglish, "اقتراح التصحيح", "Suggested Fix")}: $resolvedSuggestion",
                                                 fontSize = 11.sp,
                                                 lineHeight = 16.sp,
                                                 color = MaterialTheme.colorScheme.onSurface,
@@ -297,7 +313,7 @@ fun InternalVerificationConflictDialog(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "إصلاح تلقائي مقترح جاهز للتطبيق:",
+                                        text = AppStrings.tr(isEnglish, "إصلاح تلقائي مقترح جاهز للتطبيق:", "Suggested Auto-Fix Ready:"),
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = PrimaryGreen
@@ -335,7 +351,7 @@ fun InternalVerificationConflictDialog(
                                 Icon(Icons.Default.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "تطبيق الإصلاح المقترح تلقائياً",
+                                    text = AppStrings.tr(isEnglish, "تطبيق الإصلاح المقترح تلقائياً", "Apply Suggested Auto-Fix"),
                                     fontWeight = FontWeight.Bold
                                 )
                             }
@@ -357,7 +373,11 @@ fun InternalVerificationConflictDialog(
                                         contentPadding = PaddingValues(horizontal = 8.dp)
                                     ) {
                                         Text(
-                                            text = "تنفيذ السليمة ($validExecutableCount) وإرجاع الباقي",
+                                            text = AppStrings.tr(
+                                                isEnglish,
+                                                "تنفيذ السليمة ($validExecutableCount) وإرجاع الباقي",
+                                                "Run Valid ($validExecutableCount) & Hold Rest"
+                                            ),
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 11.sp
                                         )
@@ -374,7 +394,7 @@ fun InternalVerificationConflictDialog(
                                         contentPadding = PaddingValues(horizontal = 8.dp)
                                     ) {
                                         Text(
-                                            text = "تجاوز وتنفيذ الكل",
+                                            text = AppStrings.tr(isEnglish, "تجاوز وتنفيذ الكل", "Bypass & Run All"),
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 11.sp,
                                             color = MaterialTheme.colorScheme.tertiary
@@ -395,7 +415,7 @@ fun InternalVerificationConflictDialog(
                                     .minimumInteractiveComponentSize()
                                     .testTag("dismiss_conflict_alert_button")
                             ) {
-                                Text("إغلاق", fontWeight = FontWeight.Medium)
+                                Text(AppStrings.tr(isEnglish, "إغلاق", "Close"), fontWeight = FontWeight.Medium)
                             }
 
                             OutlinedButton(
@@ -408,7 +428,7 @@ fun InternalVerificationConflictDialog(
                             ) {
                                 Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("مراجعة وتعديل الأوامر", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                Text(AppStrings.tr(isEnglish, "مراجعة وتعديل الأوامر", "Inspect & Edit Commands"), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                             }
                         }
                     }
@@ -418,18 +438,36 @@ fun InternalVerificationConflictDialog(
     }
 }
 
-private fun fallbackSuggestionForCode(code: String): String = when (code) {
-    "PARTY_ROLE_CONFLICT" -> "ميّز بين العميل والمورد بأسماء مختلفة أو صحّح نوع العملية في السطر المتعارض."
-    "LOGICAL_ORDER_CONFLICT" -> "قدّم أمر إنشاء الكيان ليسبق أوامر استخدامه في الترتيب."
-    "ENTITY_DELETED_BEFORE_USE" -> "أخّر أمر الحذف إلى نهاية الحزمة أو استبعد أمر الحذف."
-    "DUPLICATE_ENTITY_CREATE" -> "أبقِ على أمر إنشاء واحد ببيانات موحدة واستبعد التكرار."
-    "DUPLICATE_COMMAND" -> "استبعد الأمر المكرر أو أضف تمييزاً واضحاً إذا كان التكرار مقصوداً."
-    "CIRCULAR_TRANSFER" -> "احذف أحد التحويلين المتعاكسين أو استبدلهما بصافي الفرق."
-    "DATE_CHRONOLOGY_CONFLICT" -> "اضبط التواريخ بحيث لا يسبق البيع أو التحويل تاريخ الشراء أو التأسيس."
-    "CONTRADICTORY_PAYMENT_MODE" -> "حدّد طريقة دفع واحدة (نقداً أو بالآجل) أو اكتب قيمة الدفعة الجزئية."
-    "INVALID_DATE" -> "أدخل تاريخاً صحيحاً تقويمياً بصيغة يوم-شهر-سنة أو اتركه فارغاً لاعتماد تاريخ اليوم."
-    "SELF_TRANSFER", "SAME_WAREHOUSE" -> "حدّد وجهة تختلف عن المصدر قبل التنفيذ."
-    "STOCK_SHORTFALL" -> "أضف فاتورة شراء أو عدّل الكمية المطلوبة لتتوافق مع الرصيد المتوفر."
-    "CASH_OVERDRAFT" -> "موّل الصندوق بتحويل نقدي أو استخدم صندوقاً برصيد كافٍ."
-    else -> "عدّل السطر المتعارض في شاشة المعاينة أو استبعده قبل المتابعة."
+private fun fallbackSuggestionForCode(code: String, isEnglish: Boolean): String = if (isEnglish) {
+    when (code) {
+        "PARTY_ROLE_CONFLICT" -> "Differentiate customer and supplier names or fix the operation type on the conflicting line."
+        "LOGICAL_ORDER_CONFLICT" -> "Move the entity creation command before commands that reference it."
+        "ENTITY_DELETED_BEFORE_USE" -> "Move the delete command to the end of the batch or exclude it."
+        "DUPLICATE_ENTITY_CREATE" -> "Keep a single creation command with unified details and remove duplicates."
+        "DUPLICATE_COMMAND" -> "Exclude the duplicate command or clarify if repetition is intentional."
+        "CIRCULAR_TRANSFER" -> "Remove one of the opposing transfers or combine them into a net transfer."
+        "DATE_CHRONOLOGY_CONFLICT" -> "Adjust dates so sales/transfers do not precede purchases or setup dates."
+        "CONTRADICTORY_PAYMENT_MODE" -> "Specify one payment mode (cash or credit) or enter a partial payment amount."
+        "INVALID_DATE" -> "Enter a valid calendar date (DD-MM-YYYY) or leave blank to use today's date."
+        "SELF_TRANSFER", "SAME_WAREHOUSE" -> "Select a destination different from the source before executing."
+        "STOCK_SHORTFALL" -> "Add a purchase invoice or adjust the requested quantity to match available stock."
+        "CASH_OVERDRAFT" -> "Fund the cash box via a cash transfer or use another cash box with sufficient balance."
+        else -> "Edit the conflicting line in the preview inspector or exclude it before proceeding."
+    }
+} else {
+    when (code) {
+        "PARTY_ROLE_CONFLICT" -> "ميّز بين العميل والمورد بأسماء مختلفة أو صحّح نوع العملية في السطر المتعارض."
+        "LOGICAL_ORDER_CONFLICT" -> "قدّم أمر إنشاء الكيان ليسبق أوامر استخدامه في الترتيب."
+        "ENTITY_DELETED_BEFORE_USE" -> "أخّر أمر الحذف إلى نهاية الحزمة أو استبعد أمر الحذف."
+        "DUPLICATE_ENTITY_CREATE" -> "أبقِ على أمر إنشاء واحد ببيانات موحدة واستبعد التكرار."
+        "DUPLICATE_COMMAND" -> "استبعد الأمر المكرر أو أضف تمييزاً واضحاً إذا كان التكرار مقصوداً."
+        "CIRCULAR_TRANSFER" -> "احذف أحد التحويلين المتعاكسين أو استبدلهما بصافي الفرق."
+        "DATE_CHRONOLOGY_CONFLICT" -> "اضبط التواريخ بحيث لا يسبق البيع أو التحويل تاريخ الشراء أو التأسيس."
+        "CONTRADICTORY_PAYMENT_MODE" -> "حدّد طريقة دفع واحدة (نقداً أو بالآجل) أو اكتب قيمة الدفعة الجزئية."
+        "INVALID_DATE" -> "أدخل تاريخاً صحيحاً تقويمياً بصيغة يوم-شهر-سنة أو اتركه فارغاً لاعتماد تاريخ اليوم."
+        "SELF_TRANSFER", "SAME_WAREHOUSE" -> "حدّد وجهة تختلف عن المصدر قبل التنفيذ."
+        "STOCK_SHORTFALL" -> "أضف فاتورة شراء أو عدّل الكمية المطلوبة لتتوافق مع الرصيد المتوفر."
+        "CASH_OVERDRAFT" -> "موّل الصندوق بتحويل نقدي أو استخدم صندوقاً برصيد كافٍ."
+        else -> "عدّل السطر المتعارض في شاشة المعاينة أو استبعده قبل المتابعة."
+    }
 }

@@ -20,6 +20,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.example.ai.ChatReportCashBoxPoint
 import com.example.ai.ChatReportDebtPoint
 import com.example.ai.ChatReportVisualSeriesPoint
+import com.example.localization.LocalIsEnglish
 
 @Composable
 fun RechartsCashFlowWebView(
@@ -28,11 +29,13 @@ fun RechartsCashFlowWebView(
     currencySymbol: String = "ر.س"
 ) {
     val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val htmlContent = remember(data, currencySymbol, isDarkTheme) {
+    val isEnglish = LocalIsEnglish.current
+    val htmlContent = remember(data, currencySymbol, isDarkTheme, isEnglish) {
         RechartsHtmlTemplates.buildCashFlowRechartsHtml(
             data = data,
             currencySymbol = currencySymbol,
-            isDarkTheme = isDarkTheme
+            isDarkTheme = isDarkTheme,
+            isEnglish = isEnglish
         )
     }
 
@@ -52,12 +55,14 @@ fun RechartsCashBoxesAnalyticsWebView(
     modifier: Modifier = Modifier
 ) {
     val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val htmlContent = remember(points, currencySymbol, mode, isDarkTheme) {
+    val isEnglish = LocalIsEnglish.current
+    val htmlContent = remember(points, currencySymbol, mode, isDarkTheme, isEnglish) {
         RechartsHtmlTemplates.buildCashBoxesRechartsHtml(
             points = points,
             currencySymbol = currencySymbol,
             mode = mode,
-            isDarkTheme = isDarkTheme
+            isDarkTheme = isDarkTheme,
+            isEnglish = isEnglish
         )
     }
 
@@ -79,14 +84,16 @@ fun RechartsDebtsAnalyticsWebView(
     modifier: Modifier = Modifier
 ) {
     val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val htmlContent = remember(points, totalReceivables, totalPayables, currencySymbol, mode, isDarkTheme) {
+    val isEnglish = LocalIsEnglish.current
+    val htmlContent = remember(points, totalReceivables, totalPayables, currencySymbol, mode, isDarkTheme, isEnglish) {
         RechartsHtmlTemplates.buildDebtsRechartsHtml(
             points = points,
             totalReceivables = totalReceivables,
             totalPayables = totalPayables,
             currencySymbol = currencySymbol,
             mode = mode,
-            isDarkTheme = isDarkTheme
+            isDarkTheme = isDarkTheme,
+            isEnglish = isEnglish
         )
     }
 
@@ -109,7 +116,8 @@ fun RechartsComparisonAnalyticsWebView(
     modifier: Modifier = Modifier
 ) {
     val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val htmlContent = remember(title, points, primaryLabel, secondaryLabel, unitLabel, mode, isDarkTheme) {
+    val isEnglish = LocalIsEnglish.current
+    val htmlContent = remember(title, points, primaryLabel, secondaryLabel, unitLabel, mode, isDarkTheme, isEnglish) {
         RechartsHtmlTemplates.buildComparisonRechartsHtml(
             title = title,
             points = points,
@@ -117,7 +125,8 @@ fun RechartsComparisonAnalyticsWebView(
             secondaryLabel = secondaryLabel,
             unitLabel = unitLabel,
             mode = mode,
-            isDarkTheme = isDarkTheme
+            isDarkTheme = isDarkTheme,
+            isEnglish = isEnglish
         )
     }
 

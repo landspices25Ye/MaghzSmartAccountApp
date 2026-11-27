@@ -36,6 +36,8 @@ import com.example.data.model.CashBox
 import com.example.data.model.Party
 import com.example.data.model.TransactionRecord
 import com.example.data.model.TransactionType
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.components.TransactionCardItem
 import java.text.DecimalFormat
 import java.text.SimpleDateFormat
@@ -54,17 +56,18 @@ fun RecentTransactionsSection(
     onTransactionClick: ((TransactionRecord) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    var selectedFilter by remember { mutableStateOf("الكل") }
+    val isEnglish = LocalIsEnglish.current
+    var selectedFilter by remember { mutableStateOf("ALL") }
 
     val partyMap = remember(parties) { parties.associateBy { it.id } }
     val boxMap = remember(cashBoxes) { cashBoxes.associateBy { it.id } }
 
     val filteredList = remember(recentTransactions, selectedFilter) {
         when (selectedFilter) {
-            "مقبوضات" -> recentTransactions.filter { it.type == TransactionType.CUSTOMER_RECEIPT || it.type == TransactionType.INCOME }
-            "مدفوعات" -> recentTransactions.filter { it.type == TransactionType.SUPPLIER_PAYMENT }
-            "مصروفات" -> recentTransactions.filter { it.type == TransactionType.EXPENSE }
-            "ديون" -> recentTransactions.filter { it.type == TransactionType.CUSTOMER_NEW_DEBIT || it.type == TransactionType.SUPPLIER_NEW_CREDIT }
+            "RECEIPTS" -> recentTransactions.filter { it.type == TransactionType.CUSTOMER_RECEIPT || it.type == TransactionType.INCOME }
+            "PAYMENTS" -> recentTransactions.filter { it.type == TransactionType.SUPPLIER_PAYMENT }
+            "EXPENSES" -> recentTransactions.filter { it.type == TransactionType.EXPENSE }
+            "DEBTS" -> recentTransactions.filter { it.type == TransactionType.CUSTOMER_NEW_DEBIT || it.type == TransactionType.SUPPLIER_NEW_CREDIT }
             else -> recentTransactions
         }
     }
@@ -79,7 +82,7 @@ fun RecentTransactionsSection(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "آخر الحركات والعمليات",
+                text = AppStrings.tr(isEnglish, "آخر الحركات والعمليات", "Recent Transactions"),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
@@ -89,21 +92,29 @@ fun RecentTransactionsSection(
                 onClick = onNavigateToTransactions,
                 modifier = Modifier.testTag("dashboard_view_all_transactions_button")
             ) {
-                Text("عرض الكل", fontSize = 12.sp)
+                Text(AppStrings.tr(isEnglish, "عرض الكل", "View All"), fontSize = 12.sp)
             }
         }
 
         // Quick Category Filter Row
-        val filters = listOf("الكل", "مقبوضات", "مدفوعات", "مصروفات", "ديون")
+        val filters = remember(isEnglish) {
+            listOf(
+                "ALL" to AppStrings.tr(isEnglish, "الكل", "All"),
+                "RECEIPTS" to AppStrings.tr(isEnglish, "مقبوضات", "Receipts"),
+                "PAYMENTS" to AppStrings.tr(isEnglish, "مدفوعات", "Payments"),
+                "EXPENSES" to AppStrings.tr(isEnglish, "مصروفات", "Expenses"),
+                "DEBTS" to AppStrings.tr(isEnglish, "ديون", "Debts")
+            )
+        }
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            items(filters) { filterName ->
+            items(filters, key = { it.first }) { (filterKey, filterLabel) ->
                 FilterChip(
-                    selected = selectedFilter == filterName,
-                    onClick = { selectedFilter = filterName },
-                    label = { Text(filterName, fontSize = 12.sp) }
+                    selected = selectedFilter == filterKey,
+                    onClick = { selectedFilter = filterKey },
+                    label = { Text(filterLabel, fontSize = 12.sp) }
                 )
             }
         }
@@ -131,14 +142,16 @@ fun RecentTransactionsSection(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "لا توجد حركات مسجلة ضمن هذا التصنيف",
+                        text = AppStrings.tr(isEnglish, "لا توجد حركات مسجلة ضمن هذا التصنيف", "No transactions in this category"),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
         } else {
-            val timeFormat = remember { SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()) }
+            val timeFormat = remember(isEnglish) {
+                SimpleDateFormat("dd MMM, hh:mm a", if (isEnglish) Locale.ENGLISH else Locale.forLanguageTag("ar"))
+            }
             val currencyFormat = remember { DecimalFormat("#,##0.##") }
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

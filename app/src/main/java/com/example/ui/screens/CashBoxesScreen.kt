@@ -53,6 +53,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.CashBox
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.components.AddCashBoxDialog
 import com.example.ui.components.EditCashBoxDialog
 import com.example.ui.components.ReconcileCashBoxDialog
@@ -65,9 +67,11 @@ import java.text.DecimalFormat
 
 @Composable
 fun CashBoxesScreen(viewModel: AccountingViewModel) {
+    val isEnglish = LocalIsEnglish.current
     val cashBoxes by viewModel.cashBoxes.collectAsStateWithLifecycle()
     val defaultCurrency by viewModel.defaultCurrency.collectAsStateWithLifecycle()
-    val currencySymbol = defaultCurrency?.symbol?.ifBlank { "ر.س" } ?: "ر.س"
+    val fallbackCurrency = AppStrings.tr(isEnglish, "ر.س", "SAR")
+    val currencySymbol = defaultCurrency?.symbol?.ifBlank { fallbackCurrency } ?: fallbackCurrency
 
     var showAddDialog by remember { mutableStateOf(false) }
     var showTransferDialog by remember { mutableStateOf(false) }
@@ -86,7 +90,7 @@ fun CashBoxesScreen(viewModel: AccountingViewModel) {
                 contentColor = Color.White,
                 modifier = Modifier.testTag("add_cashbox_fab")
             ) {
-                Icon(Icons.Default.Add, contentDescription = "إضافة صندوق")
+                Icon(Icons.Default.Add, contentDescription = AppStrings.tr(isEnglish, "إضافة صندوق", "Add Cash Box"))
             }
         }
     ) { padding ->
@@ -126,7 +130,7 @@ fun CashBoxesScreen(viewModel: AccountingViewModel) {
                         ) {
                             Column {
                                 Text(
-                                    text = "إجمالي النقدية في كافة الصناديق",
+                                    text = AppStrings.tr(isEnglish, "إجمالي النقدية في كافة الصناديق", "Total Cash Across All Boxes"),
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -145,7 +149,7 @@ fun CashBoxesScreen(viewModel: AccountingViewModel) {
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                             ) {
                                 Text(
-                                    text = "${cashBoxes.size} صندوق",
+                                    text = AppStrings.tr(isEnglish, "${cashBoxes.size} صندوق", "${cashBoxes.size} boxes"),
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface,
@@ -167,7 +171,7 @@ fun CashBoxesScreen(viewModel: AccountingViewModel) {
                             ) {
                                 Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("تحويل بين الصناديق", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text(AppStrings.tr(isEnglish, "تحويل بين الصناديق", "Transfer Cash"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                             OutlinedButton(
                                 onClick = { showAddDialog = true },
@@ -176,7 +180,7 @@ fun CashBoxesScreen(viewModel: AccountingViewModel) {
                             ) {
                                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("صندوق جديد", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text(AppStrings.tr(isEnglish, "صندوق جديد", "New Box"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -233,7 +237,7 @@ fun CashBoxesScreen(viewModel: AccountingViewModel) {
                                             shape = RoundedCornerShape(6.dp)
                                         ) {
                                             Text(
-                                                text = "الافتراضي الرئيسي ★",
+                                                text = AppStrings.tr(isEnglish, "الافتراضي الرئيسي ★", "Primary Default ★"),
                                                 color = PrimaryGreen,
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold,
@@ -259,7 +263,7 @@ fun CashBoxesScreen(viewModel: AccountingViewModel) {
                                     style = MaterialTheme.typography.titleMedium
                                 )
                                 Text(
-                                    text = "الرصيد الحالي",
+                                    text = AppStrings.tr(isEnglish, "الرصيد الحالي", "Current Balance"),
                                     fontSize = 10.sp,
                                     color = MaterialTheme.colorScheme.outline
                                 )
@@ -281,7 +285,7 @@ fun CashBoxesScreen(viewModel: AccountingViewModel) {
                                 ) {
                                     Icon(Icons.Default.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("جرد وتسوية", fontSize = 11.sp)
+                                    Text(AppStrings.tr(isEnglish, "جرد وتسوية", "Reconcile"), fontSize = 11.sp)
                                 }
 
                                 OutlinedButton(
@@ -291,7 +295,7 @@ fun CashBoxesScreen(viewModel: AccountingViewModel) {
                                 ) {
                                     Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("تعديل", fontSize = 11.sp)
+                                    Text(AppStrings.tr(isEnglish, "تعديل", "Edit"), fontSize = 11.sp)
                                 }
 
                                 if (!box.isDefault) {
@@ -301,7 +305,7 @@ fun CashBoxesScreen(viewModel: AccountingViewModel) {
                                     ) {
                                         Icon(Icons.Default.Star, contentDescription = null, tint = MoneyGold, modifier = Modifier.size(14.dp))
                                         Spacer(modifier = Modifier.width(4.dp))
-                                        Text("افتراضي", fontSize = 11.sp)
+                                        Text(AppStrings.tr(isEnglish, "افتراضي", "Default"), fontSize = 11.sp)
                                     }
                                 }
                             }
@@ -313,7 +317,7 @@ fun CashBoxesScreen(viewModel: AccountingViewModel) {
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Delete,
-                                        contentDescription = "حذف",
+                                        contentDescription = AppStrings.tr(isEnglish, "حذف", "Delete"),
                                         tint = MaterialTheme.colorScheme.error,
                                         modifier = Modifier.size(18.dp)
                                     )

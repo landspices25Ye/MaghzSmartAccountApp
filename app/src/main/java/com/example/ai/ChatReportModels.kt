@@ -123,7 +123,10 @@ data class ChatReportPayload(
     val visualSecondaryLabel: String = "الصادر / المشتريات",
     val visualUnitLabel: String = "",
     val visualSeries: List<ChatReportVisualSeriesPoint> = emptyList(),
-    val searchKeyword: String? = null
+    val searchKeyword: String? = null,
+    val referenceFilter: String? = null,
+    val hasReferenceOnly: Boolean = false,
+    val sortBy: String? = null
 ) {
     fun toJsonString(): String {
         val root = JSONObject()
@@ -245,6 +248,9 @@ data class ChatReportPayload(
             }
         })
         searchKeyword?.let { root.put("searchKeyword", it) }
+        referenceFilter?.let { root.put("referenceFilter", it) }
+        if (hasReferenceOnly) root.put("hasReferenceOnly", true)
+        sortBy?.let { root.put("sortBy", it) }
 
         return root.toString()
     }
@@ -430,7 +436,10 @@ data class ChatReportPayload(
                     visualSecondaryLabel = root.optString("visualSecondaryLabel", "الصادر / المشتريات").ifBlank { "الصادر / المشتريات" },
                     visualUnitLabel = root.optString("visualUnitLabel", ""),
                     visualSeries = visualSeries,
-                    searchKeyword = root.optString("searchKeyword").takeIf { it.isNotBlank() }
+                    searchKeyword = root.optString("searchKeyword").takeIf { it.isNotBlank() },
+                    referenceFilter = root.optString("referenceFilter").takeIf { it.isNotBlank() },
+                    hasReferenceOnly = root.optBoolean("hasReferenceOnly", false),
+                    sortBy = root.optString("sortBy").takeIf { it.isNotBlank() }
                 )
             } catch (_: Exception) {
                 null

@@ -236,6 +236,9 @@ class AccountingRepository(val database: AppDatabase) {
     companion object {
         const val DEFAULT_CHAT_WELCOME_MESSAGE =
             "مرحباً بك! أنا محاسبك المالي ومستشارك الذكي 🤖\nأفهم حديثك المالي بالنص أو الصوت وأسجل المبيعات والمشتريات والمخازن تلقائياً:\n• 'بعت 5 قهوة عربية للعميل خالد نقداً'\n• 'اشتريت 10 هيل بسعر 80 للمخزن الرئيسي'\n• 'حول 4 قهوة من المخزن الرئيسي إلى مخزن جدة'\n• 'استلمت 500 من العميل محمد'\nوسأتولى الفوترة وتحديث المخزون والقيود المزدوجة!"
+
+        const val DEFAULT_CHAT_WELCOME_MESSAGE_EN =
+            "Welcome! I'm your Smart AI Accountant 🤖\nI understand your financial commands via text or voice and automatically record sales, purchases, vouchers, and inventory:\n• 'Sold 5 Arabic Coffee to Khalid cash ref INV-102'\n• 'Bought 10 Cardamom at 80 for Main Warehouse'\n• 'Received 500 from customer Mohammed ref RV-45'\n• 'Show receipt and payment vouchers report'\nI handle invoicing, stock updates, and double-entry ledgers automatically!"
     }
 
     // Currencies
@@ -530,14 +533,16 @@ class AccountingRepository(val database: AppDatabase) {
             if (linkedInvoice != null) {
                 val mergedDesc = updatedTransaction.description.trim().ifBlank { existing.description }
                 val mergedCurrency = updatedTransaction.currency.ifBlank { existing.currency.ifBlank { "ر.س" } }
+                val mergedRef = com.example.data.model.ReferenceNumberUtils.normalizeReference(updatedTransaction.referenceNumber)
                 val merged = existing.copy(
                     description = mergedDesc,
+                    referenceNumber = mergedRef,
                     timestamp = updatedTransaction.timestamp,
                     category = updatedTransaction.category.trim(),
                     currency = mergedCurrency
                 )
                 transactionDao.update(merged)
-                invoiceDao.updateInvoiceMetadata(linkedInvoice.invoice.id, mergedDesc, merged.timestamp)
+                invoiceDao.updateInvoiceMetadata(linkedInvoice.invoice.id, mergedDesc, merged.timestamp, mergedRef)
                 journalEntryDao.getEntryBySourceTransaction(existing.id)?.let { entry ->
                     journalEntryDao.updateEntryMetadata(
                         entryId = entry.id,
@@ -603,6 +608,7 @@ class AccountingRepository(val database: AppDatabase) {
                 targetCashBoxId = resolvedTargetBoxId,
                 partyId = resolvedPartyId,
                 description = updatedTransaction.description.trim(),
+                referenceNumber = com.example.data.model.ReferenceNumberUtils.normalizeReference(updatedTransaction.referenceNumber),
                 category = if (updatedTransaction.type == TransactionType.EXPENSE) updatedTransaction.category.trim() else updatedTransaction.category.trim(),
                 currency = updatedTransaction.currency.ifBlank { existing.currency.ifBlank { "ر.س" } },
                 timestamp = updatedTransaction.timestamp
@@ -971,6 +977,7 @@ class AccountingRepository(val database: AppDatabase) {
         paidAmount: Double? = null,
         isCash: Boolean = true,
         note: String = "",
+        referenceNumber: String = "",
         isAiGenerated: Boolean = false,
         timestamp: Long = System.currentTimeMillis()
     ): InvoiceWithLines = database.withTransaction {
@@ -1035,6 +1042,8 @@ class AccountingRepository(val database: AppDatabase) {
         val desc = note.ifBlank { "فاتورة مبيعات $invoiceNumber ($itemsSummary) - ${warehouse.name}" }
         val now = timestamp
 
+        val cleanRef = com.example.data.model.ReferenceNumberUtils.normalizeReference(referenceNumber)
+
         val tx = TransactionRecord(
             type = TransactionType.PRODUCT_SALE,
             amount = totalAmount,
@@ -1043,6 +1052,7 @@ class AccountingRepository(val database: AppDatabase) {
             category = "مبيعات بضاعة",
             currency = defaultCurrency,
             description = desc,
+            referenceNumber = cleanRef,
             timestamp = now,
             isAiGenerated = isAiGenerated
         )
@@ -1065,6 +1075,7 @@ class AccountingRepository(val database: AppDatabase) {
             paymentStatus = paymentStatus,
             totalCostOfGoods = totalCogs,
             transactionId = txId,
+            referenceNumber = cleanRef,
             note = desc,
             isAiGenerated = isAiGenerated,
             timestamp = now
@@ -1121,6 +1132,7 @@ class AccountingRepository(val database: AppDatabase) {
         paidAmount: Double? = null,
         isCash: Boolean = true,
         note: String = "",
+        referenceNumber: String = "",
         isAiGenerated: Boolean = false,
         timestamp: Long = System.currentTimeMillis()
     ): InvoiceWithLines = database.withTransaction {
@@ -1195,6 +1207,8 @@ class AccountingRepository(val database: AppDatabase) {
         val desc = note.ifBlank { "فاتورة مشتريات $invoiceNumber ($itemsSummary) - ${warehouse.name}" }
         val now = timestamp
 
+        val cleanRef = com.example.data.model.ReferenceNumberUtils.normalizeReference(referenceNumber)
+
         val tx = TransactionRecord(
             type = TransactionType.PRODUCT_PURCHASE,
             amount = totalAmount,
@@ -1203,6 +1217,7 @@ class AccountingRepository(val database: AppDatabase) {
             category = "مشتريات وبضاعة",
             currency = defaultCurrency,
             description = desc,
+            referenceNumber = cleanRef,
             timestamp = now,
             isAiGenerated = isAiGenerated
         )
@@ -1225,6 +1240,7 @@ class AccountingRepository(val database: AppDatabase) {
             paymentStatus = paymentStatus,
             totalCostOfGoods = totalAmount,
             transactionId = txId,
+            referenceNumber = cleanRef,
             note = desc,
             isAiGenerated = isAiGenerated,
             timestamp = now
@@ -1284,6 +1300,7 @@ class AccountingRepository(val database: AppDatabase) {
         isCash: Boolean,
         note: String,
         warehouseId: Long? = null,
+        referenceNumber: String = "",
         timestamp: Long = System.currentTimeMillis()
     ): Pair<Product, TransactionRecord> {
         val product = productDao.getProductById(productId)
@@ -1303,11 +1320,12 @@ class AccountingRepository(val database: AppDatabase) {
             cashBoxId = cashBoxId,
             isCash = isCash,
             note = note,
+            referenceNumber = referenceNumber,
             timestamp = timestamp
         )
         val updatedProduct = productDao.getProductById(productId) ?: product.copy(quantity = product.quantity - quantity)
         val savedTx = invoiceResult.invoice.transactionId?.let { transactionDao.getTransactionById(it) }
-            ?: TransactionRecord(type = TransactionType.PRODUCT_SALE, amount = invoiceResult.invoice.totalAmount, timestamp = timestamp)
+            ?: TransactionRecord(type = TransactionType.PRODUCT_SALE, amount = invoiceResult.invoice.totalAmount, referenceNumber = referenceNumber, timestamp = timestamp)
         return Pair(updatedProduct, savedTx)
     }
 
@@ -1323,6 +1341,7 @@ class AccountingRepository(val database: AppDatabase) {
         isCash: Boolean,
         note: String,
         warehouseId: Long? = null,
+        referenceNumber: String = "",
         timestamp: Long = System.currentTimeMillis()
     ): Pair<Product, TransactionRecord> {
         val product = productDao.getProductById(productId)
@@ -1342,11 +1361,12 @@ class AccountingRepository(val database: AppDatabase) {
             cashBoxId = cashBoxId,
             isCash = isCash,
             note = note,
+            referenceNumber = referenceNumber,
             timestamp = timestamp
         )
         val updatedProduct = productDao.getProductById(productId) ?: product.copy(quantity = product.quantity + quantity)
         val savedTx = invoiceResult.invoice.transactionId?.let { transactionDao.getTransactionById(it) }
-            ?: TransactionRecord(type = TransactionType.PRODUCT_PURCHASE, amount = invoiceResult.invoice.totalAmount, timestamp = timestamp)
+            ?: TransactionRecord(type = TransactionType.PRODUCT_PURCHASE, amount = invoiceResult.invoice.totalAmount, referenceNumber = referenceNumber, timestamp = timestamp)
         return Pair(updatedProduct, savedTx)
     }
 

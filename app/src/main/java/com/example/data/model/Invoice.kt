@@ -23,7 +23,8 @@ enum class PaymentStatus(val titleAr: String) {
     tableName = "invoices",
     indices = [
         Index(value = ["invoiceNumber"]),
-        Index(value = ["transactionId"])
+        Index(value = ["transactionId"]),
+        Index(value = ["referenceNumber"])
     ]
 )
 data class Invoice(
@@ -44,6 +45,7 @@ data class Invoice(
     val paymentStatus: PaymentStatus = PaymentStatus.CASH,
     val totalCostOfGoods: Double = 0.0,
     val transactionId: Long? = null,
+    val referenceNumber: String = "",
     val note: String = "",
     val isAiGenerated: Boolean = false,
     val timestamp: Long = System.currentTimeMillis()

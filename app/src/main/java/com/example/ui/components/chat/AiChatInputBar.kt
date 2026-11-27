@@ -34,6 +34,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.theme.PrimaryGreen
 
 @Composable
@@ -47,6 +49,7 @@ fun AiChatInputBar(
     onToggleQuickPrompts: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val isEnglish = LocalIsEnglish.current
     val canSend = inputText.isNotBlank() && !isThinking
     val sendBg by animateColorAsState(
         targetValue = if (canSend) PrimaryGreen else MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -79,7 +82,11 @@ fun AiChatInputBar(
                 ) {
                     Icon(
                         imageVector = Icons.Default.AutoAwesome,
-                        contentDescription = if (showQuickPrompts) "إخفاء الاقتراحات" else "عرض الاقتراحات السريعة",
+                        contentDescription = if (showQuickPrompts) {
+                            AppStrings.tr(isEnglish, "إخفاء الاقتراحات", "Hide Suggestions")
+                        } else {
+                            AppStrings.tr(isEnglish, "عرض الاقتراحات السريعة", "Show Quick Prompts")
+                        },
                         tint = if (showQuickPrompts) PrimaryGreen else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(19.dp)
                     )
@@ -112,7 +119,7 @@ fun AiChatInputBar(
                     ) {
                         if (inputText.isEmpty()) {
                             Text(
-                                text = "اكتب معاملتك أو اطلب أي تقرير...",
+                                text = AppStrings.tr(isEnglish, "اكتب معاملتك أو اطلب أي تقرير...", "Type an entry or ask for any report..."),
                                 fontSize = 13.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
                             )
@@ -141,7 +148,7 @@ fun AiChatInputBar(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Mic,
-                            contentDescription = "تسجيل بالصوت",
+                            contentDescription = AppStrings.tr(isEnglish, "تسجيل بالصوت", "Voice Entry"),
                             tint = PrimaryGreen,
                             modifier = Modifier.size(20.dp)
                         )
@@ -175,7 +182,7 @@ fun AiChatInputBar(
                 } else {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.Send,
-                        contentDescription = "إرسال",
+                        contentDescription = AppStrings.tr(isEnglish, "إرسال", "Send"),
                         tint = if (canSend) Color.White else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                         modifier = Modifier.size(19.dp)
                     )

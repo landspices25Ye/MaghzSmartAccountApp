@@ -54,6 +54,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.security.BiometricAuthManager
 import com.example.security.BiometricPreferences
 import com.example.security.BiometricStatus
@@ -64,6 +66,7 @@ fun BiometricSettingsDialog(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val isEnglish = LocalIsEnglish.current
     val activity = context as? FragmentActivity
     val preferences = remember { BiometricPreferences(context) }
 
@@ -98,14 +101,14 @@ fun BiometricSettingsDialog(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
                     Text(
-                        text = "إعدادات الأمان وقفل البصمة",
+                        text = AppStrings.tr(isEnglish, "إعدادات الأمان وقفل البصمة", "Security & Biometric Lock"),
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 18.sp
                         )
                     )
                     Text(
-                        text = "حماية البيانات المالية والحسابات",
+                        text = AppStrings.tr(isEnglish, "حماية البيانات المالية والحسابات", "Protect your financial records and accounts"),
                         style = MaterialTheme.typography.bodySmall.copy(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -146,7 +149,7 @@ fun BiometricSettingsDialog(
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = biometricStatus.descriptionAr,
+                            text = biometricStatus.displayDescription(isEnglish),
                             style = MaterialTheme.typography.bodySmall.copy(
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 13.sp
@@ -167,13 +170,17 @@ fun BiometricSettingsDialog(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "طلب البصمة عند فتح التطبيق",
+                            text = AppStrings.tr(isEnglish, "طلب البصمة عند فتح التطبيق", "Require Biometrics on Launch"),
                             style = MaterialTheme.typography.bodyMedium.copy(
                                 fontWeight = FontWeight.Bold
                             )
                         )
                         Text(
-                            text = "تأمين الدفاتر المالية ومنع أي شخص من رؤية المبالغ عند التشغيل",
+                            text = AppStrings.tr(
+                                isEnglish,
+                                "تأمين الدفاتر المالية ومنع أي شخص من رؤية المبالغ عند التشغيل",
+                                "Lock ledgers and prevent unauthorized viewing when opening the app"
+                            ),
                             style = MaterialTheme.typography.bodySmall.copy(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 12.sp
@@ -206,13 +213,17 @@ fun BiometricSettingsDialog(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "القفل التلقائي عند مغادرة التطبيق",
+                            text = AppStrings.tr(isEnglish, "القفل التلقائي عند مغادرة التطبيق", "Auto-Lock When Leaving App"),
                             style = MaterialTheme.typography.bodyMedium.copy(
                                 fontWeight = FontWeight.Bold
                             )
                         )
                         Text(
-                            text = "طلب المصادقة مجدداً فور التبديل لتطبيق آخر",
+                            text = AppStrings.tr(
+                                isEnglish,
+                                "طلب المصادقة مجدداً فور التبديل لتطبيق آخر",
+                                "Require re-authentication immediately after switching apps"
+                            ),
                             style = MaterialTheme.typography.bodySmall.copy(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 12.sp
@@ -238,33 +249,34 @@ fun BiometricSettingsDialog(
                 OutlinedButton(
                     onClick = {
                         if (activity != null) {
-                            testResultStatus = "جاري اختبار المستشعر..."
+                            testResultStatus = AppStrings.tr(isEnglish, "جاري اختبار المستشعر...", "Testing biometric sensor...")
                             isTestError = false
                             BiometricAuthManager.authenticate(
                                 activity = activity,
-                                title = "اختبار بصمة الإصبع / الوجه",
-                                subtitle = "تأكيد عمل مستشعر البصمة بنجاح",
+                                title = AppStrings.tr(isEnglish, "اختبار بصمة الإصبع / الوجه", "Test Fingerprint / Face"),
+                                subtitle = AppStrings.tr(isEnglish, "تأكيد عمل مستشعر البصمة بنجاح", "Verify biometric sensor functionality"),
+                                negativeButtonText = AppStrings.tr(isEnglish, "إلغاء", "Cancel"),
                                 onSuccess = {
-                                    testResultStatus = "نجح الاختبار! البصمة تعمل بشكل ممتاز ✅"
+                                    testResultStatus = AppStrings.tr(isEnglish, "نجح الاختبار! البصمة تعمل بشكل ممتاز ✅", "Test passed! Biometrics working properly ✅")
                                     isTestError = false
                                 },
                                 onError = { _, err ->
-                                    testResultStatus = "خطأ في الاختبار: $err ❌"
+                                    testResultStatus = AppStrings.tr(isEnglish, "خطأ في الاختبار: $err ❌", "Test error: $err ❌")
                                     isTestError = true
                                 },
                                 onFailed = {
-                                    testResultStatus = "لم يتم التعرف على البصمة! ❌"
+                                    testResultStatus = AppStrings.tr(isEnglish, "لم يتم التعرف على البصمة! ❌", "Biometric not recognized! ❌")
                                     isTestError = true
                                 }
                             )
                         } else {
-                            testResultStatus = "النشاط الحالي لا يدعم نافذة البصمة"
+                            testResultStatus = AppStrings.tr(isEnglish, "النشاط الحالي لا يدعم نافذة البصمة", "Current activity does not support biometric prompt")
                             isTestError = true
                         }
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(44.dp),
+                        .height(48.dp),
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Icon(
@@ -273,7 +285,7 @@ fun BiometricSettingsDialog(
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("تجربة البصمة الآن", fontWeight = FontWeight.Bold)
+                    Text(AppStrings.tr(isEnglish, "تجربة البصمة الآن", "Test Biometrics Now"), fontWeight = FontWeight.Bold)
                 }
 
                 testResultStatus?.let { result ->
@@ -298,7 +310,7 @@ fun BiometricSettingsDialog(
                 ),
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Text("تم الحفظ", color = Color.White)
+                Text(AppStrings.tr(isEnglish, "تم الحفظ", "Done"), color = Color.White)
             }
         }
     )

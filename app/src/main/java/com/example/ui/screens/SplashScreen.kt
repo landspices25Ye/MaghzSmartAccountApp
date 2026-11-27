@@ -66,6 +66,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.theme.MoneyGold
 import com.example.ui.theme.PrimaryGreen
 import kotlinx.coroutines.delay
@@ -74,6 +76,7 @@ import kotlinx.coroutines.delay
 fun SplashScreen(
     onSplashFinished: () -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     val scale = remember { Animatable(0.6f) }
     val alpha = remember { Animatable(0f) }
     var progress by remember { mutableFloatStateOf(0.1f) }
@@ -202,7 +205,7 @@ fun SplashScreen(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "مدعوم بـ Google AI Studio",
+                            text = AppStrings.tr(isEnglish, "مدعوم بـ Google AI Studio", "Powered by AI Studio"),
                             fontSize = 11.sp,
                             color = Color.White,
                             fontWeight = FontWeight.Medium
@@ -215,7 +218,7 @@ fun SplashScreen(
                     modifier = Modifier.testTag("splash_skip_button")
                 ) {
                     Text(
-                        text = "تخطي ›",
+                        text = AppStrings.tr(isEnglish, "تخطي ›", "Skip ›"),
                         color = Color.White.copy(alpha = 0.7f),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold
@@ -248,7 +251,7 @@ fun SplashScreen(
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.splash_hero_art_1790544309720),
-                        contentDescription = "شعار التطبيق",
+                        contentDescription = AppStrings.tr(isEnglish, "شعار التطبيق", "App Logo"),
                         modifier = Modifier
                             .fillMaxSize()
                             .clip(RoundedCornerShape(34.dp)),
@@ -260,7 +263,7 @@ fun SplashScreen(
 
                 // App Title
                 Text(
-                    text = "محاسبي الذكي",
+                    text = AppStrings.tr(isEnglish, "محاسبي الذكي", "Smart Accountant"),
                     fontSize = 32.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = Color.White,
@@ -272,7 +275,7 @@ fun SplashScreen(
 
                 // Subtitle with Gold Tint
                 Text(
-                    text = "Smart Accounting & Cash Flow",
+                    text = if (isEnglish) "AI Cash Flow, Invoices & Ledger" else "Smart Accounting & Cash Flow",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MoneyGold,
@@ -281,9 +284,13 @@ fun SplashScreen(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Tagline in Arabic
+                // Tagline
                 Text(
-                    text = "إدارة الصناديق والديون والتدفق النقدي\nبالصوت والذكاء الاصطناعي وبدون تعقيد",
+                    text = AppStrings.tr(
+                        isEnglish,
+                        "إدارة الصناديق والديون والتدفق النقدي\nبالصوت والذكاء الاصطناعي وبدون تعقيد",
+                        "Manage cash boxes, debts & cash flow\nwith voice & AI effortlessly"
+                    ),
                     fontSize = 13.sp,
                     color = Color.White.copy(alpha = 0.85f),
                     textAlign = TextAlign.Center,
@@ -298,9 +305,9 @@ fun SplashScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    SplashPill(icon = Icons.Default.Mic, text = "تسجيل بالصوت")
-                    SplashPill(icon = Icons.Default.TrendingUp, text = "تدفق نقدي")
-                    SplashPill(icon = Icons.Default.Security, text = "محلي وآمن")
+                    SplashPill(icon = Icons.Default.Mic, text = AppStrings.tr(isEnglish, "تسجيل بالصوت", "Voice Entry"))
+                    SplashPill(icon = Icons.Default.TrendingUp, text = AppStrings.tr(isEnglish, "تدفق نقدي", "Cash Flow"))
+                    SplashPill(icon = Icons.Default.Security, text = AppStrings.tr(isEnglish, "محلي وآمن", "Local & Secure"))
                 }
             }
 
@@ -325,7 +332,11 @@ fun SplashScreen(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 Text(
-                    text = if (animatedProgress < 0.6f) "جاري تحضير قاعدة البيانات والمحاسب الذكي..." else "جاهز للاستخدام الفوري ✓",
+                    text = if (animatedProgress < 0.6f) {
+                        AppStrings.tr(isEnglish, "جاري تحضير قاعدة البيانات والمحاسب الذكي...", "Preparing database & Smart Accountant...")
+                    } else {
+                        AppStrings.tr(isEnglish, "جاهز للاستخدام الفوري ✓", "Ready to use ✓")
+                    },
                     fontSize = 12.sp,
                     color = Color.White.copy(alpha = 0.75f),
                     fontWeight = FontWeight.Medium
@@ -334,7 +345,11 @@ fun SplashScreen(
                 Spacer(modifier = Modifier.height(6.dp))
 
                 Text(
-                    text = "الإصدار 1.0 • مصمم للمستخدمين غير المحاسبين",
+                    text = AppStrings.tr(
+                        isEnglish,
+                        "الإصدار 1.0 • مصمم للمستخدمين غير المحاسبين",
+                        "Version 1.0 • Designed for everyone"
+                    ),
                     fontSize = 10.sp,
                     color = Color.White.copy(alpha = 0.45f)
                 )

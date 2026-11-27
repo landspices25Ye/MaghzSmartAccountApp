@@ -204,8 +204,19 @@ class BackupScheduler(private val context: Context) {
                 isScheduled = true
             )
 
+            val driveSyncResult = try {
+                GoogleDriveBackupManager.syncBackupToDriveIfAutoEnabled(context, info)
+            } catch (_: Exception) {
+                null
+            }
+
             val encLabel = if (info.isEncrypted) " (مشفر AES-256)" else ""
-            val msg = "تم حفظ ${info.filename}$encLabel"
+            val driveLabel = when {
+                driveSyncResult == null -> ""
+                driveSyncResult.isSuccess -> " + Google Drive ☁️"
+                else -> " (فشل رفع Drive)"
+            }
+            val msg = "تم حفظ ${info.filename}$encLabel$driveLabel"
             recordRunOutcome(now, success = true, message = msg)
             if (config.enabled) {
                 rescheduleIfEnabled(nowMillis = now, afterExecution = afterExecution)

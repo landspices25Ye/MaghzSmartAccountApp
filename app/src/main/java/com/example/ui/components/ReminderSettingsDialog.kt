@@ -61,6 +61,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.reminder.ReminderPreferences
 import com.example.reminder.ReminderScheduler
 import com.example.ui.theme.PrimaryGreen
@@ -70,6 +72,7 @@ fun ReminderSettingsDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val isEnglish = LocalIsEnglish.current
     val preferences = remember { ReminderPreferences(context) }
     val scheduler = remember { ReminderScheduler(context) }
 
@@ -126,13 +129,13 @@ fun ReminderSettingsDialog(
                     }
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "جدولة التذكيرات والإشعارات",
+                        text = AppStrings.tr(isEnglish, "جدولة التذكيرات والإشعارات", "Reminders & Notifications"),
                         fontWeight = FontWeight.Bold,
                         fontSize = 17.sp
                     )
                 }
-                IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
-                    Icon(Icons.Default.Close, contentDescription = "إغلاق")
+                IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Default.Close, contentDescription = AppStrings.tr(isEnglish, "إغلاق", "Close"))
                 }
             }
         },
@@ -144,7 +147,11 @@ fun ReminderSettingsDialog(
                     .padding(vertical = 4.dp)
             ) {
                 Text(
-                    text = "قم بضبط الإشعارات التلقائية لتنبيهك بتسجيل العمليات اليومية ومتابعة تحصيل ديون العملاء في الأوقات المحددة.",
+                    text = AppStrings.tr(
+                        isEnglish,
+                        "قم بضبط الإشعارات التلقائية لتنبيهك بتسجيل العمليات اليومية ومتابعة تحصيل ديون العملاء في الأوقات المحددة.",
+                        "Configure automatic reminders for daily bookkeeping and tracking customer/supplier debt follow-ups."
+                    ),
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.outline,
                     lineHeight = 18.sp
@@ -168,13 +175,17 @@ fun ReminderSettingsDialog(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "⚠️ إذن الإشعارات غير مفعل",
+                                    text = AppStrings.tr(isEnglish, "⚠️ إذن الإشعارات غير مفعل", "⚠️ Notification permission disabled"),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp,
                                     color = MaterialTheme.colorScheme.onErrorContainer
                                 )
                                 Text(
-                                    text = "يلزم منح إذن الإشعارات لتتمكن من استلام التذكيرات.",
+                                    text = AppStrings.tr(
+                                        isEnglish,
+                                        "يلزم منح إذن الإشعارات لتتمكن من استلام التذكيرات.",
+                                        "Grant notification permission to receive scheduled reminders."
+                                    ),
                                     fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onErrorContainer
                                 )
@@ -185,7 +196,7 @@ fun ReminderSettingsDialog(
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                             ) {
-                                Text("تفعيل الإذن", fontSize = 11.sp)
+                                Text(AppStrings.tr(isEnglish, "تفعيل الإذن", "Allow"), fontSize = 11.sp)
                             }
                         }
                     }
@@ -214,12 +225,12 @@ fun ReminderSettingsDialog(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Column {
                                     Text(
-                                        text = "تذكير المعاملات اليومية",
+                                        text = AppStrings.tr(isEnglish, "تذكير المعاملات اليومية", "Daily Entry Reminder"),
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 14.sp
                                     )
                                     Text(
-                                        text = "تنبيه يومي لتسجيل المصروفات والإيرادات",
+                                        text = AppStrings.tr(isEnglish, "تنبيه يومي لتسجيل المصروفات والإيرادات", "Daily prompt to record income & expenses"),
                                         fontSize = 11.sp,
                                         color = MaterialTheme.colorScheme.outline
                                     )
@@ -235,7 +246,7 @@ fun ReminderSettingsDialog(
                         if (isDailyEnabled) {
                             Spacer(modifier = Modifier.height(12.dp))
                             Text(
-                                text = "⏰ موعد التذكير اليومي:",
+                                text = AppStrings.tr(isEnglish, "⏰ موعد التذكير اليومي:", "⏰ Daily Reminder Time:"),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -247,17 +258,26 @@ fun ReminderSettingsDialog(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                val hourOptions = listOf(
-                                    14 to "02:00 م",
-                                    18 to "06:00 م",
-                                    20 to "08:00 م",
-                                    22 to "10:00 م"
-                                )
+                                val hourOptions = if (isEnglish) {
+                                    listOf(
+                                        14 to "02:00 PM",
+                                        18 to "06:00 PM",
+                                        20 to "08:00 PM",
+                                        22 to "10:00 PM"
+                                    )
+                                } else {
+                                    listOf(
+                                        14 to "02:00 م",
+                                        18 to "06:00 م",
+                                        20 to "08:00 م",
+                                        22 to "10:00 م"
+                                    )
+                                }
                                 hourOptions.forEach { (hour, label) ->
                                     FilterChip(
                                         selected = selectedHour == hour,
                                         onClick = { selectedHour = hour },
-                                        label = { Text(label, fontSize = 11.sp) },
+                                        label = { Text(label, fontSize = 10.5.sp) },
                                         leadingIcon = if (selectedHour == hour) {
                                             { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(12.dp)) }
                                         } else null
@@ -270,7 +290,7 @@ fun ReminderSettingsDialog(
                             OutlinedTextField(
                                 value = customMsg,
                                 onValueChange = { customMsg = it },
-                                label = { Text("نص الرسالة التذكيرية", fontSize = 12.sp) },
+                                label = { Text(AppStrings.tr(isEnglish, "نص الرسالة التذكيرية", "Custom Reminder Message"), fontSize = 12.sp) },
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
                                 shape = RoundedCornerShape(10.dp),
@@ -304,12 +324,12 @@ fun ReminderSettingsDialog(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Column {
                                     Text(
-                                        text = "متابعة ديون العملاء والموردين",
+                                        text = AppStrings.tr(isEnglish, "متابعة ديون العملاء والموردين", "Customer & Supplier Debt Follow-up"),
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 14.sp
                                     )
                                     Text(
-                                        text = "تذكير دوري براجع المديونيات والتحصيل",
+                                        text = AppStrings.tr(isEnglish, "تذكير دوري بمراجعة المديونيات والتحصيل", "Periodic alert to review receivables & payables"),
                                         fontSize = 11.sp,
                                         color = MaterialTheme.colorScheme.outline
                                     )
@@ -325,7 +345,7 @@ fun ReminderSettingsDialog(
                         if (isDebtEnabled) {
                             Spacer(modifier = Modifier.height(12.dp))
                             Text(
-                                text = "📅 تكرار التذكير بالديون:",
+                                text = AppStrings.tr(isEnglish, "📅 تكرار التذكير بالديون:", "📅 Debt Reminder Frequency:"),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -336,11 +356,19 @@ fun ReminderSettingsDialog(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                val dayOptions = listOf(
-                                    1 to "يومياً",
-                                    3 to "كل 3 أيام",
-                                    7 to "أسبوعياً"
-                                )
+                                val dayOptions = if (isEnglish) {
+                                    listOf(
+                                        1 to "Daily",
+                                        3 to "Every 3 Days",
+                                        7 to "Weekly"
+                                    )
+                                } else {
+                                    listOf(
+                                        1 to "يومياً",
+                                        3 to "كل 3 أيام",
+                                        7 to "أسبوعياً"
+                                    )
+                                }
                                 dayOptions.forEach { (days, label) ->
                                     FilterChip(
                                         selected = debtDays == days,
@@ -376,13 +404,21 @@ fun ReminderSettingsDialog(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("🔔 تجربة إرسال إشعار فوري الآن", color = PrimaryGreen, fontSize = 13.sp)
+                    Text(
+                        AppStrings.tr(isEnglish, "🔔 تجربة إرسال إشعار فوري الآن", "🔔 Send Test Notification Now"),
+                        color = PrimaryGreen,
+                        fontSize = 13.sp
+                    )
                 }
 
                 if (showTestFeedback) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "✓ تم إرسال الإشعار التجريبي لدرج الإشعارات بالنظام!",
+                        text = AppStrings.tr(
+                            isEnglish,
+                            "✓ تم إرسال الإشعار التجريبي لدرج الإشعارات بالنظام!",
+                            "✓ Test notification sent to your system tray!"
+                        ),
                         fontSize = 11.sp,
                         color = PrimaryGreen,
                         fontWeight = FontWeight.Medium,
@@ -406,12 +442,12 @@ fun ReminderSettingsDialog(
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = PrimaryGreen)
             ) {
-                Text("حفظ وتفعيل", color = Color.White)
+                Text(AppStrings.tr(isEnglish, "حفظ وتفعيل", "Save & Enable"), color = Color.White)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("إلغاء")
+                Text(AppStrings.tr(isEnglish, "إلغاء", "Cancel"))
             }
         }
     )

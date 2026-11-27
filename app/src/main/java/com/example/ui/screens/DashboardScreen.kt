@@ -203,11 +203,11 @@ fun DashboardScreen(
             cashBoxes = cashBoxes,
             currencySymbol = summary.currencySymbol,
             onDismiss = { invoiceDialogType = null },
-            onConfirm = { lines, warehouseId, partyId, cashBoxId, discount, paidAmount, isCash, note ->
+            onConfirm = { lines, warehouseId, partyId, cashBoxId, discount, paidAmount, isCash, note, ref ->
                 if (type == InvoiceType.SALE) {
-                    viewModel.createSaleInvoice(lines, warehouseId, partyId, cashBoxId, discount, paidAmount, isCash, note)
+                    viewModel.createSaleInvoice(lines, warehouseId, partyId, cashBoxId, discount, paidAmount, isCash, note, referenceNumber = ref)
                 } else {
-                    viewModel.createPurchaseInvoice(lines, warehouseId, partyId, cashBoxId, discount, paidAmount, isCash, note)
+                    viewModel.createPurchaseInvoice(lines, warehouseId, partyId, cashBoxId, discount, paidAmount, isCash, note, referenceNumber = ref)
                 }
                 invoiceDialogType = null
             }

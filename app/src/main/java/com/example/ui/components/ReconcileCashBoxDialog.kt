@@ -42,18 +42,26 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.CashBox
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
+import java.util.Locale
 
 @Composable
 fun ReconcileCashBoxDialog(
     cashBox: CashBox,
-    currencySymbol: String = "ر.س",
+    currencySymbol: String = "",
     onDismiss: () -> Unit,
     onConfirm: (physicalBalance: Double, note: String) -> Unit
 ) {
-    val decimalFormat = remember { DecimalFormat("#,##0.##") }
+    val isEnglish = LocalIsEnglish.current
+    val resolvedSymbol = currencySymbol.ifBlank { AppStrings.tr(isEnglish, "ر.س", "SAR") }
+    val decimalFormat = remember { DecimalFormat("#,##0.##", DecimalFormatSymbols(Locale.ENGLISH)) }
     var physicalBalanceText by remember { mutableStateOf(cashBox.balance.toString()) }
-    var note by remember { mutableStateOf("تسوية جرد فعلي للنقدية") }
+    var note by remember(isEnglish) {
+        mutableStateOf(AppStrings.tr(isEnglish, "تسوية جرد فعلي للنقدية", "Physical cash count reconciliation"))
+    }
 
     val physicalBalance by remember {
         derivedStateOf { physicalBalanceText.toDoubleOrNull() ?: cashBox.balance }
@@ -75,7 +83,7 @@ fun ReconcileCashBoxDialog(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "جرد وتسوية رصيد الصندوق",
+                    text = AppStrings.tr(isEnglish, "جرد وتسوية رصيد الصندوق", "Cash Box Audit & Reconciliation"),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -87,7 +95,7 @@ fun ReconcileCashBoxDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "الصندوق: ${cashBox.name}",
+                    text = AppStrings.tr(isEnglish, "الصندوق: ${cashBox.name}", "Cash Box: ${cashBox.name}"),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -105,9 +113,12 @@ fun ReconcileCashBoxDialog(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(text = "الرصيد الدفتري المسجل:", style = MaterialTheme.typography.bodySmall)
                         Text(
-                            text = "${decimalFormat.format(cashBox.balance)} $currencySymbol",
+                            text = AppStrings.tr(isEnglish, "الرصيد الدفتري المسجل:", "Recorded Book Balance:"),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Text(
+                            text = "${decimalFormat.format(cashBox.balance)} $resolvedSymbol",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -118,8 +129,8 @@ fun ReconcileCashBoxDialog(
                 OutlinedTextField(
                     value = physicalBalanceText,
                     onValueChange = { physicalBalanceText = it },
-                    label = { Text("الرصيد الفعلي بعد العد والجرد") },
-                    placeholder = { Text("أدخل المبلغ الفعلي الموجود...") },
+                    label = { Text(AppStrings.tr(isEnglish, "الرصيد الفعلي بعد العد والجرد", "Actual Counted Balance")) },
+                    placeholder = { Text(AppStrings.tr(isEnglish, "أدخل المبلغ الفعلي الموجود...", "Enter actual cash amount counted...")) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier
@@ -135,9 +146,21 @@ fun ReconcileCashBoxDialog(
                 }
 
                 val diffMessage = when {
-                    Math.abs(difference) < 0.001 -> "الرصيد مطابق تماماً للجرد الدفتري (لا يوجد عجز أو فائض) ✓"
-                    difference > 0 -> "يوجد فائض نقدي قدره +${decimalFormat.format(difference)} $currencySymbol (سيُقيد كإيراد تسوية جرد)"
-                    else -> "يوجد عجز نقدي قدره ${decimalFormat.format(difference)} $currencySymbol (سيُقيد كمصروف تسوية عجز)"
+                    Math.abs(difference) < 0.001 -> AppStrings.tr(
+                        isEnglish,
+                        "الرصيد مطابق تماماً للجرد الدفتري (لا يوجد عجز أو فائض) ✓",
+                        "Balance matches book records exactly (no surplus or deficit) ✓"
+                    )
+                    difference > 0 -> AppStrings.tr(
+                        isEnglish,
+                        "يوجد فائض نقدي قدره +${decimalFormat.format(difference)} $resolvedSymbol (سيُقيد كإيراد تسوية جرد)",
+                        "Cash surplus of +${decimalFormat.format(difference)} $resolvedSymbol (will be booked as reconciliation income)"
+                    )
+                    else -> AppStrings.tr(
+                        isEnglish,
+                        "يوجد عجز نقدي قدره ${decimalFormat.format(difference)} $resolvedSymbol (سيُقيد كمصروف تسوية عجز)",
+                        "Cash deficit of ${decimalFormat.format(difference)} $resolvedSymbol (will be booked as deficit adjustment expense)"
+                    )
                 }
 
                 Surface(
@@ -170,7 +193,7 @@ fun ReconcileCashBoxDialog(
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
-                    label = { Text("ملاحظة / سبب التسوية") },
+                    label = { Text(AppStrings.tr(isEnglish, "ملاحظة / سبب التسوية", "Reconciliation Note / Reason")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -183,12 +206,15 @@ fun ReconcileCashBoxDialog(
                 },
                 modifier = Modifier.testTag("confirm_reconcile_button")
             ) {
-                Text("اعتماد التسوية وترحيل القيد", fontWeight = FontWeight.Bold)
+                Text(
+                    AppStrings.tr(isEnglish, "اعتماد التسوية وترحيل القيد", "Confirm & Post Adjustment"),
+                    fontWeight = FontWeight.Bold
+                )
             }
         },
         dismissButton = {
             OutlinedButton(onClick = onDismiss) {
-                Text("إلغاء")
+                Text(AppStrings.tr(isEnglish, "إلغاء", "Cancel"))
             }
         }
     )
@@ -197,19 +223,20 @@ fun ReconcileCashBoxDialog(
 @Composable
 fun ReconcileCashBoxDialog(
     cashBoxes: List<CashBox>,
-    defaultCurrencySymbol: String = "ر.س",
+    defaultCurrencySymbol: String = "",
     onDismiss: () -> Unit,
     onConfirm: (boxId: Long, physicalBalance: Double, note: String) -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     var selectedBoxId by remember { mutableStateOf(cashBoxes.firstOrNull { it.isDefault }?.id ?: cashBoxes.firstOrNull()?.id ?: 0L) }
     val selectedBox = cashBoxes.firstOrNull { it.id == selectedBoxId } ?: cashBoxes.firstOrNull()
 
     if (selectedBox == null) {
         AlertDialog(
             onDismissRequest = onDismiss,
-            title = { Text("تسوية الصناديق") },
-            text = { Text("لا توجد أي صناديق أو خزائن مسجلة بعد.") },
-            confirmButton = { Button(onClick = onDismiss) { Text("حسناً") } }
+            title = { Text(AppStrings.tr(isEnglish, "تسوية الصناديق", "Cash Box Reconciliation")) },
+            text = { Text(AppStrings.tr(isEnglish, "لا توجد أي صناديق أو خزائن مسجلة بعد.", "No cash boxes or accounts recorded yet.")) },
+            confirmButton = { Button(onClick = onDismiss) { Text(AppStrings.tr(isEnglish, "حسناً", "OK")) } }
         )
         return
     }

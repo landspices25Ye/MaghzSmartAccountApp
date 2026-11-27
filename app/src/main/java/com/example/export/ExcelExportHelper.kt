@@ -8,8 +8,13 @@ import com.example.data.local.CompanyProfilePreferences
 import com.example.data.model.CashBox
 import com.example.data.model.Party
 import com.example.data.model.PartyType
+import com.example.data.model.ReferenceNumberUtils
 import com.example.data.model.TransactionRecord
 import com.example.data.model.TransactionType
+import com.example.localization.AppStrings
+import com.example.localization.LanguagePreferences
+import com.example.localization.displayTitle
+import com.example.ui.components.reports.ReportSortOrder
 import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStreamWriter
@@ -21,58 +26,76 @@ import java.util.Locale
 
 object ExcelExportHelper {
 
-    private val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
-    private val fileDateFormat = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault())
+    private val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ENGLISH)
+    private val fileDateFormat = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ENGLISH)
     private val currencyFormat = DecimalFormat("#,##0.##")
+
+    private fun resolveIsEnglish(context: Context): Boolean {
+        val prefs = LanguagePreferences(context)
+        return LanguagePreferences.isEnglishActive(prefs.language.value, context)
+    }
 
     private fun csvCell(value: String): String = "\"${value.replace("\"", "\"\"")}\""
 
     private fun writeCompanyHeaderRows(
         writer: OutputStreamWriter,
         profile: CompanyProfile,
-        reportTitle: String
+        reportTitle: String,
+        isEnglish: Boolean = false
     ) {
-        val orgName = profile.companyName.ifBlank { "محاسبي الذكي" }
+        val orgName = profile.companyName.ifBlank { AppStrings.tr(isEnglish, "محاسبي الذكي", "Smart Accountant") }
         writer.write("${csvCell("$orgName - $reportTitle")}\n")
         if (profile.tagline.isNotBlank()) {
-            writer.write("${csvCell("النشاط التجاري:")},${csvCell(profile.tagline)}\n")
+            writer.write("${csvCell(AppStrings.tr(isEnglish, "النشاط التجاري:", "Business Activity:"))},${csvCell(profile.tagline)}\n")
         }
         val contactParts = buildList {
-            if (profile.phone.isNotBlank()) add("هاتف: ${profile.phone}")
+            if (profile.phone.isNotBlank()) add("${AppStrings.tr(isEnglish, "هاتف:", "Tel:")} ${profile.phone}")
             if (profile.email.isNotBlank()) add(profile.email)
             if (profile.address.isNotBlank()) add(profile.address)
-            if (profile.taxNumber.isNotBlank()) add("الرقم الضريبي: ${profile.taxNumber}")
+            if (profile.taxNumber.isNotBlank()) add("${AppStrings.tr(isEnglish, "الرقم الضريبي:", "Tax ID:")} ${profile.taxNumber}")
         }
         if (contactParts.isNotEmpty()) {
-            writer.write("${csvCell("بيانات الشركة:")},${csvCell(contactParts.joinToString(" | "))}\n")
+            writer.write("${csvCell(AppStrings.tr(isEnglish, "بيانات الشركة:", "Company Info:"))},${csvCell(contactParts.joinToString(" | "))}\n")
         }
     }
 
     private fun writeCompanyFooterRows(
         writer: OutputStreamWriter,
-        profile: CompanyProfile
+        profile: CompanyProfile,
+        isEnglish: Boolean = false
     ) {
         writer.write("\n")
         if (profile.footerNote.isNotBlank()) {
-            writer.write("${csvCell("ملاحظة التذييل:")},${csvCell(profile.footerNote)}\n")
+            writer.write("${csvCell(AppStrings.tr(isEnglish, "ملاحظة التذييل:", "Footer Note:"))},${csvCell(profile.footerNote)}\n")
         }
-        val orgName = profile.companyName.ifBlank { "محاسبي الذكي" }
-        writer.write("${csvCell("تقرير صادر عن:")},${csvCell("$orgName • نظام محاسبي الذكي")}\n")
+        val orgName = profile.companyName.ifBlank { AppStrings.tr(isEnglish, "محاسبي الذكي", "Smart Accountant") }
+        writer.write("${csvCell(AppStrings.tr(isEnglish, "تقرير صادر عن:", "Issued by:"))},${csvCell("$orgName • ${AppStrings.tr(isEnglish, "نظام محاسبي الذكي", "Smart Accountant System")}")}\n")
     }
+
+    private data class ComputedCsvRow(
+        val index: Int,
+        val tx: TransactionRecord,
+        val debit: Double,
+        val credit: Double,
+        val runningBalance: Double
+    )
 
     fun exportAccountStatementToExcel(
         context: Context,
         party: Party,
         transactions: List<TransactionRecord>,
         cashBoxes: Map<Long, CashBox>,
-        currencySymbol: String = "ر.س"
+        currencySymbol: String = "ر.س",
+        sortOrder: ReportSortOrder = ReportSortOrder.OLDEST,
+        isEnglish: Boolean = resolveIsEnglish(context)
     ): File? {
         try {
             val exportDir = File(context.cacheDir, "reports")
             if (!exportDir.exists()) exportDir.mkdirs()
 
             val safeName = party.name.replace(Regex("[^a-zA-Z0-9\u0600-\u06FF_]"), "_")
-            val fileName = "كشف_حساب_${safeName}_${fileDateFormat.format(Date())}.csv"
+            val filePrefix = if (isEnglish) "Statement" else "كشف_حساب"
+            val fileName = "${filePrefix}_${safeName}_${fileDateFormat.format(Date())}.csv"
             val file = File(exportDir, fileName)
 
             val companyProfile = CompanyProfilePreferences(context).getProfile()
@@ -81,31 +104,45 @@ object ExcelExportHelper {
                 fos.write(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()))
                 OutputStreamWriter(fos, StandardCharsets.UTF_8).use { writer ->
                     val isCustomer = party.type == PartyType.CUSTOMER
-                    val partyTypeLabel = if (isCustomer) "عميل (مدين)" else "مورد (دائن)"
+                    val partyTypeLabel = if (isCustomer) AppStrings.tr(isEnglish, "عميل (مدين)", "Customer") else AppStrings.tr(isEnglish, "مورد (دائن)", "Supplier")
                     val balanceLabel = if (isCustomer) {
-                        if (party.balance >= 0) "ما لنا عنده (دين عليه): ${currencyFormat.format(party.balance)} $currencySymbol" else "له علينا: ${currencyFormat.format(-party.balance)} $currencySymbol"
+                        if (party.balance >= 0) {
+                            AppStrings.tr(isEnglish, "ما لنا عنده (دين عليه): ${currencyFormat.format(party.balance)} $currencySymbol", "Receivable Due: ${currencyFormat.format(party.balance)} $currencySymbol")
+                        } else {
+                            AppStrings.tr(isEnglish, "له علينا: ${currencyFormat.format(-party.balance)} $currencySymbol", "Credit Balance: ${currencyFormat.format(-party.balance)} $currencySymbol")
+                        }
                     } else {
-                        if (party.balance >= 0) "ما له علينا (دين له): ${currencyFormat.format(party.balance)} $currencySymbol" else "لنا عنده: ${currencyFormat.format(-party.balance)} $currencySymbol"
+                        if (party.balance >= 0) {
+                            AppStrings.tr(isEnglish, "ما له علينا (دين له): ${currencyFormat.format(party.balance)} $currencySymbol", "Payable Due: ${currencyFormat.format(party.balance)} $currencySymbol")
+                        } else {
+                            AppStrings.tr(isEnglish, "لنا عنده: ${currencyFormat.format(-party.balance)} $currencySymbol", "Debit Advance: ${currencyFormat.format(-party.balance)} $currencySymbol")
+                        }
                     }
 
-                    writeCompanyHeaderRows(writer, companyProfile, "كشف حساب تفصيلي: ${party.name}")
-                    writer.write("\"نوع الطرف: \",\"$partyTypeLabel\"\n")
-                    writer.write("\"رقم الهاتف: \",\"${party.phone}\"\n")
-                    writer.write("\"الرصيد الصافي النهائي: \",\"$balanceLabel\"\n")
-                    writer.write("\"تاريخ الاستخراج: \",\"${dateFormat.format(Date())}\"\n\n")
+                    writeCompanyHeaderRows(
+                        writer,
+                        companyProfile,
+                        AppStrings.tr(isEnglish, "كشف حساب تفصيلي: ${party.name}", "Account Statement: ${party.name}"),
+                        isEnglish
+                    )
+                    writer.write("${csvCell(AppStrings.tr(isEnglish, "نوع الطرف:", "Party Type:"))},${csvCell(partyTypeLabel)}\n")
+                    writer.write("${csvCell(AppStrings.tr(isEnglish, "رقم الهاتف:", "Phone:"))},${csvCell(party.phone)}\n")
+                    writer.write("${csvCell(AppStrings.tr(isEnglish, "الرصيد الصافي النهائي:", "Final Net Balance:"))},${csvCell(balanceLabel)}\n")
+                    writer.write("${csvCell(AppStrings.tr(isEnglish, "تاريخ الاستخراج:", "Generated:"))},${csvCell(dateFormat.format(Date()))}\n\n")
 
-                    writer.write("\"م\",\"التاريخ والوقت\",\"نوع العملية\",\"البيان والتفاصيل\",\"الصندوق/الخزينة\",\"مدين (عليه)\",\"دائن (له)\",\"الرصيد بعد الحركة\"\n")
+                    val headers = if (isEnglish) {
+                        listOf("#", AppStrings.referenceLongColumnHeader(true), "Date & Time", "Type", "Description", "Cash Box", "Debit", "Credit", "Running Balance")
+                    } else {
+                        listOf("م", AppStrings.referenceLongColumnHeader(false), "التاريخ والوقت", "نوع العملية", "البيان والتفاصيل", "الصندوق/الخزينة", "مدين (عليه)", "دائن (له)", "الرصيد بعد الحركة")
+                    }
+                    writer.write(headers.joinToString(",") { csvCell(it) } + "\n")
 
-                    val sortedTx = transactions.sortedBy { it.timestamp }
+                    val chronological = transactions.sortedWith(compareBy({ it.timestamp }, { it.id }))
                     var totalDebit = 0.0
                     var totalCredit = 0.0
                     var runningBalance = 0.0
 
-                    sortedTx.forEachIndexed { index, tx ->
-                        val dateStr = dateFormat.format(Date(tx.timestamp))
-                        val boxName = tx.cashBoxId?.let { cashBoxes[it]?.name } ?: "-"
-                        val desc = tx.description.replace("\"", "\"\"")
-
+                    val computed = chronological.mapIndexed { index, tx ->
                         var debit = 0.0
                         var credit = 0.0
 
@@ -161,22 +198,60 @@ object ExcelExportHelper {
 
                         totalDebit += debit
                         totalCredit += credit
-
-                        val balanceSide = if (isCustomer) {
-                            if (runningBalance >= 0) "عليه" else "له"
-                        } else {
-                            if (runningBalance >= 0) "له" else "عليه"
-                        }
-
-                        val debitCell = if (debit > 0) debit.toString() else "0"
-                        val creditCell = if (credit > 0) credit.toString() else "0"
-                        val balCell = "${Math.abs(runningBalance)} ($balanceSide)"
-
-                        writer.write("\"${index + 1}\",\"$dateStr\",\"${tx.type.titleAr}\",\"$desc\",\"$boxName\",\"$debitCell\",\"$creditCell\",\"$balCell\"\n")
+                        ComputedCsvRow(index + 1, tx, debit, credit, runningBalance)
                     }
 
-                    writer.write("\n\"المجموع الكلي\",\"\",\"\",\"\",\"\",\"$totalDebit\",\"$totalCredit\",\"${party.balance}\"\n")
-                    writeCompanyFooterRows(writer, companyProfile)
+                    val displayRows = when (sortOrder) {
+                        ReportSortOrder.NEWEST -> computed.asReversed()
+                        ReportSortOrder.OLDEST -> computed
+                        ReportSortOrder.HIGHEST_AMOUNT -> computed.sortedByDescending { it.tx.amount }
+                        ReportSortOrder.REFERENCE_ASC -> computed.sortedWith(
+                            Comparator { a, b ->
+                                val refCmp = ReferenceNumberUtils.compareNatural(a.tx.referenceNumber, b.tx.referenceNumber, ascending = true)
+                                if (refCmp != 0) refCmp else a.tx.timestamp.compareTo(b.tx.timestamp)
+                            }
+                        )
+                        ReportSortOrder.REFERENCE_DESC -> computed.sortedWith(
+                            Comparator { a, b ->
+                                val refCmp = ReferenceNumberUtils.compareNatural(a.tx.referenceNumber, b.tx.referenceNumber, ascending = false)
+                                if (refCmp != 0) refCmp else b.tx.timestamp.compareTo(a.tx.timestamp)
+                            }
+                        )
+                    }
+
+                    displayRows.forEach { item ->
+                        val tx = item.tx
+                        val dateStr = dateFormat.format(Date(tx.timestamp))
+                        val boxName = tx.cashBoxId?.let { cashBoxes[it]?.name } ?: "-"
+                        val desc = tx.description.ifBlank { tx.type.displayTitle(isEnglish) }
+                        val refVal = tx.referenceNumber.ifBlank { "-" }
+                        val balanceSide = if (isCustomer) {
+                            if (item.runningBalance >= 0) AppStrings.tr(isEnglish, "عليه", "Dr") else AppStrings.tr(isEnglish, "له", "Cr")
+                        } else {
+                            if (item.runningBalance >= 0) AppStrings.tr(isEnglish, "له", "Cr") else AppStrings.tr(isEnglish, "عليه", "Dr")
+                        }
+
+                        val debitCell = if (item.debit > 0) item.debit.toString() else "0"
+                        val creditCell = if (item.credit > 0) item.credit.toString() else "0"
+                        val balCell = "${Math.abs(item.runningBalance)} ($balanceSide)"
+
+                        writer.write(
+                            listOf(
+                                item.index.toString(),
+                                refVal,
+                                dateStr,
+                                tx.type.displayTitle(isEnglish),
+                                desc,
+                                boxName,
+                                debitCell,
+                                creditCell,
+                                balCell
+                            ).joinToString(",") { csvCell(it) } + "\n"
+                        )
+                    }
+
+                    writer.write("\n${csvCell(AppStrings.tr(isEnglish, "المجموع الكلي", "Grand Total"))},\"\",\"\",\"\",\"\",\"\",\"$totalDebit\",\"$totalCredit\",\"${party.balance}\"\n")
+                    writeCompanyFooterRows(writer, companyProfile, isEnglish)
                     writer.flush()
                 }
             }
@@ -199,7 +274,9 @@ object ExcelExportHelper {
         totalInflow: Double,
         totalOutflow: Double,
         netBalance: Double,
-        currencySymbol: String = "ر.س"
+        currencySymbol: String = "ر.س",
+        sortOrder: ReportSortOrder = ReportSortOrder.OLDEST,
+        isEnglish: Boolean = resolveIsEnglish(context)
     ): File? {
         try {
             val exportDir = File(context.cacheDir, "reports")
@@ -214,26 +291,64 @@ object ExcelExportHelper {
             FileOutputStream(file).use { fos ->
                 fos.write(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()))
                 OutputStreamWriter(fos, StandardCharsets.UTF_8).use { writer ->
-                    writeCompanyHeaderRows(writer, companyProfile, "تقرير مالي: $reportTitle")
-                    writer.write("\"الفترة الزمنية:\",\"$dateRangeText\"\n")
-                    writer.write("\"الحسابات المحددة:\",\"$accountsText\"\n")
-                    writer.write("\"العمليات المشمولة:\",\"$typesText\"\n")
-                    writer.write("\"تاريخ الاستخراج:\",\"${dateFormat.format(Date())}\"\n\n")
+                    writeCompanyHeaderRows(
+                        writer,
+                        companyProfile,
+                        "${AppStrings.tr(isEnglish, "تقرير مالي:", "Financial Report:")} $reportTitle",
+                        isEnglish
+                    )
+                    writer.write("${csvCell(AppStrings.tr(isEnglish, "الفترة الزمنية:", "Period:"))},${csvCell(dateRangeText)}\n")
+                    writer.write("${csvCell(AppStrings.tr(isEnglish, "الحسابات المحددة:", "Accounts:"))},${csvCell(accountsText)}\n")
+                    writer.write("${csvCell(AppStrings.tr(isEnglish, "العمليات المشمولة:", "Types:"))},${csvCell(typesText)}\n")
+                    writer.write("${csvCell(AppStrings.tr(isEnglish, "الترتيب:", "Sort Order:"))},${csvCell(sortOrder.displayTitle(isEnglish))}\n")
+                    writer.write("${csvCell(AppStrings.tr(isEnglish, "تاريخ الاستخراج:", "Generated:"))},${csvCell(dateFormat.format(Date()))}\n\n")
 
-                    writer.write("\"ملخص التقرير المالي:\"\n")
-                    writer.write("\"إجمالي مدين (وارد / عليه):\",\"$totalInflow $currencySymbol\"\n")
-                    writer.write("\"إجمالي دائن (منصرف / له):\",\"$totalOutflow $currencySymbol\"\n")
-                    writer.write("\"صافي الرصيد:\",\"$netBalance $currencySymbol\"\n")
-                    writer.write("\"عدد العمليات:\",\"${transactions.size}\"\n\n")
+                    writer.write("${csvCell(AppStrings.tr(isEnglish, "ملخص التقرير المالي:", "Financial Summary:"))}\n")
+                    writer.write("${csvCell(AppStrings.tr(isEnglish, "إجمالي مدين (وارد / عليه):", "Total Debit (Inflow):"))},${csvCell("$totalInflow $currencySymbol")}\n")
+                    writer.write("${csvCell(AppStrings.tr(isEnglish, "إجمالي دائن (منصرف / له):", "Total Credit (Outflow):"))},${csvCell("$totalOutflow $currencySymbol")}\n")
+                    writer.write("${csvCell(AppStrings.tr(isEnglish, "صافي الرصيد:", "Net Balance:"))},${csvCell("$netBalance $currencySymbol")}\n")
+                    writer.write("${csvCell(AppStrings.tr(isEnglish, "عدد العمليات:", "Transactions:"))},${csvCell("${transactions.size}")}\n\n")
 
-                    writer.write("\"م\",\"رقم السند\",\"التاريخ والوقت\",\"نوع العملية\",\"التصنيف\",\"الطرف (عميل/مورد)\",\"الصندوق/التحويل\",\"البيان والتفاصيل\",\"العملة\",\"مدين (عليه)\",\"دائن (له)\",\"الرصيد المتراكم\"\n")
+                    val headers = if (isEnglish) {
+                        listOf("#", "Voucher #", AppStrings.referenceLongColumnHeader(true), "Date & Time", "Type", "Category", "Party", "Cash Box / Transfer", "Details", "Currency", "Debit", "Credit", "Running Balance")
+                    } else {
+                        listOf("م", "رقم السند", AppStrings.referenceLongColumnHeader(false), "التاريخ والوقت", "نوع العملية", "التصنيف", "الطرف (عميل/مورد)", "الصندوق/التحويل", "البيان والتفاصيل", "العملة", "مدين (عليه)", "دائن (له)", "الرصيد المتراكم")
+                    }
+                    writer.write(headers.joinToString(",") { csvCell(it) } + "\n")
 
-                    val sortedTx = transactions.sortedWith(compareBy({ it.timestamp }, { it.id }))
+                    val chronological = transactions.sortedWith(compareBy({ it.timestamp }, { it.id }))
                     var runningCum = 0.0
 
-                    sortedTx.forEachIndexed { index, tx ->
+                    val computed = chronological.mapIndexed { index, tx ->
+                        val isDebit = tx.type in listOf(TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME, TransactionType.CUSTOMER_NEW_DEBIT, TransactionType.PRODUCT_SALE)
+                        val debit = if (isDebit) tx.amount else 0.0
+                        val credit = if (!isDebit && tx.type != TransactionType.TRANSFER) tx.amount else 0.0
+                        runningCum += (debit - credit)
+                        ComputedCsvRow(index + 1, tx, debit, credit, runningCum)
+                    }
+
+                    val displayRows = when (sortOrder) {
+                        ReportSortOrder.NEWEST -> computed.asReversed()
+                        ReportSortOrder.OLDEST -> computed
+                        ReportSortOrder.HIGHEST_AMOUNT -> computed.sortedByDescending { it.tx.amount }
+                        ReportSortOrder.REFERENCE_ASC -> computed.sortedWith(
+                            Comparator { a, b ->
+                                val refCmp = ReferenceNumberUtils.compareNatural(a.tx.referenceNumber, b.tx.referenceNumber, ascending = true)
+                                if (refCmp != 0) refCmp else a.tx.timestamp.compareTo(b.tx.timestamp)
+                            }
+                        )
+                        ReportSortOrder.REFERENCE_DESC -> computed.sortedWith(
+                            Comparator { a, b ->
+                                val refCmp = ReferenceNumberUtils.compareNatural(a.tx.referenceNumber, b.tx.referenceNumber, ascending = false)
+                                if (refCmp != 0) refCmp else b.tx.timestamp.compareTo(a.tx.timestamp)
+                            }
+                        )
+                    }
+
+                    displayRows.forEach { item ->
+                        val tx = item.tx
                         val dateStr = dateFormat.format(Date(tx.timestamp))
-                        val partyName = (tx.partyId?.let { parties[it]?.name } ?: "-").replace("\"", "\"\"")
+                        val partyName = tx.partyId?.let { parties[it]?.name } ?: "-"
                         val boxName = when {
                             tx.type == TransactionType.TRANSFER -> {
                                 val fromName = tx.cashBoxId?.let { cashBoxes[it]?.name } ?: "-"
@@ -242,28 +357,40 @@ object ExcelExportHelper {
                             }
                             tx.cashBoxId != null -> cashBoxes[tx.cashBoxId]?.name ?: "-"
                             else -> "-"
-                        }.replace("\"", "\"\"")
-                        val categoryStr = tx.category.ifBlank { "-" }.replace("\"", "\"\"")
+                        }
+                        val categoryStr = tx.category.ifBlank { "-" }
+                        val refVal = tx.referenceNumber.ifBlank { "-" }
                         val txCurr = tx.currency.ifBlank { currencySymbol }
-                        val desc = tx.description.ifBlank { tx.type.titleAr }.replace("\"", "\"\"")
+                        val desc = tx.description.ifBlank { tx.type.displayTitle(isEnglish) }
 
-                        val isDebit = tx.type in listOf(TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME, TransactionType.CUSTOMER_NEW_DEBIT, TransactionType.PRODUCT_SALE)
-                        val debit = if (isDebit) tx.amount else 0.0
-                        val credit = if (!isDebit && tx.type != TransactionType.TRANSFER) tx.amount else 0.0
-                        runningCum += (debit - credit)
-
-                        writer.write("\"${index + 1}\",\"#${tx.id}\",\"$dateStr\",\"${tx.type.titleAr}\",\"$categoryStr\",\"$partyName\",\"$boxName\",\"$desc\",\"$txCurr\",\"$debit\",\"$credit\",\"$runningCum\"\n")
+                        writer.write(
+                            listOf(
+                                item.index.toString(),
+                                "#${tx.id}",
+                                refVal,
+                                dateStr,
+                                tx.type.displayTitle(isEnglish),
+                                categoryStr,
+                                partyName,
+                                boxName,
+                                desc,
+                                txCurr,
+                                item.debit.toString(),
+                                item.credit.toString(),
+                                item.runningBalance.toString()
+                            ).joinToString(",") { csvCell(it) } + "\n"
+                        )
                     }
 
-                    writer.write("\n\"المجموع الكلي\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"$currencySymbol\",\"$totalInflow\",\"$totalOutflow\",\"$netBalance\"\n\n")
-                    writer.write("\"ملخص التوزيع حسب نوع العملية:\"\n")
-                    writer.write("\"نوع العملية\",\"عدد الحركات\",\"الإجمالي\"\n")
+                    writer.write("\n${csvCell(AppStrings.tr(isEnglish, "المجموع الكلي", "Grand Total"))},\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"$currencySymbol\",\"$totalInflow\",\"$totalOutflow\",\"$netBalance\"\n\n")
+                    writer.write("${csvCell(AppStrings.tr(isEnglish, "ملخص التوزيع حسب نوع العملية:", "Breakdown by Transaction Type:"))}\n")
+                    writer.write("${csvCell(AppStrings.tr(isEnglish, "نوع العملية", "Type"))},${csvCell(AppStrings.tr(isEnglish, "عدد الحركات", "Count"))},${csvCell(AppStrings.tr(isEnglish, "الإجمالي", "Total"))}\n")
                     transactions.groupBy { it.type }.entries
                         .sortedByDescending { e -> e.value.sumOf { it.amount } }
                         .forEach { (type, list) ->
-                            writer.write("\"${type.titleAr}\",\"${list.size}\",\"${list.sumOf { it.amount }}\"\n")
+                            writer.write("${csvCell(type.displayTitle(isEnglish))},${csvCell(list.size.toString())},${csvCell(list.sumOf { it.amount }.toString())}\n")
                         }
-                    writeCompanyFooterRows(writer, companyProfile)
+                    writeCompanyFooterRows(writer, companyProfile, isEnglish)
                     writer.flush()
                 }
             }
@@ -283,21 +410,25 @@ object ExcelExportHelper {
         totalInflow: Double = 0.0,
         totalOutflow: Double = 0.0,
         netBalance: Double = 0.0,
-        currencySymbol: String = "ر.س"
+        currencySymbol: String = "ر.س",
+        sortOrder: ReportSortOrder = ReportSortOrder.OLDEST,
+        isEnglish: Boolean = resolveIsEnglish(context)
     ): File? {
         return exportCustomReportToExcel(
             context = context,
             reportTitle = reportTitle,
-            dateRangeText = "تقرير فوري من المحاسب الذكي",
-            accountsText = "كافة الحسابات المشمولة",
-            typesText = "جميع العمليات",
+            dateRangeText = AppStrings.tr(isEnglish, "تقرير فوري من المحاسب الذكي", "Instant AI Report"),
+            accountsText = AppStrings.tr(isEnglish, "كافة الحسابات المشمولة", "All Included Accounts"),
+            typesText = AppStrings.tr(isEnglish, "جميع العمليات", "All Types"),
             transactions = transactions,
             parties = parties,
             cashBoxes = cashBoxes,
             totalInflow = totalInflow,
             totalOutflow = totalOutflow,
             netBalance = netBalance,
-            currencySymbol = currencySymbol
+            currencySymbol = currencySymbol,
+            sortOrder = sortOrder,
+            isEnglish = isEnglish
         )
     }
 
@@ -305,13 +436,15 @@ object ExcelExportHelper {
         context: Context,
         parties: List<Party>,
         transactions: List<TransactionRecord>,
-        currencySymbol: String = "ر.س"
+        currencySymbol: String = "ر.س",
+        isEnglish: Boolean = resolveIsEnglish(context)
     ): File? {
         try {
             val exportDir = File(context.cacheDir, "reports")
             if (!exportDir.exists()) exportDir.mkdirs()
 
-            val fileName = "ميزان_أرصدة_الأطراف_${fileDateFormat.format(Date())}.csv"
+            val prefix = if (isEnglish) "Parties_Trial_Balance" else "ميزان_أرصدة_الأطراف"
+            val fileName = "${prefix}_${fileDateFormat.format(Date())}.csv"
             val file = File(exportDir, fileName)
 
             val txByParty = transactions.groupBy { it.partyId }
@@ -320,9 +453,14 @@ object ExcelExportHelper {
             FileOutputStream(file).use { fos ->
                 fos.write(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()))
                 OutputStreamWriter(fos, StandardCharsets.UTF_8).use { writer ->
-                    writeCompanyHeaderRows(writer, companyProfile, "ميزان أرصدة الحسابات والأطراف (مدين / دائن / رصيد)")
-                    writer.write("\"تاريخ الاستخراج:\",\"${dateFormat.format(Date())}\"\n")
-                    writer.write("\"عدد الأطراف المسجلة:\",\"${parties.size}\"\n\n")
+                    writeCompanyHeaderRows(
+                        writer,
+                        companyProfile,
+                        AppStrings.tr(isEnglish, "ميزان أرصدة الحسابات والأطراف (مدين / دائن / رصيد)", "Parties Trial Balance (Debit / Credit / Net)"),
+                        isEnglish
+                    )
+                    writer.write("${csvCell(AppStrings.tr(isEnglish, "تاريخ الاستخراج:", "Generated:"))},${csvCell(dateFormat.format(Date()))}\n")
+                    writer.write("${csvCell(AppStrings.tr(isEnglish, "عدد الأطراف المسجلة:", "Total Parties:"))},${csvCell("${parties.size}")}\n\n")
 
                     var totalCustomerDebit = 0.0
                     var totalSupplierCredit = 0.0
@@ -332,16 +470,21 @@ object ExcelExportHelper {
                         if (party.type == PartyType.SUPPLIER && party.balance > 0) totalSupplierCredit += party.balance
                     }
 
-                    writer.write("\"ملخص أرصدة السوق:\"\n")
-                    writer.write("\"إجمالي ديون العملاء (لنا عندهم):\",\"${currencyFormat.format(totalCustomerDebit)} $currencySymbol\"\n")
-                    writer.write("\"إجمالي التزامات الموردين (علينا لهم):\",\"${currencyFormat.format(totalSupplierCredit)} $currencySymbol\"\n")
-                    writer.write("\"صافي مركز الديون:\",\"${currencyFormat.format(totalCustomerDebit - totalSupplierCredit)} $currencySymbol\"\n\n")
+                    writer.write("${csvCell(AppStrings.tr(isEnglish, "ملخص أرصدة السوق:", "Market Summary:"))}\n")
+                    writer.write("${csvCell(AppStrings.tr(isEnglish, "إجمالي ديون العملاء (لنا عندهم):", "Customer Receivables:"))},${csvCell("${currencyFormat.format(totalCustomerDebit)} $currencySymbol")}\n")
+                    writer.write("${csvCell(AppStrings.tr(isEnglish, "إجمالي التزامات الموردين (علينا لهم):", "Supplier Payables:"))},${csvCell("${currencyFormat.format(totalSupplierCredit)} $currencySymbol")}\n")
+                    writer.write("${csvCell(AppStrings.tr(isEnglish, "صافي مركز الديون:", "Net Market Position:"))},${csvCell("${currencyFormat.format(totalCustomerDebit - totalSupplierCredit)} $currencySymbol")}\n\n")
 
-                    writer.write("\"م\",\"اسم الطرف\",\"نوع الحساب\",\"رقم الهاتف\",\"إجمالي مدين (عليه)\",\"إجمالي دائن (له)\",\"الرصيد الصافي\",\"حالة الرصيد\"\n")
+                    val headers = if (isEnglish) {
+                        listOf("#", "Party Name", "Account Type", "Phone", "Total Debit", "Total Credit", "Net Balance", "Status")
+                    } else {
+                        listOf("م", "اسم الطرف", "نوع الحساب", "رقم الهاتف", "إجمالي مدين (عليه)", "إجمالي دائن (له)", "الرصيد الصافي", "حالة الرصيد")
+                    }
+                    writer.write(headers.joinToString(",") { csvCell(it) } + "\n")
 
                     parties.sortedWith(compareBy({ it.type }, { -Math.abs(it.balance) })).forEachIndexed { index, party ->
                         val isCustomer = party.type == PartyType.CUSTOMER
-                        val typeLabel = if (isCustomer) "عميل (مدين)" else "مورد (دائن)"
+                        val typeLabel = if (isCustomer) AppStrings.tr(isEnglish, "عميل (مدين)", "Customer") else AppStrings.tr(isEnglish, "مورد (دائن)", "Supplier")
                         val partyTx = txByParty[party.id] ?: emptyList()
 
                         var partyDebit = 0.0
@@ -366,16 +509,26 @@ object ExcelExportHelper {
                         }
 
                         val statusLabel = when {
-                            party.balance > 0 -> if (isCustomer) "عليه (لنا عنده)" else "له (علينا له)"
-                            party.balance < 0 -> if (isCustomer) "له (دائن لنا)" else "عليه (لنا عنده)"
-                            else -> "خالص (0.00)"
+                            party.balance > 0 -> if (isCustomer) AppStrings.tr(isEnglish, "عليه (لنا عنده)", "Owes Us") else AppStrings.tr(isEnglish, "له (علينا له)", "Owed To")
+                            party.balance < 0 -> if (isCustomer) AppStrings.tr(isEnglish, "له (دائن لنا)", "Credit Bal.") else AppStrings.tr(isEnglish, "عليه (لنا عنده)", "Owes Us")
+                            else -> AppStrings.tr(isEnglish, "خالص (0.00)", "Settled (0.00)")
                         }
 
-                        val cleanName = party.name.replace("\"", "\"\"")
-                        writer.write("\"${index + 1}\",\"$cleanName\",\"$typeLabel\",\"${party.phone}\",\"${partyDebit}\",\"${partyCredit}\",\"${Math.abs(party.balance)}\",\"$statusLabel\"\n")
+                        writer.write(
+                            listOf(
+                                (index + 1).toString(),
+                                party.name,
+                                typeLabel,
+                                party.phone,
+                                partyDebit.toString(),
+                                partyCredit.toString(),
+                                Math.abs(party.balance).toString(),
+                                statusLabel
+                            ).joinToString(",") { csvCell(it) } + "\n"
+                        )
                     }
 
-                    writeCompanyFooterRows(writer, companyProfile)
+                    writeCompanyFooterRows(writer, companyProfile, isEnglish)
                     writer.flush()
                 }
             }
@@ -390,13 +543,15 @@ object ExcelExportHelper {
         context: Context,
         trialBalance: List<com.example.data.model.TrialBalanceRow>,
         summary: com.example.data.model.FinancialStatementSummary?,
-        currencySymbol: String = "ر.س"
+        currencySymbol: String = "ر.س",
+        isEnglish: Boolean = resolveIsEnglish(context)
     ): File? {
         try {
             val exportDir = File(context.cacheDir, "reports")
             if (!exportDir.exists()) exportDir.mkdirs()
 
-            val fileName = "ميزان_المراجعة_العام_${fileDateFormat.format(Date())}.csv"
+            val prefix = if (isEnglish) "General_Trial_Balance" else "ميزان_المراجعة_العام"
+            val fileName = "${prefix}_${fileDateFormat.format(Date())}.csv"
             val file = File(exportDir, fileName)
 
             val companyProfile = CompanyProfilePreferences(context).getProfile()
@@ -404,20 +559,30 @@ object ExcelExportHelper {
             FileOutputStream(file).use { fos ->
                 fos.write(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()))
                 OutputStreamWriter(fos, StandardCharsets.UTF_8).use { writer ->
-                    writeCompanyHeaderRows(writer, companyProfile, "ميزان المراجعة العام والقوائم المالية (General Trial Balance)")
-                    writer.write("\"تاريخ الاستخراج: \",\"${dateFormat.format(Date())}\"\n\n")
+                    writeCompanyHeaderRows(
+                        writer,
+                        companyProfile,
+                        AppStrings.tr(isEnglish, "ميزان المراجعة العام والقوائم المالية (General Trial Balance)", "General Trial Balance & Financial Statements"),
+                        isEnglish
+                    )
+                    writer.write("${csvCell(AppStrings.tr(isEnglish, "تاريخ الاستخراج:", "Generated:"))} ,${csvCell(dateFormat.format(Date()))}\n\n")
 
                     if (summary != null) {
-                        writer.write("\"مؤشرات المركز المالي الأساسية:\"\n")
-                        writer.write("\"إجمالي الأصول:\",\"${currencyFormat.format(summary.totalAssets)} $currencySymbol\"\n")
-                        writer.write("\"إجمالي الخصوم والالتزامات:\",\"${currencyFormat.format(summary.totalLiabilities)} $currencySymbol\"\n")
-                        writer.write("\"رأس المال العامل:\",\"${currencyFormat.format(summary.workingCapital)} $currencySymbol\"\n")
-                        writer.write("\"إجمالي الإيرادات:\",\"${currencyFormat.format(summary.totalRevenue)} $currencySymbol\"\n")
-                        writer.write("\"المصروفات التشغيلية:\",\"${currencyFormat.format(summary.totalExpenses)} $currencySymbol\"\n")
-                        writer.write("\"صافي الربح التشغيلي:\",\"${currencyFormat.format(summary.netProfit)} $currencySymbol\"\n\n")
+                        writer.write("${csvCell(AppStrings.tr(isEnglish, "مؤشرات المركز المالي الأساسية:", "Key Financial Position Metrics:"))}\n")
+                        writer.write("${csvCell(AppStrings.tr(isEnglish, "إجمالي الأصول:", "Total Assets:"))},${csvCell("${currencyFormat.format(summary.totalAssets)} $currencySymbol")}\n")
+                        writer.write("${csvCell(AppStrings.tr(isEnglish, "إجمالي الخصوم والالتزامات:", "Total Liabilities:"))},${csvCell("${currencyFormat.format(summary.totalLiabilities)} $currencySymbol")}\n")
+                        writer.write("${csvCell(AppStrings.tr(isEnglish, "رأس المال العامل:", "Working Capital:"))},${csvCell("${currencyFormat.format(summary.workingCapital)} $currencySymbol")}\n")
+                        writer.write("${csvCell(AppStrings.tr(isEnglish, "إجمالي الإيرادات:", "Total Revenue:"))},${csvCell("${currencyFormat.format(summary.totalRevenue)} $currencySymbol")}\n")
+                        writer.write("${csvCell(AppStrings.tr(isEnglish, "المصروفات التشغيلية:", "Operating Expenses:"))},${csvCell("${currencyFormat.format(summary.totalExpenses)} $currencySymbol")}\n")
+                        writer.write("${csvCell(AppStrings.tr(isEnglish, "صافي الربح التشغيلي:", "Net Operating Profit:"))},${csvCell("${currencyFormat.format(summary.netProfit)} $currencySymbol")}\n\n")
                     }
 
-                    writer.write("\"م\",\"اسم الحساب\",\"التصنيف المحاسبي\",\"مجموع مدين\",\"مجموع دائن\",\"صافي مدين\",\"صافي دائن\",\"حالة الرصيد\"\n")
+                    val headers = if (isEnglish) {
+                        listOf("#", "Account Name", "Accounting Category", "Total Debit", "Total Credit", "Net Debit", "Net Credit", "Balance Status")
+                    } else {
+                        listOf("م", "اسم الحساب", "التصنيف المحاسبي", "مجموع مدين", "مجموع دائن", "صافي مدين", "صافي دائن", "حالة الرصيد")
+                    }
+                    writer.write(headers.joinToString(",") { csvCell(it) } + "\n")
 
                     var totalDebit = 0.0
                     var totalCredit = 0.0
@@ -425,13 +590,23 @@ object ExcelExportHelper {
                     trialBalance.forEachIndexed { index, row ->
                         totalDebit += row.totalDebit
                         totalCredit += row.totalCredit
-                        val status = if (row.netDebit > 0) "مدين" else if (row.netCredit > 0) "دائن" else "متزن"
-                        val cleanName = row.accountName.replace("\"", "\"\"")
-                        writer.write("\"${index + 1}\",\"$cleanName\",\"${row.category.titleAr}\",\"${row.totalDebit}\",\"${row.totalCredit}\",\"${row.netDebit}\",\"${row.netCredit}\",\"$status\"\n")
+                        val status = if (row.netDebit > 0) AppStrings.tr(isEnglish, "مدين", "Debit") else if (row.netCredit > 0) AppStrings.tr(isEnglish, "دائن", "Credit") else AppStrings.tr(isEnglish, "متزن", "Even")
+                        writer.write(
+                            listOf(
+                                (index + 1).toString(),
+                                row.accountName,
+                                row.category.displayTitle(isEnglish),
+                                row.totalDebit.toString(),
+                                row.totalCredit.toString(),
+                                row.netDebit.toString(),
+                                row.netCredit.toString(),
+                                status
+                            ).joinToString(",") { csvCell(it) } + "\n"
+                        )
                     }
 
-                    writer.write("\n\"\",\"الإجمالي العام المتطابق:\",\"\",\"$totalDebit\",\"$totalCredit\",\"\",\"\",\"${if (Math.abs(totalDebit - totalCredit) < 0.01) "متوازن 100% ✓" else "فارق غير متوازن"}\"\n")
-                    writeCompanyFooterRows(writer, companyProfile)
+                    writer.write("\n\"\",${csvCell(AppStrings.tr(isEnglish, "الإجمالي العام المتطابق:", "Matched Grand Total:"))},\"\",\"$totalDebit\",\"$totalCredit\",\"\",\"\",${csvCell(if (Math.abs(totalDebit - totalCredit) < 0.01) AppStrings.tr(isEnglish, "متوازن 100% ✓", "Balanced 100% ✓") else AppStrings.tr(isEnglish, "فارق غير متوازن", "Unbalanced"))}\n")
+                    writeCompanyFooterRows(writer, companyProfile, isEnglish)
                     writer.flush()
                 }
             }
@@ -444,13 +619,16 @@ object ExcelExportHelper {
 
     fun exportStructuredChatReportToExcel(
         context: Context,
-        payload: com.example.ai.ChatReportPayload
+        payload: com.example.ai.ChatReportPayload,
+        isEnglish: Boolean = resolveIsEnglish(context)
     ): File? {
         try {
             val exportDir = File(context.cacheDir, "reports")
             if (!exportDir.exists()) exportDir.mkdirs()
 
-            val safeTitle = payload.title.replace(Regex("[^a-zA-Z0-9\\u0600-\\u06FF_]"), "_").ifBlank { "تقرير_مالي" }
+            val safeTitle = payload.title.replace(Regex("[^a-zA-Z0-9\\u0600-\\u06FF_]"), "_").ifBlank {
+                if (isEnglish) "Financial_Report" else "تقرير_مالي"
+            }
             val fileName = "${safeTitle}_${fileDateFormat.format(Date())}.csv"
             val file = File(exportDir, fileName)
 
@@ -459,13 +637,16 @@ object ExcelExportHelper {
             FileOutputStream(file).use { fos ->
                 fos.write(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()))
                 OutputStreamWriter(fos, StandardCharsets.UTF_8).use { writer ->
-                    writeCompanyHeaderRows(writer, companyProfile, payload.title)
-                    writer.write("${csvCell("الوصف:")},${csvCell(payload.subtitle)}\n")
-                    writer.write("${csvCell("الفترة الزمنية:")},${csvCell(payload.dateRangeLabel)}\n")
-                    writer.write("${csvCell("تاريخ الاستخراج:")},${csvCell(dateFormat.format(Date(payload.generatedAtMillis)))}\n\n")
+                    writeCompanyHeaderRows(writer, companyProfile, payload.title, isEnglish)
+                    writer.write("${csvCell(AppStrings.tr(isEnglish, "الوصف:", "Subtitle:"))},${csvCell(payload.subtitle)}\n")
+                    writer.write("${csvCell(AppStrings.tr(isEnglish, "الفترة الزمنية:", "Period:"))},${csvCell(payload.dateRangeLabel)}\n")
+                    payload.referenceFilter?.takeIf { it.isNotBlank() }?.let {
+                        writer.write("${csvCell(AppStrings.referenceLongColumnHeader(isEnglish))},${csvCell(it)}\n")
+                    }
+                    writer.write("${csvCell(AppStrings.tr(isEnglish, "تاريخ الاستخراج:", "Generated:"))},${csvCell(dateFormat.format(Date(payload.generatedAtMillis)))}\n\n")
 
                     if (payload.kpis.isNotEmpty()) {
-                        writer.write("${csvCell("المؤشرات الرئيسية (KPIs):")}\n")
+                        writer.write("${csvCell(AppStrings.tr(isEnglish, "المؤشرات الرئيسية (KPIs):", "Key Metrics (KPIs):"))}\n")
                         payload.kpis.forEach { kpi ->
                             val note = kpi.subtitle?.let { " ($it)" } ?: ""
                             writer.write("${csvCell(kpi.label)},${csvCell(kpi.value + note)}\n")
@@ -474,7 +655,7 @@ object ExcelExportHelper {
                     }
 
                     if (payload.columns.isNotEmpty()) {
-                        writer.write("${csvCell("الجدول التفصيلي (${payload.totalRowCount} سجل)")}\n")
+                        writer.write("${csvCell(AppStrings.tr(isEnglish, "الجدول التفصيلي (${payload.totalRowCount} سجل)", "Detailed Table (${payload.totalRowCount} records)"))}\n")
                         writer.write(payload.columns.joinToString(",") { csvCell(it) } + "\n")
                         payload.rows.forEach { row ->
                             writer.write(row.cells.joinToString(",") { csvCell(it) } + "\n")
@@ -486,8 +667,13 @@ object ExcelExportHelper {
                     }
 
                     if (payload.breakdown.isNotEmpty()) {
-                        writer.write("${csvCell(payload.breakdownTitle ?: "التفصيل التحليلي")}\n")
-                        writer.write(listOf("البند", "العدد", "المبلغ", "النسبة %", "حد الميزانية", "استهلاك الميزانية %").joinToString(",") { csvCell(it) } + "\n")
+                        writer.write("${csvCell(payload.breakdownTitle ?: AppStrings.tr(isEnglish, "التفصيل التحليلي", "Analytical Breakdown"))}\n")
+                        val bHeaders = if (isEnglish) {
+                            listOf("Item", "Count", "Amount", "Share %", "Budget Limit", "Budget Usage %")
+                        } else {
+                            listOf("البند", "العدد", "المبلغ", "النسبة %", "حد الميزانية", "استهلاك الميزانية %")
+                        }
+                        writer.write(bHeaders.joinToString(",") { csvCell(it) } + "\n")
                         payload.breakdown.forEach { b ->
                             writer.write(
                                 listOf(
@@ -504,14 +690,14 @@ object ExcelExportHelper {
                     }
 
                     if (payload.highlights.isNotEmpty()) {
-                        writer.write("${csvCell("التنبيهات والملاحظات:")}\n")
+                        writer.write("${csvCell(AppStrings.tr(isEnglish, "التنبيهات والملاحظات:", "Highlights & Insights:"))}\n")
                         payload.highlights.forEach { h ->
                             writer.write("${csvCell(h)}\n")
                         }
                         writer.write("\n")
                     }
 
-                    writeCompanyFooterRows(writer, companyProfile)
+                    writeCompanyFooterRows(writer, companyProfile, isEnglish)
                     writer.flush()
                 }
             }
@@ -522,7 +708,7 @@ object ExcelExportHelper {
         }
     }
 
-    fun shareFile(context: Context, file: File, mimeType: String = "text/csv") {
+    fun shareFile(context: Context, file: File, mimeType: String = "text/csv", isEnglish: Boolean = resolveIsEnglish(context)) {
         val uri = FileProvider.getUriForFile(
             context,
             "${context.packageName}.fileprovider",
@@ -535,6 +721,11 @@ object ExcelExportHelper {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
 
-        context.startActivity(Intent.createChooser(intent, "مشاركة التقرير المالي عبر:"))
+        context.startActivity(
+            Intent.createChooser(
+                intent,
+                AppStrings.tr(isEnglish, "مشاركة التقرير المالي عبر:", "Share Financial Report via:")
+            )
+        )
     }
 }

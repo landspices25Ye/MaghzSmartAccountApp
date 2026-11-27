@@ -57,12 +57,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.landing.LandingContentRepository
 import com.example.ui.theme.CairoFontFamily
 import com.example.ui.theme.IbmPlexArabicFontFamily
 
 @Composable
 fun LandingSecuritySpotlightSection() {
+    val isEnglish = LocalIsEnglish.current
+    val securityFeatures = LandingContentRepository.securityFeatures(isEnglish)
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -71,9 +76,17 @@ fun LandingSecuritySpotlightSection() {
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         LandingSectionHeader(
-            eyebrow = "أمان وخصوصية بمستوى البنوك",
-            title = "بياناتك المالية لك وحدك.. محمية ومشفّرة بالكامل",
-            subtitle = "لا نبيع بياناتك ولا نرفع دفاترك دون إذنك. خصوصيتك جزء أصيل من بنية التطبيق."
+            eyebrow = AppStrings.tr(isEnglish, "أمان وخصوصية بمستوى البنوك", "Bank-Grade Security & Privacy"),
+            title = AppStrings.tr(
+                isEnglish,
+                "بياناتك المالية لك وحدك.. محمية ومشفّرة بالكامل",
+                "Your financial data belongs only to you.. fully encrypted"
+            ),
+            subtitle = AppStrings.tr(
+                isEnglish,
+                "لا نبيع بياناتك ولا نرفع دفاترك دون إذنك. خصوصيتك جزء أصيل من بنية التطبيق.",
+                "We never sell your data or upload your ledgers without consent. Privacy is built in."
+            )
         )
 
         // Vault Visual Card
@@ -91,7 +104,7 @@ fun LandingSecuritySpotlightSection() {
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.landing_vault_security_1795718230469),
-                        contentDescription = "درع الأمان والتشفير",
+                        contentDescription = AppStrings.tr(isEnglish, "درع الأمان والتشفير", "Security and Encryption Shield"),
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop
                     )
@@ -124,7 +137,11 @@ fun LandingSecuritySpotlightSection() {
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "تشفير AES-256 + قفل بيومتري",
+                                text = AppStrings.tr(
+                                    isEnglish,
+                                    "تشفير AES-256 + قفل بيومتري",
+                                    "AES-256 Encryption + Biometric Lock"
+                                ),
                                 fontFamily = CairoFontFamily,
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold,
@@ -140,7 +157,7 @@ fun LandingSecuritySpotlightSection() {
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    LandingContentRepository.securityFeatures.forEach { sec ->
+                    securityFeatures.forEach { sec ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.Top
@@ -186,6 +203,9 @@ fun LandingSecuritySpotlightSection() {
 
 @Composable
 fun LandingQuickStartStepsSection() {
+    val isEnglish = LocalIsEnglish.current
+    val steps = LandingContentRepository.quickStartSteps(isEnglish)
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -193,11 +213,15 @@ fun LandingQuickStartStepsSection() {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         LandingSectionHeader(
-            eyebrow = "انطلاقة سريعة",
-            title = "ابدأ خلال دقيقة واحدة في 3 خطوات"
+            eyebrow = AppStrings.tr(isEnglish, "انطلاقة سريعة", "Quick Start"),
+            title = AppStrings.tr(
+                isEnglish,
+                "ابدأ خلال دقيقة واحدة في 3 خطوات",
+                "Get started in under a minute in 3 steps"
+            )
         )
 
-        LandingContentRepository.quickStartSteps.forEach { step ->
+        steps.forEach { step ->
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = LandingPalette.GlassCardBg,
@@ -255,7 +279,9 @@ fun LandingQuickStartStepsSection() {
 
 @Composable
 fun LandingFaqSection() {
-    var expandedId by remember { mutableStateOf<String?>(LandingContentRepository.faqItems.first().id) }
+    val isEnglish = LocalIsEnglish.current
+    val faqItems = LandingContentRepository.faqItems(isEnglish)
+    var expandedId by remember { mutableStateOf<String?>(faqItems.first().id) }
 
     Column(
         modifier = Modifier
@@ -265,11 +291,11 @@ fun LandingFaqSection() {
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         LandingSectionHeader(
-            eyebrow = "إجابات واضحة",
-            title = "الأسئلة الشائعة"
+            eyebrow = AppStrings.tr(isEnglish, "إجابات واضحة", "Clear Answers"),
+            title = AppStrings.tr(isEnglish, "الأسئلة الشائعة", "Frequently Asked Questions")
         )
 
-        LandingContentRepository.faqItems.forEach { item ->
+        faqItems.forEach { item ->
             val isExpanded = expandedId == item.id
             Surface(
                 onClick = { expandedId = if (isExpanded) null else item.id },
@@ -305,7 +331,11 @@ fun LandingFaqSection() {
                         Spacer(modifier = Modifier.width(8.dp))
                         Icon(
                             imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                            contentDescription = if (isExpanded) "إغلاق الإجابة" else "عرض الإجابة",
+                            contentDescription = if (isExpanded) {
+                                AppStrings.tr(isEnglish, "إغلاق الإجابة", "Collapse answer")
+                            } else {
+                                AppStrings.tr(isEnglish, "عرض الإجابة", "Expand answer")
+                            },
                             tint = LandingPalette.GoldBright
                         )
                     }
@@ -339,6 +369,8 @@ fun LandingFinalCtaFooterSection(
     onSkipOnNextLaunchChanged: (Boolean) -> Unit,
     onStartApp: () -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -384,7 +416,11 @@ fun LandingFinalCtaFooterSection(
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "جاهز للتحكم الكامل بأموالك وأرباحك؟",
+                        text = AppStrings.tr(
+                            isEnglish,
+                            "جاهز للتحكم الكامل بأموالك وأرباحك؟",
+                            "Ready to Take Full Control of Your Finances?"
+                        ),
                         fontFamily = CairoFontFamily,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.ExtraBold,
@@ -393,7 +429,11 @@ fun LandingFinalCtaFooterSection(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "ابدأ الآن مع محاسبي الذكي — صناديقك، فواتيرك، مخزونك، وتقاريرك الاحترافية في جيبك.",
+                        text = AppStrings.tr(
+                            isEnglish,
+                            "ابدأ الآن مع محاسبي الذكي — صناديقك، فواتيرك، مخزونك، وتقاريرك الاحترافية في جيبك.",
+                            "Start now with Smart Accountant — your cash boxes, invoices, stock, and pro reports in your pocket."
+                        ),
                         fontFamily = IbmPlexArabicFontFamily,
                         fontSize = 13.5.sp,
                         lineHeight = 21.sp,
@@ -415,7 +455,11 @@ fun LandingFinalCtaFooterSection(
                             .testTag("landing_final_cta_button")
                     ) {
                         Text(
-                            text = if (isModalOverlay) "العودة إلى لوحة التحكم" else "ابدأ رحلتك المالية الآن",
+                            text = if (isModalOverlay) {
+                                AppStrings.tr(isEnglish, "العودة إلى لوحة التحكم", "Back to Dashboard")
+                            } else {
+                                AppStrings.tr(isEnglish, "ابدأ رحلتك المالية الآن", "Start Your Financial Journey")
+                            },
                             fontFamily = CairoFontFamily,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 15.sp
@@ -446,7 +490,11 @@ fun LandingFinalCtaFooterSection(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "عدم عرض صفحة الهبوط تلقائياً عند التشغيل لاحقاً",
+                        text = AppStrings.tr(
+                            isEnglish,
+                            "عدم عرض صفحة الهبوط تلقائياً عند التشغيل لاحقاً",
+                            "Don't show this welcome page automatically next time"
+                        ),
                         fontFamily = IbmPlexArabicFontFamily,
                         fontSize = 12.sp,
                         color = LandingPalette.TextSecondary,
@@ -468,7 +516,11 @@ fun LandingFinalCtaFooterSection(
         }
 
         Text(
-            text = "محاسبي الذكي • الإصدار 1.0 • مصمم لرواد الأعمال والأفراد",
+            text = AppStrings.tr(
+                isEnglish,
+                "محاسبي الذكي • الإصدار 1.0 • مصمم لرواد الأعمال والأفراد",
+                "Smart Accountant • v1.0 • Built for Entrepreneurs & Individuals"
+            ),
             fontFamily = IbmPlexArabicFontFamily,
             fontSize = 11.sp,
             color = LandingPalette.TextMuted,

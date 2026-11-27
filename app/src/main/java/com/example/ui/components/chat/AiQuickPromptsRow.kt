@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.localization.LocalIsEnglish
 import com.example.ui.theme.PrimaryGreen
 
 @Composable
@@ -20,23 +21,44 @@ fun AiQuickPromptsRow(
     onPromptSelected: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val prompts = listOf(
-        "🧾 تقرير السندات (قبض وصرف)",
-        "📊 تحليلات الصناديق والديون",
-        "📦 حركة المخزون والمستودعات",
-        "🔄 حركة الأصناف مع الموردين والعملاء",
-        "🛍️ تقرير المبيعات والمشتريات",
-        "⚡ تنفيذ حزمة أوامر",
-        "📊 تقرير اليوم الشامل",
-        "💸 تحليل المصروفات هذا الشهر",
-        "📈 تقرير الأرباح والخسائر",
-        "📒 تقرير الديون والأرصدة",
-        "🏪 تقرير جرد المخزون والنواقص",
-        "⚖️ ميزان المراجعة والتدقيق",
-        "💵 تقرير الصناديق والسيولة",
-        "🛒 بعت 3 قهوة عربية للعميل خالد نقداً",
-        "استلمت 500 من العميل محمد"
-    )
+    val isEnglish = LocalIsEnglish.current
+    val prompts = if (isEnglish) {
+        listOf(
+            "🧾 Vouchers Report (Receipts & Payments)",
+            "📊 Cash & Debt Charts",
+            "📦 Inventory & Warehouse Movements",
+            "🔄 Product Trade by Party",
+            "🛍️ Sales & Purchases Report",
+            "⚡ Batch Commands",
+            "📊 Daily Executive Summary",
+            "💸 Monthly Expense Analysis",
+            "📈 Profit & Loss Statement",
+            "📒 Receivables & Payables",
+            "🏪 Low Stock & Inventory Count",
+            "⚖️ Trial Balance & Audit",
+            "💵 Cash Boxes & Liquidity",
+            "🛒 Sold 3 Arabic coffee to Khaled cash",
+            "Received 500 from Mohammed"
+        )
+    } else {
+        listOf(
+            "🧾 تقرير السندات (قبض وصرف)",
+            "📊 تحليلات الصناديق والديون",
+            "📦 حركة المخزون والمستودعات",
+            "🔄 حركة الأصناف مع الموردين والعملاء",
+            "🛍️ تقرير المبيعات والمشتريات",
+            "⚡ تنفيذ حزمة أوامر",
+            "📊 تقرير اليوم الشامل",
+            "💸 تحليل المصروفات هذا الشهر",
+            "📈 تقرير الأرباح والخسائر",
+            "📒 تقرير الديون والأرصدة",
+            "🏪 تقرير جرد المخزون والنواقص",
+            "⚖️ ميزان المراجعة والتدقيق",
+            "💵 تقرير الصناديق والسيولة",
+            "🛒 بعت 3 قهوة عربية للعميل خالد نقداً",
+            "استلمت 500 من العميل محمد"
+        )
+    }
 
     LazyRow(
         modifier = modifier.fillMaxWidth(),

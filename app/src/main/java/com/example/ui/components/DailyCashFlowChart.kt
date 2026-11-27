@@ -44,6 +44,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.theme.MoneyExpenseRed
 import com.example.ui.theme.MoneyIncomeGreen
 import com.example.ui.theme.PrimaryGreen
@@ -62,6 +64,7 @@ fun DailyCashFlowChart(
     data: List<DailyCashFlowPoint>,
     modifier: Modifier = Modifier
 ) {
+    val isEnglish = LocalIsEnglish.current
     if (data.isEmpty()) {
         Card(
             modifier = modifier.fillMaxWidth(),
@@ -74,7 +77,7 @@ fun DailyCashFlowChart(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "لا توجد بيانات تدفق نقدي كافية للعرض",
+                    text = AppStrings.tr(isEnglish, "لا توجد بيانات تدفق نقدي كافية للعرض", "Not enough cash flow data to display"),
                     color = MaterialTheme.colorScheme.outline,
                     fontSize = 13.sp
                 )
@@ -121,7 +124,7 @@ fun DailyCashFlowChart(
                             .background(MoneyIncomeGreen)
                     )
                     Spacer(modifier = Modifier.width(5.dp))
-                    Text("الدخل والمقبوضات", fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    Text(AppStrings.tr(isEnglish, "الدخل والمقبوضات", "Income & Receipts"), fontSize = 11.sp, fontWeight = FontWeight.Medium)
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -132,7 +135,7 @@ fun DailyCashFlowChart(
                             .background(MoneyExpenseRed)
                     )
                     Spacer(modifier = Modifier.width(5.dp))
-                    Text("المصروفات والمدفوعات", fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    Text(AppStrings.tr(isEnglish, "المصروفات والمدفوعات", "Expenses & Payments"), fontSize = 11.sp, fontWeight = FontWeight.Medium)
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -142,7 +145,7 @@ fun DailyCashFlowChart(
                             .background(Color(0xFF2196F3))
                     )
                     Spacer(modifier = Modifier.width(5.dp))
-                    Text("صافي التدفق", fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    Text(AppStrings.tr(isEnglish, "صافي التدفق", "Net Flow"), fontSize = 11.sp, fontWeight = FontWeight.Medium)
                 }
             }
         }
@@ -171,19 +174,19 @@ fun DailyCashFlowChart(
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            text = "دخل: +${currencyFormat.format(activePoint.income)}",
+                            text = "${AppStrings.tr(isEnglish, "دخل", "In")}: +${currencyFormat.format(activePoint.income)}",
                             color = MoneyIncomeGreen,
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp
                         )
                         Text(
-                            text = "صرف: -${currencyFormat.format(activePoint.expense)}",
+                            text = "${AppStrings.tr(isEnglish, "صرف", "Out")}: -${currencyFormat.format(activePoint.expense)}",
                             color = MoneyExpenseRed,
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp
                         )
                         Text(
-                            text = "صافي: ${currencyFormat.format(activePoint.net)}",
+                            text = "${AppStrings.tr(isEnglish, "صافي", "Net")}: ${currencyFormat.format(activePoint.net)}",
                             color = if (activePoint.net >= 0) MoneyIncomeGreen else MoneyExpenseRed,
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp

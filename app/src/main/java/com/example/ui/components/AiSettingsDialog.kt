@@ -70,6 +70,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ai.AiPreferencesManager
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.theme.MoneyExpenseRed
 import com.example.ui.theme.MoneyIncomeGreen
 import com.example.ui.theme.PrimaryGreen
@@ -82,6 +84,7 @@ fun AiSettingsDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val isEnglish = LocalIsEnglish.current
     val scope = rememberCoroutineScope()
     val prefsManager = viewModel.aiPreferences
 
@@ -110,18 +113,22 @@ fun AiSettingsDialog(
                     prefsManager.setSelectedModel(finalModel)
                     prefsManager.setUseCustomKey(useCustomKeyEnabled || apiKeyInput.isNotBlank())
                     prefsManager.setTemperature(temperatureValue)
-                    Toast.makeText(context, "تم حفظ إعدادات الذكاء الاصطناعي بنجاح", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        context,
+                        AppStrings.tr(isEnglish, "تم حفظ إعدادات الذكاء الاصطناعي بنجاح", "AI settings saved successfully"),
+                        Toast.LENGTH_SHORT
+                    ).show()
                     onDismiss()
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = PrimaryGreen),
                 modifier = Modifier.testTag("save_ai_settings_button")
             ) {
-                Text("حفظ التغييرات", color = Color.White, fontWeight = FontWeight.Bold)
+                Text(AppStrings.tr(isEnglish, "حفظ التغييرات", "Save Changes"), color = Color.White, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("إلغاء")
+                Text(AppStrings.tr(isEnglish, "إلغاء", "Cancel"))
             }
         },
         title = {
@@ -148,7 +155,7 @@ fun AiSettingsDialog(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "إعدادات الذكاء الاصطناعي",
+                            text = AppStrings.tr(isEnglish, "إعدادات الذكاء الاصطناعي", "AI Settings"),
                             fontWeight = FontWeight.Bold,
                             fontSize = 17.sp
                         )
@@ -159,8 +166,8 @@ fun AiSettingsDialog(
                         )
                     }
                 }
-                IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
-                    Icon(Icons.Default.Close, contentDescription = "إغلاق")
+                IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Default.Close, contentDescription = AppStrings.tr(isEnglish, "إغلاق", "Close"))
                 }
             }
         },
@@ -193,13 +200,17 @@ fun AiSettingsDialog(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "مفتاح Google AI Studio API Key",
+                                text = AppStrings.tr(isEnglish, "مفتاح Google AI Studio API Key", "Google AI Studio API Key"),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                             Text(
-                                text = "احصل على مفتاحك مجاناً وبسرعة من منصة جوجل للذكاء الاصطناعي لتشغيل كافة ميزات المحاسب الذكي بحسابك الخاص.",
+                                text = AppStrings.tr(
+                                    isEnglish,
+                                    "احصل على مفتاحك مجاناً وبسرعة من منصة جوجل للذكاء الاصطناعي لتشغيل كافة ميزات المحاسب الذكي بحسابك الخاص.",
+                                    "Get your API key from Google AI Studio to power all Smart Accountant AI capabilities with your own account."
+                                ),
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
                                 lineHeight = 16.sp
@@ -219,13 +230,13 @@ fun AiSettingsDialog(
                 ) {
                     Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("الحصول على مفتاح من aistudio.google.com", fontSize = 12.sp)
+                    Text(AppStrings.tr(isEnglish, "الحصول على مفتاح من aistudio.google.com", "Get API Key from aistudio.google.com"), fontSize = 12.sp)
                 }
 
                 // API Key Field
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = "مفتاح API الخاص بك:",
+                        text = AppStrings.tr(isEnglish, "مفتاح API الخاص بك:", "Your API Key:"),
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp
                     )
@@ -248,13 +259,17 @@ fun AiSettingsDialog(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (apiKeyInput.isNotBlank()) {
                                     IconButton(onClick = { apiKeyInput = "" }) {
-                                        Icon(Icons.Default.Delete, contentDescription = "مسح", modifier = Modifier.size(18.dp))
+                                        Icon(
+                                            Icons.Default.Delete,
+                                            contentDescription = AppStrings.tr(isEnglish, "مسح", "Clear"),
+                                            modifier = Modifier.size(18.dp)
+                                        )
                                     }
                                 }
                                 IconButton(onClick = { isPasswordVisible = !isPasswordVisible }) {
                                     Icon(
                                         imageVector = if (isPasswordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                        contentDescription = "إظهار/إخفاء",
+                                        contentDescription = AppStrings.tr(isEnglish, "إظهار/إخفاء", "Show/Hide"),
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -283,7 +298,7 @@ fun AiSettingsDialog(
                                 result.onSuccess { msg ->
                                     testResultSuccess = msg
                                 }.onFailure { err ->
-                                    testResultError = err.localizedMessage ?: "فشل الاتصال"
+                                    testResultError = err.localizedMessage ?: AppStrings.tr(isEnglish, "فشل الاتصال", "Connection failed")
                                 }
                             }
                         },
@@ -299,11 +314,11 @@ fun AiSettingsDialog(
                                 strokeWidth = 2.dp
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("جاري الاختبار...", fontSize = 12.sp)
+                            Text(AppStrings.tr(isEnglish, "جاري الاختبار...", "Testing..."), fontSize = 12.sp)
                         } else {
                             Icon(Icons.Default.Speed, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("اختبار الاتصال والمفتاح", fontSize = 12.sp)
+                            Text(AppStrings.tr(isEnglish, "اختبار الاتصال والمفتاح", "Test Connection & Key"), fontSize = 12.sp)
                         }
                     }
 
@@ -312,10 +327,14 @@ fun AiSettingsDialog(
                             onClick = {
                                 prefsManager.clearCustomKey()
                                 apiKeyInput = ""
-                                Toast.makeText(context, "تم مسح المفتاح والعودة للافتراضي", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(
+                                    context,
+                                    AppStrings.tr(isEnglish, "تم مسح المفتاح والعودة للافتراضي", "Custom key cleared, restored default"),
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             }
                         ) {
-                            Text("استعادة الافتراضي", fontSize = 11.sp, color = MoneyExpenseRed)
+                            Text(AppStrings.tr(isEnglish, "استعادة الافتراضي", "Restore Default"), fontSize = 11.sp, color = MoneyExpenseRed)
                         }
                     }
                 }
@@ -363,7 +382,7 @@ fun AiSettingsDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "نموذج الذكاء الاصطناعي (Model):",
+                            text = AppStrings.tr(isEnglish, "نموذج الذكاء الاصطناعي (Model):", "AI Model:"),
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp
                         )
@@ -372,12 +391,16 @@ fun AiSettingsDialog(
                                 onClick = { selectedModelId = AiPreferencesManager.DEFAULT_MODEL },
                                 modifier = Modifier.height(30.dp)
                             ) {
-                                Text("الافتراضي", fontSize = 11.sp, color = PrimaryGreen)
+                                Text(AppStrings.tr(isEnglish, "الافتراضي", "Default"), fontSize = 11.sp, color = PrimaryGreen)
                             }
                         }
                     }
                     Text(
-                        text = "يمكنك كتابة اسم أي نموذج تريده بحرية، أو الاختيار من النماذج السريعة أدناه:",
+                        text = AppStrings.tr(
+                            isEnglish,
+                            "يمكنك كتابة اسم أي نموذج تريده بحرية، أو الاختيار من النماذج السريعة أدناه:",
+                            "Enter any model ID freely, or pick one of the recommended models below:"
+                        ),
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.outline
                     )
@@ -394,8 +417,8 @@ fun AiSettingsDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("model_name_input_field"),
-                        label = { Text("اسم النموذج (Custom Model Name)") },
-                        placeholder = { Text("مثال: gemini-3.5-flash-lite", fontSize = 13.sp) },
+                        label = { Text(AppStrings.tr(isEnglish, "اسم النموذج (Custom Model Name)", "Custom Model Name")) },
+                        placeholder = { Text(AppStrings.tr(isEnglish, "مثال: gemini-3.5-flash-lite", "e.g., gemini-3.5-flash-lite"), fontSize = 13.sp) },
                         singleLine = true,
                         leadingIcon = {
                             Icon(
@@ -408,7 +431,11 @@ fun AiSettingsDialog(
                         trailingIcon = {
                             if (selectedModelId.isNotBlank()) {
                                 IconButton(onClick = { selectedModelId = "" }) {
-                                    Icon(Icons.Default.Delete, contentDescription = "مسح اسم النموذج", modifier = Modifier.size(18.dp))
+                                    Icon(
+                                        Icons.Default.Delete,
+                                        contentDescription = AppStrings.tr(isEnglish, "مسح اسم النموذج", "Clear model name"),
+                                        modifier = Modifier.size(18.dp)
+                                    )
                                 }
                             }
                         },
@@ -417,7 +444,7 @@ fun AiSettingsDialog(
 
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "النماذج المعتمدة بالقائمة (انقر لاختيار النموذج):",
+                        text = AppStrings.tr(isEnglish, "النماذج المعتمدة بالقائمة (انقر لاختيار النموذج):", "Recommended Models (tap to select):"),
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -426,6 +453,18 @@ fun AiSettingsDialog(
 
                     AiPreferencesManager.AVAILABLE_MODELS.forEach { model ->
                         val isSelected = selectedModelId.trim().equals(model.id, ignoreCase = true)
+                        val localizedBadge = if (isEnglish) when (model.id) {
+                            "gemini-3.5-flash" -> "Default & Recommended"
+                            "gemini-3.1-pro-preview" -> "Deep Reasoning"
+                            "gemini-3.1-flash-lite-preview" -> "Fast & Lightweight"
+                            else -> model.badge
+                        } else model.badge
+                        val localizedDescription = if (isEnglish) when (model.id) {
+                            "gemini-3.5-flash" -> "Recommended default: ultra-fast and accurate for accounting entries, vouchers, and reports."
+                            "gemini-3.1-pro-preview" -> "Advanced reasoning model for deep financial analysis and advisory."
+                            "gemini-3.1-flash-lite-preview" -> "Ultra-lightweight model for instant simple transactions and quota efficiency."
+                            else -> model.description
+                        } else model.description
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -458,7 +497,7 @@ fun AiSettingsDialog(
                                             shape = RoundedCornerShape(6.dp)
                                         ) {
                                             Text(
-                                                text = model.badge,
+                                                text = localizedBadge,
                                                 fontSize = 10.sp,
                                                 color = if (isSelected) Color.White else MaterialTheme.colorScheme.outline,
                                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -468,14 +507,14 @@ fun AiSettingsDialog(
                                     }
                                     Spacer(modifier = Modifier.height(3.dp))
                                     Text(
-                                        text = model.description,
+                                        text = localizedDescription,
                                         fontSize = 11.sp,
                                         color = MaterialTheme.colorScheme.outline,
                                         lineHeight = 15.sp
                                     )
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
-                                        text = "المعرف: ${model.id}",
+                                        text = AppStrings.tr(isEnglish, "المعرف: ${model.id}", "ID: ${model.id}"),
                                         fontSize = 10.sp,
                                         fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                                         color = PrimaryGreen.copy(alpha = 0.85f)
@@ -506,19 +545,23 @@ fun AiSettingsDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "درجة الدقة (Temperature):",
+                            text = AppStrings.tr(isEnglish, "درجة الدقة (Temperature):", "Precision (Temperature):"),
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp
                         )
                         Text(
-                            text = String.format("%.2f", temperatureValue),
+                            text = String.format(java.util.Locale.ENGLISH, "%.2f", temperatureValue),
                             fontWeight = FontWeight.Bold,
                             color = PrimaryGreen,
                             fontSize = 13.sp
                         )
                     }
                     Text(
-                        text = "القيمة المنخفضة (0.10) تضمن أعلى دقة والتزام بالأرقام المحاسبية الصارمة.",
+                        text = AppStrings.tr(
+                            isEnglish,
+                            "القيمة المنخفضة (0.10) تضمن أعلى دقة والتزام بالأرقام المحاسبية الصارمة.",
+                            "Lower values (0.10) ensure strict numerical accuracy for accounting."
+                        ),
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.outline
                     )
@@ -543,7 +586,11 @@ fun AiSettingsDialog(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "يتم حفظ المفتاح محلياً على جهازك بشكل آمن ولا يشارك مع أي جهة خارجية.",
+                        text = AppStrings.tr(
+                            isEnglish,
+                            "يتم حفظ المفتاح محلياً على جهازك بشكل آمن ولا يشارك مع أي جهة خارجية.",
+                            "Your API key is stored locally on your device and never shared with third parties."
+                        ),
                         fontSize = 10.sp,
                         color = MaterialTheme.colorScheme.outline
                     )

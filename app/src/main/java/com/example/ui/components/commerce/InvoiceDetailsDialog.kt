@@ -44,6 +44,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.data.model.InvoiceType
 import com.example.data.model.InvoiceWithLines
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
+import com.example.localization.displayTitle
 import com.example.ui.theme.MoneyDebtBlue
 import com.example.ui.theme.MoneyExpenseRed
 import com.example.ui.theme.MoneyIncomeGreen
@@ -60,21 +63,30 @@ fun InvoiceDetailsDialog(
     onDelete: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     val invoice = invoiceWithLines.invoice
     val lines = invoiceWithLines.lines
     val isSale = invoice.type == InvoiceType.SALE || invoice.type == InvoiceType.SALE_RETURN
     val accentColor = if (isSale) MoneyIncomeGreen else Color(0xFF0284C7)
 
     val decimalFormat = remember { DecimalFormat("#,##0.##") }
-    val dateFormat = remember { SimpleDateFormat("dd MMM yyyy - hh:mm a", Locale("ar")) }
+    val dateFormat = remember(isEnglish) {
+        SimpleDateFormat("dd MMM yyyy - hh:mm a", if (isEnglish) Locale.ENGLISH else Locale("ar"))
+    }
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
     if (showDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("تأكيد حذف الفاتورة", fontWeight = FontWeight.Bold) },
+            title = { Text(AppStrings.tr(isEnglish, "تأكيد حذف الفاتورة", "Confirm Invoice Deletion"), fontWeight = FontWeight.Bold) },
             text = {
-                Text("سيتم إلغاء الفاتورة ${invoice.invoiceNumber} وإرجاع كميات المخزن وأرصدة الصندوق والعميل/المورد والقيود المحاسبية تلقائياً.")
+                Text(
+                    AppStrings.tr(
+                        isEnglish,
+                        "سيتم إلغاء الفاتورة ${invoice.invoiceNumber} وإرجاع كميات المخزن وأرصدة الصندوق والعميل/المورد والقيود المحاسبية تلقائياً.",
+                        "Invoice ${invoice.invoiceNumber} will be reversed, restoring warehouse stock, cash box, party balance, and journal entries automatically."
+                    )
+                )
             },
             confirmButton = {
                 Button(
@@ -85,12 +97,12 @@ fun InvoiceDetailsDialog(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                 ) {
-                    Text("حذف وإرجاع الأرصدة")
+                    Text(AppStrings.tr(isEnglish, "حذف وإرجاع الأرصدة", "Delete & Reverse"))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirm = false }) {
-                    Text("تراجع")
+                    Text(AppStrings.tr(isEnglish, "تراجع", "Cancel"))
                 }
             }
         )
@@ -118,7 +130,7 @@ fun InvoiceDetailsDialog(
                 ) {
                     Column {
                         Text(
-                            text = "${invoice.type.titleAr} • ${invoice.invoiceNumber}",
+                            text = "${invoice.type.displayTitle(isEnglish)} • ${invoice.invoiceNumber}",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = accentColor
@@ -130,7 +142,7 @@ fun InvoiceDetailsDialog(
                         )
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "إغلاق")
+                        Icon(Icons.Default.Close, contentDescription = AppStrings.tr(isEnglish, "إغلاق", "Close"))
                     }
                 }
 
@@ -148,7 +160,7 @@ fun InvoiceDetailsDialog(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("صافي الفاتورة:", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text(AppStrings.tr(isEnglish, "صافي الفاتورة:", "Net Invoice Total:"), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                             Text(
                                 "${decimalFormat.format(invoice.totalAmount)} $currencySymbol",
                                 fontWeight = FontWeight.Black,
@@ -156,12 +168,23 @@ fun InvoiceDetailsDialog(
                                 color = accentColor
                             )
                         }
+                        if (invoice.referenceNumber.isNotBlank()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("invoice_details_ref_row"),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("${AppStrings.referenceLongColumnHeader(isEnglish)}:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(invoice.referenceNumber, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MoneyDebtBlue)
+                            }
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("الجهة / الطرف:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(invoice.partyName ?: "نقدي عام", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(AppStrings.tr(isEnglish, "الجهة / الطرف:", "Party:"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(invoice.partyName ?: AppStrings.tr(isEnglish, "نقدي عام", "General Cash"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -171,7 +194,7 @@ fun InvoiceDetailsDialog(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Default.Warehouse, contentDescription = null, modifier = Modifier.size(14.dp), tint = PrimaryGreen)
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("المخزن:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(AppStrings.tr(isEnglish, "المخزن:", "Warehouse:"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Text(invoice.warehouseName, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
@@ -179,15 +202,15 @@ fun InvoiceDetailsDialog(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("حالة السداد:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(invoice.paymentStatus.titleAr, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MoneyDebtBlue)
+                            Text(AppStrings.tr(isEnglish, "حالة السداد:", "Payment Status:"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(invoice.paymentStatus.displayTitle(isEnglish), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MoneyDebtBlue)
                         }
                         if (invoice.remainingAmount > 0.0) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text("المدفوع / المتبقي:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(AppStrings.tr(isEnglish, "المدفوع / المتبقي:", "Paid / Remaining:"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(
                                     "${decimalFormat.format(invoice.paidAmount)} / ${decimalFormat.format(invoice.remainingAmount)} $currencySymbol",
                                     fontSize = 12.sp,
@@ -201,7 +224,7 @@ fun InvoiceDetailsDialog(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text("تكلفة البضاعة / الربح:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(AppStrings.tr(isEnglish, "تكلفة البضاعة / الربح:", "COGS / Profit:"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(
                                     "${decimalFormat.format(invoice.totalCostOfGoods)} / +${decimalFormat.format(invoice.estimatedProfit)} $currencySymbol",
                                     fontSize = 12.sp,
@@ -214,7 +237,7 @@ fun InvoiceDetailsDialog(
                 }
 
                 Text(
-                    text = "بنود الفاتورة (${lines.size}):",
+                    text = AppStrings.tr(isEnglish, "بنود الفاتورة (${lines.size}):", "Invoice Items (${lines.size}):"),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold
                 )
@@ -258,7 +281,7 @@ fun InvoiceDetailsDialog(
 
                 if (invoice.note.isNotBlank()) {
                     Text(
-                        text = "ملاحظات: ${invoice.note}",
+                        text = "${AppStrings.tr(isEnglish, "ملاحظات", "Notes")}: ${invoice.note}",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -280,7 +303,7 @@ fun InvoiceDetailsDialog(
                     ) {
                         Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("حذف وإلغاء")
+                        Text(AppStrings.tr(isEnglish, "حذف وإلغاء", "Delete"))
                     }
 
                     Button(
@@ -288,7 +311,7 @@ fun InvoiceDetailsDialog(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text("إغلاق", fontWeight = FontWeight.Bold)
+                        Text(AppStrings.tr(isEnglish, "إغلاق", "Close"), fontWeight = FontWeight.Bold)
                     }
                 }
             }

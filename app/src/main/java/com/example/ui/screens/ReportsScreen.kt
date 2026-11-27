@@ -94,10 +94,17 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.Party
 import com.example.data.model.PartyType
+import com.example.data.model.ReferenceNumberUtils
 import com.example.data.model.ReportTemplate
 import com.example.data.model.TransactionRecord
 import com.example.data.model.TransactionType
+import com.example.export.ExcelExportHelper
+import com.example.export.PdfExportHelper
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
+import com.example.localization.displayTitle
 import com.example.ui.components.EditTransactionDialog
+import com.example.ui.components.SaveTemplateDialog
 import com.example.ui.components.TransactionCardItem
 import com.example.ui.components.TransactionDetailsDialog
 import com.example.ui.components.common.ModernSearchFilterBar
@@ -108,9 +115,6 @@ import com.example.ui.components.reports.CompactCustomReportTable
 import com.example.ui.components.reports.CompactPartiesTrialBalanceTable
 import com.example.ui.components.reports.CompactPartyLedgerTable
 import com.example.ui.components.reports.ReportSortOrder
-import com.example.export.ExcelExportHelper
-import com.example.export.PdfExportHelper
-import com.example.ui.components.SaveTemplateDialog
 import com.example.ui.theme.MoneyExpenseRed
 import com.example.ui.theme.MoneyIncomeGreen
 import com.example.ui.theme.PrimaryGreen
@@ -129,22 +133,25 @@ fun ReportsScreen(
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
+    val isEnglish = LocalIsEnglish.current
 
     val transactions by viewModel.transactions.collectAsStateWithLifecycle()
     val cashBoxes by viewModel.cashBoxes.collectAsStateWithLifecycle()
     val parties by viewModel.parties.collectAsStateWithLifecycle()
     val reportTemplates by viewModel.reportTemplates.collectAsStateWithLifecycle()
     val defaultCurrency by viewModel.defaultCurrency.collectAsStateWithLifecycle()
-    val currencySymbol = defaultCurrency?.symbol?.ifBlank { "ر.س" } ?: "ر.س"
+    val currencySymbol = defaultCurrency?.symbol?.ifBlank { AppStrings.tr(isEnglish, "ر.س", "SAR") } ?: AppStrings.tr(isEnglish, "ر.س", "SAR")
 
     var selectedTabIndex by remember { mutableIntStateOf(if (preselectedParty != null) 1 else 0) } // 0: Custom Reports, 1: Statements & Daily
 
     val currencyFormat = remember { DecimalFormat("#,##0.##") }
     val ymdFormat = remember { SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH) }
-    val todayDateString = remember { SimpleDateFormat("EEEE، dd MMMM yyyy", Locale.forLanguageTag("ar")).format(Date()) }
+    val todayDateString = remember(isEnglish) {
+        SimpleDateFormat("EEEE، dd MMMM yyyy", if (isEnglish) Locale.ENGLISH else Locale.forLanguageTag("ar")).format(Date())
+    }
 
     // --- Custom Report Filter States ---
-    var reportName by remember { mutableStateOf("تقرير مالي مخصص") }
+    var reportName by remember(isEnglish) { mutableStateOf(AppStrings.tr(isEnglish, "تقرير مالي مخصص", "Custom Financial Report")) }
     var selectedDatePreset by remember { mutableStateOf("ALL") } // ALL, TODAY, YESTERDAY, THIS_WEEK, THIS_MONTH, LAST_30_DAYS, CUSTOM
     var customStartDate by remember { mutableStateOf<Long?>(null) }
     var customEndDate by remember { mutableStateOf<Long?>(null) }
@@ -158,11 +165,13 @@ fun ReportsScreen(
     var selectedTypes by remember { mutableStateOf(TransactionType.values().toSet()) }
     var activeVoucherPreset by remember { mutableStateOf("ALL_OPERATIONS") }
 
-    // Amount Range & Quick Search & Density Controls
+    // Amount Range, Quick Search, Paper Ref Filter & Density Controls
     var minAmountText by remember { mutableStateOf("") }
     var maxAmountText by remember { mutableStateOf("") }
     var inReportSearchQuery by remember { mutableStateOf("") }
+    var withReferenceOnly by remember { mutableStateOf(false) }
     var sortOrder by remember { mutableStateOf(ReportSortOrder.NEWEST) }
+    var statementSortOrder by remember { mutableStateOf(ReportSortOrder.OLDEST) }
     var useCompactTableView by remember { mutableStateOf(true) }
 
     var isFiltersExpanded by remember { mutableStateOf(false) }
@@ -253,7 +262,9 @@ fun ReportsScreen(
         selectedTypes,
         minAmountText,
         maxAmountText,
-        inReportSearchQuery
+        inReportSearchQuery,
+        withReferenceOnly,
+        isEnglish
     ) {
         val minAmt = minAmountText.toDoubleOrNull()
         val maxAmt = maxAmountText.toDoubleOrNull()
@@ -267,6 +278,9 @@ fun ReportsScreen(
 
             // Type Filter
             if (!selectedTypes.contains(tx.type)) return@filter false
+
+            // Paper Reference Only Filter
+            if (withReferenceOnly && tx.referenceNumber.isBlank()) return@filter false
 
             // Account Scope Filter
             when (selectedAccountScope) {
@@ -298,13 +312,15 @@ fun ReportsScreen(
             if (minAmt != null && tx.amount < minAmt) return@filter false
             if (maxAmt != null && tx.amount > maxAmt) return@filter false
 
-            // Instant keyword filter across description, category, party, cashBox, and ID
+            // Instant keyword filter across description, category, party, cashBox, referenceNumber, and ID
             if (queryTrim.isNotEmpty()) {
                 val partyName = tx.partyId?.let { partyMap[it]?.name } ?: ""
                 val boxName = tx.cashBoxId?.let { boxMap[it]?.name } ?: ""
                 val matches = tx.description.contains(queryTrim, ignoreCase = true) ||
+                    tx.referenceNumber.contains(queryTrim, ignoreCase = true) ||
                     tx.category.contains(queryTrim, ignoreCase = true) ||
                     tx.type.titleAr.contains(queryTrim, ignoreCase = true) ||
+                    tx.type.displayTitle(isEnglish).contains(queryTrim, ignoreCase = true) ||
                     partyName.contains(queryTrim, ignoreCase = true) ||
                     boxName.contains(queryTrim, ignoreCase = true) ||
                     "#${tx.id}".contains(queryTrim)
@@ -330,47 +346,47 @@ fun ReportsScreen(
     }
 
     // Date Description text
-    val dateRangeDescription = remember(selectedDatePreset, customStartDate, customEndDate) {
+    val dateRangeDescription = remember(selectedDatePreset, customStartDate, customEndDate, isEnglish) {
         when (selectedDatePreset) {
-            "TODAY" -> "اليوم"
-            "YESTERDAY" -> "أمس"
-            "THIS_WEEK" -> "هذا الأسبوع"
-            "THIS_MONTH" -> "هذا الشهر"
-            "LAST_30_DAYS" -> "آخر 30 يوم"
+            "TODAY" -> AppStrings.tr(isEnglish, "اليوم", "Today")
+            "YESTERDAY" -> AppStrings.tr(isEnglish, "أمس", "Yesterday")
+            "THIS_WEEK" -> AppStrings.tr(isEnglish, "هذا الأسبوع", "This Week")
+            "THIS_MONTH" -> AppStrings.tr(isEnglish, "هذا الشهر", "This Month")
+            "LAST_30_DAYS" -> AppStrings.tr(isEnglish, "آخر 30 يوم", "Last 30 Days")
             "CUSTOM" -> {
-                val s = customStartDate?.let { ymdFormat.format(Date(it)) } ?: "البداية"
-                val e = customEndDate?.let { ymdFormat.format(Date(it)) } ?: "النهاية"
-                "من $s إلى $e"
+                val s = customStartDate?.let { ymdFormat.format(Date(it)) } ?: AppStrings.tr(isEnglish, "البداية", "Start")
+                val e = customEndDate?.let { ymdFormat.format(Date(it)) } ?: AppStrings.tr(isEnglish, "النهاية", "End")
+                AppStrings.tr(isEnglish, "من $s إلى $e", "From $s to $e")
             }
-            else -> "جميع التواريخ"
+            else -> AppStrings.tr(isEnglish, "جميع التواريخ", "All Dates")
         }
     }
 
     // Accounts Description text
-    val accountsDescription = remember(selectedAccountScope, specificCashBoxId, specificPartyId, cashBoxes, parties) {
+    val accountsDescription = remember(selectedAccountScope, specificCashBoxId, specificPartyId, cashBoxes, parties, isEnglish) {
         when (selectedAccountScope) {
-            "CASH_ALL" -> "كافة الصناديق والخزائن"
-            "CASH_SPECIFIC" -> "صندوق: " + (cashBoxes.firstOrNull { it.id == specificCashBoxId }?.name ?: "محدد")
-            "CUSTOMERS_ALL" -> "كافة العملاء (المدينون)"
-            "CUSTOMER_SPECIFIC" -> "عميل: " + (parties.firstOrNull { it.id == specificPartyId }?.name ?: "محدد")
-            "SUPPLIERS_ALL" -> "كافة الموردين (الدائنون)"
-            "SUPPLIER_SPECIFIC" -> "مورد: " + (parties.firstOrNull { it.id == specificPartyId }?.name ?: "محدد")
-            else -> "كافة الحسابات"
+            "CASH_ALL" -> AppStrings.tr(isEnglish, "كافة الصناديق والخزائن", "All Cash Boxes")
+            "CASH_SPECIFIC" -> AppStrings.tr(isEnglish, "صندوق: ", "Cash Box: ") + (cashBoxes.firstOrNull { it.id == specificCashBoxId }?.name ?: AppStrings.tr(isEnglish, "محدد", "Selected"))
+            "CUSTOMERS_ALL" -> AppStrings.tr(isEnglish, "كافة العملاء (المدينون)", "All Customers (Receivables)")
+            "CUSTOMER_SPECIFIC" -> AppStrings.tr(isEnglish, "عميل: ", "Customer: ") + (parties.firstOrNull { it.id == specificPartyId }?.name ?: AppStrings.tr(isEnglish, "محدد", "Selected"))
+            "SUPPLIERS_ALL" -> AppStrings.tr(isEnglish, "كافة الموردين (الدائنون)", "All Suppliers (Payables)")
+            "SUPPLIER_SPECIFIC" -> AppStrings.tr(isEnglish, "مورد: ", "Supplier: ") + (parties.firstOrNull { it.id == specificPartyId }?.name ?: AppStrings.tr(isEnglish, "محدد", "Selected"))
+            else -> AppStrings.tr(isEnglish, "كافة الحسابات", "All Accounts")
         }
     }
 
-    val typesDescription = remember(selectedTypes) {
-        if (selectedTypes.size == TransactionType.values().size) "كافة أنواع العمليات"
-        else selectedTypes.joinToString("، ") { it.titleAr }
+    val typesDescription = remember(selectedTypes, isEnglish) {
+        if (selectedTypes.size == TransactionType.values().size) AppStrings.tr(isEnglish, "كافة أنواع العمليات", "All Transaction Types")
+        else selectedTypes.joinToString(if (isEnglish) ", " else "، ") { it.displayTitle(isEnglish) }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
         ModernSegmentedTabBar(
             tabs = listOf(
-                SegmentedTabItem(title = "مخصص"),
-                SegmentedTabItem(title = "كشف حساب"),
-                SegmentedTabItem(title = "الأطراف"),
-                SegmentedTabItem(title = "القوائم")
+                SegmentedTabItem(title = AppStrings.tr(isEnglish, "مخصص", "Custom")),
+                SegmentedTabItem(title = AppStrings.tr(isEnglish, "كشف حساب", "Statement")),
+                SegmentedTabItem(title = AppStrings.tr(isEnglish, "الأطراف", "Parties")),
+                SegmentedTabItem(title = AppStrings.tr(isEnglish, "القوائم", "Statements"))
             ),
             selectedIndex = selectedTabIndex,
             onTabSelected = { idx ->
@@ -392,16 +408,16 @@ fun ReportsScreen(
             ) {
                 // Quick Voucher Reports Bar (تقارير السندات الجاهزة)
                 item {
-                    val voucherPresets = remember {
+                    val voucherPresets = remember(isEnglish) {
                         listOf(
-                            Triple("all_operations", "الكل") {
+                            Triple("all_operations", AppStrings.tr(isEnglish, "الكل", "All")) {
                                 activeVoucherPreset = "ALL_OPERATIONS"
-                                reportName = "تقرير مالي مخصص"
+                                reportName = AppStrings.tr(isEnglish, "تقرير مالي مخصص", "Custom Financial Report")
                                 selectedTypes = TransactionType.values().toSet()
                             },
-                            Triple("all_vouchers", "كل السندات") {
+                            Triple("all_vouchers", AppStrings.tr(isEnglish, "كل السندات", "All Vouchers")) {
                                 activeVoucherPreset = "ALL_VOUCHERS"
-                                reportName = "تقرير السندات الشامل"
+                                reportName = AppStrings.tr(isEnglish, "تقرير السندات الشامل", "Comprehensive Vouchers Register")
                                 selectedTypes = setOf(
                                     TransactionType.CUSTOMER_RECEIPT,
                                     TransactionType.SUPPLIER_PAYMENT,
@@ -413,34 +429,34 @@ fun ReportsScreen(
                                     TransactionType.SETTLEMENT
                                 )
                             },
-                            Triple("receipts", "سندات القبض") {
+                            Triple("receipts", AppStrings.tr(isEnglish, "سندات القبض", "Receipts")) {
                                 activeVoucherPreset = "RECEIPTS"
-                                reportName = "تقرير سندات القبض والإيرادات"
+                                reportName = AppStrings.tr(isEnglish, "تقرير سندات القبض والإيرادات", "Receipt & Income Vouchers Report")
                                 selectedTypes = setOf(TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME)
                             },
-                            Triple("payments", "سندات الصرف") {
+                            Triple("payments", AppStrings.tr(isEnglish, "سندات الصرف", "Payments")) {
                                 activeVoucherPreset = "PAYMENTS"
-                                reportName = "تقرير سندات الصرف والمدفوعات"
+                                reportName = AppStrings.tr(isEnglish, "تقرير سندات الصرف والمدفوعات", "Payment & Expense Vouchers Report")
                                 selectedTypes = setOf(TransactionType.SUPPLIER_PAYMENT, TransactionType.EXPENSE)
                             },
-                            Triple("credit_notes", "سندات القيد الآجل") {
+                            Triple("credit_notes", AppStrings.tr(isEnglish, "سندات القيد الآجل", "Credit Notes")) {
                                 activeVoucherPreset = "CREDIT_NOTES"
-                                reportName = "تقرير سندات القيد والذمم الآجلة"
+                                reportName = AppStrings.tr(isEnglish, "تقرير سندات القيد والذمم الآجلة", "Credit & Debit Notes Report")
                                 selectedTypes = setOf(TransactionType.CUSTOMER_NEW_DEBIT, TransactionType.SUPPLIER_NEW_CREDIT)
                             },
-                            Triple("transfers", "سندات التحويل") {
+                            Triple("transfers", AppStrings.tr(isEnglish, "سندات التحويل", "Transfers")) {
                                 activeVoucherPreset = "TRANSFERS"
-                                reportName = "تقرير سندات التحويل بين الصناديق"
+                                reportName = AppStrings.tr(isEnglish, "تقرير سندات التحويل بين الصناديق", "Cash Box Transfer Vouchers Report")
                                 selectedTypes = setOf(TransactionType.TRANSFER)
                             },
-                            Triple("settlements", "سندات التسوية") {
+                            Triple("settlements", AppStrings.tr(isEnglish, "سندات التسوية", "Settlements")) {
                                 activeVoucherPreset = "SETTLEMENTS"
-                                reportName = "تقرير سندات التسويات"
+                                reportName = AppStrings.tr(isEnglish, "تقرير سندات التسويات", "Account Settlements Report")
                                 selectedTypes = setOf(TransactionType.SETTLEMENT)
                             },
-                            Triple("invoices", "فواتير البضاعة") {
+                            Triple("invoices", AppStrings.tr(isEnglish, "فواتير البضاعة", "Invoices")) {
                                 activeVoucherPreset = "INVOICES"
-                                reportName = "تقرير فواتير وسندات البضاعة"
+                                reportName = AppStrings.tr(isEnglish, "تقرير فواتير وسندات البضاعة", "Merchandise Invoices Report")
                                 selectedTypes = setOf(TransactionType.PRODUCT_SALE, TransactionType.PRODUCT_PURCHASE)
                             }
                         )
@@ -470,18 +486,18 @@ fun ReportsScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.ReceiptLong,
-                                        contentDescription = "تقارير السندات",
+                                        contentDescription = AppStrings.tr(isEnglish, "تقارير السندات", "Voucher Reports"),
                                         tint = PrimaryGreen,
                                         modifier = Modifier.size(20.dp)
                                     )
                                     Text(
-                                        text = "تقارير السندات السريعة",
+                                        text = AppStrings.tr(isEnglish, "تقارير السندات السريعة", "Quick Voucher Reports"),
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
                                 Text(
-                                    text = "${filteredCustomReport.size} سجل",
+                                    text = "${filteredCustomReport.size} ${AppStrings.tr(isEnglish, "سجل", "rows")}",
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = PrimaryGreen
@@ -489,7 +505,11 @@ fun ReportsScreen(
                             }
 
                             Text(
-                                text = "اختر نوع السند لاستعراض جدوله المفصل وتصديره PDF أو Excel أو اضغط على أي صف لطباعة السند.",
+                                text = AppStrings.tr(
+                                    isEnglish,
+                                    "اختر نوع السند لاستعراض جدوله المفصل وتصديره PDF أو Excel أو اضغط على أي صف لطباعة السند.",
+                                    "Select a voucher preset to view its detailed register, export PDF/Excel, or tap any row to print its voucher."
+                                ),
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -532,7 +552,7 @@ fun ReportsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "قوالب التقارير المحفوظة 📑",
+                                text = AppStrings.tr(isEnglish, "قوالب التقارير المحفوظة 📑", "Saved Report Templates 📑"),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
@@ -542,7 +562,7 @@ fun ReportsScreen(
                             ) {
                                 Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("حفظ كقالب جديد", fontSize = 12.sp)
+                                Text(AppStrings.tr(isEnglish, "حفظ كقالب جديد", "Save Template"), fontSize = 12.sp)
                             }
                         }
 
@@ -556,6 +576,7 @@ fun ReportsScreen(
                                 items(reportTemplates, key = { it.id }) { template ->
                                     TemplateChipItem(
                                         template = template,
+                                        isEnglish = isEnglish,
                                         onSelect = {
                                             reportName = template.name
                                             selectedDatePreset = template.datePreset
@@ -574,7 +595,7 @@ fun ReportsScreen(
                                                 }.toSet()
                                                 activeVoucherPreset = "CUSTOM"
                                             }
-                                            Toast.makeText(context, "تم تطبيق قالب: ${template.name}", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, "${AppStrings.tr(isEnglish, "تم تطبيق قالب:", "Template applied:")} ${template.name}", Toast.LENGTH_SHORT).show()
                                         },
                                         onDelete = {
                                             viewModel.deleteReportTemplate(template)
@@ -609,13 +630,13 @@ fun ReportsScreen(
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Column {
                                         Text(
-                                            text = "تخصيص معايير التقرير",
+                                            text = AppStrings.tr(isEnglish, "تخصيص معايير التقرير", "Customize Report Criteria"),
                                             fontWeight = FontWeight.Bold,
                                             style = MaterialTheme.typography.titleMedium
                                         )
                                         if (!isFiltersExpanded) {
                                             Text(
-                                                text = "$dateRangeDescription • $accountsDescription • اضغط للتصفية",
+                                                text = "$dateRangeDescription • $accountsDescription • ${AppStrings.tr(isEnglish, "اضغط للتصفية", "Tap to filter")}",
                                                 fontSize = 11.sp,
                                                 color = MaterialTheme.colorScheme.outline
                                             )
@@ -624,7 +645,7 @@ fun ReportsScreen(
                                 }
                                 Icon(
                                     imageVector = if (isFiltersExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                    contentDescription = if (isFiltersExpanded) "طي الفلاتر" else "توسيع الفلاتر"
+                                    contentDescription = if (isFiltersExpanded) AppStrings.tr(isEnglish, "طي الفلاتر", "Collapse Filters") else AppStrings.tr(isEnglish, "توسيع الفلاتر", "Expand Filters")
                                 )
                             }
 
@@ -636,16 +657,16 @@ fun ReportsScreen(
                                     verticalArrangement = Arrangement.spacedBy(14.dp)
                                 ) {
                                     // 1. Date Range
-                                    Text("1. الفترة الزمنية:", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                                    Text(AppStrings.tr(isEnglish, "1. الفترة الزمنية:", "1. Date Range:"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         val presets = listOf(
-                                            "ALL" to "الكل",
-                                            "TODAY" to "اليوم",
-                                            "YESTERDAY" to "أمس",
-                                            "THIS_WEEK" to "هذا الأسبوع",
-                                            "THIS_MONTH" to "هذا الشهر",
-                                            "LAST_30_DAYS" to "آخر 30 يوم",
-                                            "CUSTOM" to "تخصيص تاريخ..."
+                                            "ALL" to AppStrings.tr(isEnglish, "الكل", "All"),
+                                            "TODAY" to AppStrings.tr(isEnglish, "اليوم", "Today"),
+                                            "YESTERDAY" to AppStrings.tr(isEnglish, "أمس", "Yesterday"),
+                                            "THIS_WEEK" to AppStrings.tr(isEnglish, "هذا الأسبوع", "This Week"),
+                                            "THIS_MONTH" to AppStrings.tr(isEnglish, "هذا الشهر", "This Month"),
+                                            "LAST_30_DAYS" to AppStrings.tr(isEnglish, "آخر 30 يوم", "Last 30 Days"),
+                                            "CUSTOM" to AppStrings.tr(isEnglish, "تخصيص تاريخ...", "Custom Dates...")
                                         )
                                         items(presets) { (preset, label) ->
                                             FilterChip(
@@ -666,7 +687,7 @@ fun ReportsScreen(
                                                 value = customStartDate?.let { ymdFormat.format(Date(it)) } ?: "",
                                                 onValueChange = {},
                                                 readOnly = true,
-                                                label = { Text("من تاريخ") },
+                                                label = { Text(AppStrings.tr(isEnglish, "من تاريخ", "From Date")) },
                                                 trailingIcon = {
                                                     IconButton(onClick = {
                                                         showDatePicker(context) { time -> customStartDate = time }
@@ -680,7 +701,7 @@ fun ReportsScreen(
                                                 value = customEndDate?.let { ymdFormat.format(Date(it)) } ?: "",
                                                 onValueChange = {},
                                                 readOnly = true,
-                                                label = { Text("إلى تاريخ") },
+                                                label = { Text(AppStrings.tr(isEnglish, "إلى تاريخ", "To Date")) },
                                                 trailingIcon = {
                                                     IconButton(onClick = {
                                                         showDatePicker(context) { time -> customEndDate = time }
@@ -694,13 +715,13 @@ fun ReportsScreen(
                                     }
 
                                     // 2. Accounts Scope
-                                    Text("2. الحسابات والجهات:", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                                    Text(AppStrings.tr(isEnglish, "2. الحسابات والجهات:", "2. Accounts & Parties:"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         val scopes = listOf(
-                                            "ALL" to "كافة الحسابات",
-                                            "CASH_ALL" to "الصناديق فقط",
-                                            "CUSTOMERS_ALL" to "العملاء فقط (مدينون)",
-                                            "SUPPLIERS_ALL" to "الموردين فقط (دائنون)"
+                                            "ALL" to AppStrings.tr(isEnglish, "كافة الحسابات", "All Accounts"),
+                                            "CASH_ALL" to AppStrings.tr(isEnglish, "الصناديق فقط", "Cash Boxes Only"),
+                                            "CUSTOMERS_ALL" to AppStrings.tr(isEnglish, "العملاء فقط (مدينون)", "Customers Only"),
+                                            "SUPPLIERS_ALL" to AppStrings.tr(isEnglish, "الموردين فقط (دائنون)", "Suppliers Only")
                                         )
                                         items(scopes) { (scope, label) ->
                                             FilterChip(
@@ -721,13 +742,13 @@ fun ReportsScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text("3. أنواع العمليات:", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                                        Text(AppStrings.tr(isEnglish, "3. أنواع العمليات:", "3. Transaction Types:"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
                                         Row {
                                             TextButton(onClick = { selectedTypes = TransactionType.values().toSet() }) {
-                                                Text("الكل", fontSize = 11.sp)
+                                                Text(AppStrings.tr(isEnglish, "الكل", "All"), fontSize = 11.sp)
                                             }
                                             TextButton(onClick = { selectedTypes = emptySet() }) {
-                                                Text("مسح", fontSize = 11.sp)
+                                                Text(AppStrings.tr(isEnglish, "مسح", "Clear"), fontSize = 11.sp)
                                             }
                                         }
                                     }
@@ -740,13 +761,13 @@ fun ReportsScreen(
                                                     selectedTypes = if (isSelected) selectedTypes - type else selectedTypes + type
                                                     activeVoucherPreset = if (selectedTypes.size == TransactionType.values().size) "ALL_OPERATIONS" else "CUSTOM"
                                                 },
-                                                label = { Text(type.titleAr, fontSize = 11.sp) }
+                                                label = { Text(type.displayTitle(isEnglish), fontSize = 11.sp) }
                                             )
                                         }
                                     }
 
                                     // 4. Amount Range (Optional)
-                                    Text("4. نطاق المبلغ (اختياري):", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                                    Text(AppStrings.tr(isEnglish, "4. نطاق المبلغ (اختياري):", "4. Amount Range (Optional):"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -754,14 +775,14 @@ fun ReportsScreen(
                                         OutlinedTextField(
                                             value = minAmountText,
                                             onValueChange = { minAmountText = it },
-                                            label = { Text("الحد الأدنى ($currencySymbol)") },
+                                            label = { Text(AppStrings.tr(isEnglish, "الحد الأدنى ($currencySymbol)", "Min Amount ($currencySymbol)")) },
                                             modifier = Modifier.weight(1f),
                                             singleLine = true
                                         )
                                         OutlinedTextField(
                                             value = maxAmountText,
                                             onValueChange = { maxAmountText = it },
-                                            label = { Text("الحد الأقصى ($currencySymbol)") },
+                                            label = { Text(AppStrings.tr(isEnglish, "الحد الأقصى ($currencySymbol)", "Max Amount ($currencySymbol)")) },
                                             modifier = Modifier.weight(1f),
                                             singleLine = true
                                         )
@@ -800,7 +821,7 @@ fun ReportsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Column {
-                                    Text("المقبوضات (+)", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
+                                    Text(AppStrings.tr(isEnglish, "المقبوضات (+)", "Inflow (+)"), fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
                                     Text(
                                         text = "${currencyFormat.format(totalIn)} $currencySymbol",
                                         fontWeight = FontWeight.Bold,
@@ -809,7 +830,7 @@ fun ReportsScreen(
                                     )
                                 }
                                 Column {
-                                    Text("المدفوعات (-)", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
+                                    Text(AppStrings.tr(isEnglish, "المدفوعات (-)", "Outflow (-)"), fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
                                     Text(
                                         text = "${currencyFormat.format(totalOut)} $currencySymbol",
                                         fontWeight = FontWeight.Bold,
@@ -818,7 +839,7 @@ fun ReportsScreen(
                                     )
                                 }
                                 Column {
-                                    Text("صافي الحركة", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
+                                    Text(AppStrings.tr(isEnglish, "صافي الحركة", "Net Flow"), fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
                                     Text(
                                         text = "${currencyFormat.format(netBal)} $currencySymbol",
                                         fontWeight = FontWeight.Bold,
@@ -827,7 +848,7 @@ fun ReportsScreen(
                                     )
                                 }
                                 Column {
-                                    Text("عدد الحركات", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
+                                    Text(AppStrings.tr(isEnglish, "عدد الحركات", "Entries"), fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
                                     Text(
                                         text = "${filteredCustomReport.size}",
                                         fontWeight = FontWeight.Bold,
@@ -856,12 +877,15 @@ fun ReportsScreen(
                                             cashBoxes = boxMap,
                                             totalInflow = totalIn,
                                             totalOutflow = totalOut,
-                                            netBalance = netBal
+                                            netBalance = netBal,
+                                            currencySymbol = currencySymbol,
+                                            sortOrder = sortOrder,
+                                            isEnglish = isEnglish
                                         )
                                         if (file != null) {
                                             ExcelExportHelper.shareFile(context, file)
                                         } else {
-                                            Toast.makeText(context, "فشل إنشاء ملف إكسل", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, AppStrings.tr(isEnglish, "فشل إنشاء ملف إكسل", "Failed to create Excel file"), Toast.LENGTH_SHORT).show()
                                         }
                                     },
                                     modifier = Modifier
@@ -871,7 +895,7 @@ fun ReportsScreen(
                                 ) {
                                     Icon(Icons.Default.TableChart, contentDescription = null)
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("تصدير Excel")
+                                    Text(AppStrings.tr(isEnglish, "تصدير Excel", "Export Excel"))
                                 }
 
                                 Button(
@@ -888,7 +912,10 @@ fun ReportsScreen(
                                                 cashBoxes = boxMap,
                                                 totalInflow = totalIn,
                                                 totalOutflow = totalOut,
-                                                netBalance = netBal
+                                                netBalance = netBal,
+                                                currencySymbol = currencySymbol,
+                                                sortOrder = sortOrder,
+                                                isEnglish = isEnglish
                                             )
                                         }
                                     },
@@ -899,7 +926,7 @@ fun ReportsScreen(
                                 ) {
                                     Icon(Icons.Default.PictureAsPdf, contentDescription = null)
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("طباعة PDF")
+                                    Text(AppStrings.tr(isEnglish, "طباعة PDF", "Print PDF"))
                                 }
                             }
                         }
@@ -915,7 +942,7 @@ fun ReportsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "سجل التقرير التفصيلي (${filteredCustomReport.size} صف)",
+                                text = "${AppStrings.tr(isEnglish, "سجل التقرير التفصيلي", "Detailed Report Register")} (${filteredCustomReport.size} ${AppStrings.tr(isEnglish, "صف", "rows")})",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
@@ -924,13 +951,13 @@ fun ReportsScreen(
                                     selected = useCompactTableView,
                                     onClick = { useCompactTableView = true },
                                     leadingIcon = { Icon(Icons.Default.TableRows, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                                    label = { Text("جدول مكثف", fontSize = 11.sp) }
+                                    label = { Text(AppStrings.tr(isEnglish, "جدول مكثف", "Table"), fontSize = 11.sp) }
                                 )
                                 FilterChip(
                                     selected = !useCompactTableView,
                                     onClick = { useCompactTableView = false },
                                     leadingIcon = { Icon(Icons.Default.GridView, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                                    label = { Text("بطاقات", fontSize = 11.sp) }
+                                    label = { Text(AppStrings.tr(isEnglish, "بطاقات", "Cards"), fontSize = 11.sp) }
                                 )
                             }
                         }
@@ -938,16 +965,26 @@ fun ReportsScreen(
                         ModernSearchFilterBar(
                             query = inReportSearchQuery,
                             onQueryChange = { inReportSearchQuery = it },
-                            placeholder = "بحث سريع في الصفوف (بيان، طرف، تصنيف، #)..."
+                            placeholder = AppStrings.tr(isEnglish, "بحث سريع في الصفوف (مرجع، بيان، طرف، تصنيف، #)...", "Quick row search (ref #, note, party, #)..."),
+                            searchTestTag = "report_rows_search_input"
                         )
 
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            item {
+                                FilterChip(
+                                    selected = withReferenceOnly,
+                                    onClick = { withReferenceOnly = !withReferenceOnly },
+                                    label = { Text(AppStrings.tr(isEnglish, "فقط برقم مرجع", "With Paper Ref Only"), fontSize = 11.sp) },
+                                    modifier = Modifier.testTag("filter_with_ref_only")
+                                )
+                            }
                             items(ReportSortOrder.values()) { order ->
                                 FilterChip(
                                     selected = sortOrder == order,
                                     onClick = { sortOrder = order },
                                     leadingIcon = { Icon(Icons.Default.Sort, contentDescription = null, modifier = Modifier.size(14.dp)) },
-                                    label = { Text(order.titleAr, fontSize = 11.sp) }
+                                    label = { Text(order.displayTitle(isEnglish), fontSize = 11.sp) },
+                                    modifier = Modifier.testTag("sort_${order.name.lowercase()}")
                                 )
                             }
                         }
@@ -967,8 +1004,8 @@ fun ReportsScreen(
                                     .padding(24.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Text("لا توجد حركات مطابقة لمعايير هذا التقرير", fontWeight = FontWeight.Bold)
-                                Text("قم بتعديل الفترة أو الحسابات أو أنواع العمليات أعلاه", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline)
+                                Text(AppStrings.tr(isEnglish, "لا توجد حركات مطابقة لمعايير هذا التقرير", "No transactions match this report's criteria"), fontWeight = FontWeight.Bold)
+                                Text(AppStrings.tr(isEnglish, "قم بتعديل الفترة أو الحسابات أو أنواع العمليات أعلاه", "Adjust the date range, accounts, or transaction types above"), fontSize = 12.sp, color = MaterialTheme.colorScheme.outline)
                             }
                         }
                     }
@@ -982,14 +1019,16 @@ fun ReportsScreen(
                             currencySymbol = currencySymbol,
                             currencyFormat = currencyFormat,
                             onRowClick = { voucherTxForDetails = it },
-                            onEditClick = { txToEdit = it }
+                            onEditClick = { txToEdit = it },
+                            isEnglish = isEnglish
                         )
                     }
                     item {
                         CategoryAndTypeSummaryTable(
                             transactions = filteredCustomReport,
                             currencySymbol = currencySymbol,
-                            currencyFormat = currencyFormat
+                            currencyFormat = currencyFormat,
+                            isEnglish = isEnglish
                         )
                     }
                 } else {
@@ -997,6 +1036,18 @@ fun ReportsScreen(
                         ReportSortOrder.NEWEST -> filteredCustomReport.sortedByDescending { it.timestamp }
                         ReportSortOrder.OLDEST -> filteredCustomReport.sortedBy { it.timestamp }
                         ReportSortOrder.HIGHEST_AMOUNT -> filteredCustomReport.sortedByDescending { it.amount }
+                        ReportSortOrder.REFERENCE_ASC -> filteredCustomReport.sortedWith(
+                            Comparator { a, b ->
+                                val refCmp = ReferenceNumberUtils.compareNatural(a.referenceNumber, b.referenceNumber, ascending = true)
+                                if (refCmp != 0) refCmp else a.timestamp.compareTo(b.timestamp)
+                            }
+                        )
+                        ReportSortOrder.REFERENCE_DESC -> filteredCustomReport.sortedWith(
+                            Comparator { a, b ->
+                                val refCmp = ReferenceNumberUtils.compareNatural(a.referenceNumber, b.referenceNumber, ascending = false)
+                                if (refCmp != 0) refCmp else b.timestamp.compareTo(a.timestamp)
+                            }
+                        )
                     }
                     items(sortedCards, key = { it.id }) { tx ->
                         val partyName = tx.partyId?.let { id -> partyMap[id]?.name }
@@ -1006,7 +1057,7 @@ fun ReportsScreen(
                             tx = tx,
                             partyName = partyName,
                             boxName = boxName,
-                            timeString = SimpleDateFormat("dd MMM yyyy", Locale.forLanguageTag("ar")).format(Date(tx.timestamp)),
+                            timeString = SimpleDateFormat("dd MMM yyyy", if (isEnglish) Locale.ENGLISH else Locale.forLanguageTag("ar")).format(Date(tx.timestamp)),
                             currencyFormat = currencyFormat,
                             defaultCurrencySymbol = currencySymbol,
                             onClick = { voucherTxForDetails = tx },
@@ -1018,7 +1069,8 @@ fun ReportsScreen(
                         CategoryAndTypeSummaryTable(
                             transactions = filteredCustomReport,
                             currencySymbol = currencySymbol,
-                            currencyFormat = currencyFormat
+                            currencyFormat = currencyFormat,
+                            isEnglish = isEnglish
                         )
                     }
                 }
@@ -1060,7 +1112,7 @@ fun ReportsScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "تقرير اليوم المالي 📅",
+                                    text = AppStrings.tr(isEnglish, "تقرير اليوم المالي 📅", "Today's Financial Summary 📅"),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -1078,7 +1130,7 @@ fun ReportsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Column {
-                                    Text("مقبوضات اليوم (+)", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline)
+                                    Text(AppStrings.tr(isEnglish, "مقبوضات اليوم (+)", "Today Receipts (+)"), fontSize = 12.sp, color = MaterialTheme.colorScheme.outline)
                                     Text(
                                         text = "${currencyFormat.format(todayReceipts)} $currencySymbol",
                                         fontWeight = FontWeight.Bold,
@@ -1087,7 +1139,7 @@ fun ReportsScreen(
                                     )
                                 }
                                 Column {
-                                    Text("مدفوعات اليوم (-)", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline)
+                                    Text(AppStrings.tr(isEnglish, "مدفوعات اليوم (-)", "Today Payments (-)"), fontSize = 12.sp, color = MaterialTheme.colorScheme.outline)
                                     Text(
                                         text = "${currencyFormat.format(todayPayments)} $currencySymbol",
                                         fontWeight = FontWeight.Bold,
@@ -1096,7 +1148,7 @@ fun ReportsScreen(
                                     )
                                 }
                                 Column {
-                                    Text("صافي حركة اليوم", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline)
+                                    Text(AppStrings.tr(isEnglish, "صافي حركة اليوم", "Today Net Flow"), fontSize = 12.sp, color = MaterialTheme.colorScheme.outline)
                                     val netToday = todayReceipts - todayPayments
                                     Text(
                                         text = "${currencyFormat.format(netToday)} $currencySymbol",
@@ -1109,7 +1161,7 @@ fun ReportsScreen(
 
                             Spacer(modifier = Modifier.height(10.dp))
                             Text(
-                                text = "عدد العمليات المسجلة اليوم: ${todayTransactions.size} حركة",
+                                text = "${AppStrings.tr(isEnglish, "عدد العمليات المسجلة اليوم:", "Transactions recorded today:")} ${todayTransactions.size} ${AppStrings.tr(isEnglish, "حركة", "entries")}",
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.outline
                             )
@@ -1133,7 +1185,7 @@ fun ReportsScreen(
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Text(
-                                text = "كشف حساب تفصيلي لطرف (عميل / مورد)",
+                                text = AppStrings.tr(isEnglish, "كشف حساب تفصيلي لطرف (عميل / مورد)", "Detailed Account Statement (Customer / Supplier)"),
                                 fontWeight = FontWeight.Bold,
                                 style = MaterialTheme.typography.titleMedium
                             )
@@ -1144,10 +1196,10 @@ fun ReportsScreen(
                                 onExpandedChange = { partyDropdownExpanded = !partyDropdownExpanded }
                             ) {
                                 OutlinedTextField(
-                                    value = selectedParty?.name ?: "اختر عميل أو مورد لعرض كشف حسابه...",
+                                    value = selectedParty?.name ?: AppStrings.tr(isEnglish, "اختر عميل أو مورد لعرض كشف حسابه...", "Select a customer or supplier..."),
                                     onValueChange = {},
                                     readOnly = true,
-                                    label = { Text("الطرف المعني") },
+                                    label = { Text(AppStrings.tr(isEnglish, "الطرف المعني", "Account Party")) },
                                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = partyDropdownExpanded) },
                                     modifier = Modifier
                                         .menuAnchor(MenuAnchorType.PrimaryNotEditable, true)
@@ -1158,9 +1210,10 @@ fun ReportsScreen(
                                     onDismissRequest = { partyDropdownExpanded = false }
                                 ) {
                                     parties.forEach { party ->
-                                        val label = if (party.type == PartyType.CUSTOMER) "عميل" else "مورد"
+                                        val label = party.type.displayTitle(isEnglish)
+                                        val balWord = AppStrings.tr(isEnglish, "رصيد:", "Balance:")
                                         DropdownMenuItem(
-                                            text = { Text("${party.name} ($label - رصيد: ${currencyFormat.format(party.balance)} $currencySymbol)") },
+                                            text = { Text("${party.name} ($label - $balWord ${currencyFormat.format(party.balance)} $currencySymbol)") },
                                             onClick = {
                                                 selectedStatementPartyId = party.id
                                                 partyDropdownExpanded = false
@@ -1210,9 +1263,9 @@ fun ReportsScreen(
                                 }
 
                                 val finalBalanceSide = if (isCustomer) {
-                                    if (selectedParty.balance >= 0) "دين عليه (لنا عنده)" else "دين له (علينا له)"
+                                    if (selectedParty.balance >= 0) AppStrings.tr(isEnglish, "دين عليه (لنا عنده)", "Receivable (Owes Us)") else AppStrings.tr(isEnglish, "دين له (علينا له)", "Credit (We Owe)")
                                 } else {
-                                    if (selectedParty.balance >= 0) "دين له (علينا له)" else "دين عليه (لنا عنده)"
+                                    if (selectedParty.balance >= 0) AppStrings.tr(isEnglish, "دين له (علينا له)", "Payable (We Owe)") else AppStrings.tr(isEnglish, "دين عليه (لنا عنده)", "Debit (Owes Us)")
                                 }
 
                                 // 3 Metric Summary Cards: Debit, Credit, Balance
@@ -1226,7 +1279,7 @@ fun ReportsScreen(
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         Column(modifier = Modifier.padding(10.dp)) {
-                                            Text("إجمالي مدين (عليه)", fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
+                                            Text(AppStrings.tr(isEnglish, "إجمالي مدين (عليه)", "Total Debit"), fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
                                             Spacer(modifier = Modifier.height(2.dp))
                                             Text(
                                                 text = "${currencyFormat.format(totalDebit)} $currencySymbol",
@@ -1243,7 +1296,7 @@ fun ReportsScreen(
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         Column(modifier = Modifier.padding(10.dp)) {
-                                            Text("إجمالي دائن (له)", fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
+                                            Text(AppStrings.tr(isEnglish, "إجمالي دائن (له)", "Total Credit"), fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
                                             Spacer(modifier = Modifier.height(2.dp))
                                             Text(
                                                 text = "${currencyFormat.format(totalCredit)} $currencySymbol",
@@ -1260,7 +1313,7 @@ fun ReportsScreen(
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         Column(modifier = Modifier.padding(10.dp)) {
-                                            Text("الرصيد الصافي", fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
+                                            Text(AppStrings.tr(isEnglish, "الرصيد الصافي", "Net Balance"), fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
                                             Spacer(modifier = Modifier.height(2.dp))
                                             Text(
                                                 text = "${currencyFormat.format(Math.abs(selectedParty.balance))} $currencySymbol",
@@ -1274,7 +1327,7 @@ fun ReportsScreen(
 
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Text(
-                                    text = "حالة الرصيد النهائي: $finalBalanceSide • (${partyTransactions.size} حركة مسجلة)",
+                                    text = "${AppStrings.tr(isEnglish, "حالة الرصيد النهائي:", "Balance Status:")} $finalBalanceSide • (${partyTransactions.size} ${AppStrings.tr(isEnglish, "حركة مسجلة", "entries")})",
                                     fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.outline
                                 )
@@ -1292,7 +1345,9 @@ fun ReportsScreen(
                                                 party = selectedParty,
                                                 transactions = partyTransactions,
                                                 cashBoxes = boxMap,
-                                                currencySymbol = currencySymbol
+                                                currencySymbol = currencySymbol,
+                                                sortOrder = statementSortOrder,
+                                                isEnglish = isEnglish
                                             )
                                             if (file != null) {
                                                 ExcelExportHelper.shareFile(context, file)
@@ -1302,7 +1357,7 @@ fun ReportsScreen(
                                     ) {
                                         Icon(Icons.Default.TableChart, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(4.dp))
-                                        Text("إكسل (مدين/دائن/رصيد)", fontSize = 11.sp)
+                                        Text(AppStrings.tr(isEnglish, "إكسل (مدين/دائن/رصيد)", "Excel (Statement)"), fontSize = 11.sp)
                                     }
 
                                     OutlinedButton(
@@ -1313,7 +1368,9 @@ fun ReportsScreen(
                                                     party = selectedParty,
                                                     transactions = partyTransactions,
                                                     cashBoxes = boxMap,
-                                                    currencySymbol = currencySymbol
+                                                    currencySymbol = currencySymbol,
+                                                    sortOrder = statementSortOrder,
+                                                    isEnglish = isEnglish
                                                 )
                                             }
                                         },
@@ -1321,7 +1378,7 @@ fun ReportsScreen(
                                     ) {
                                         Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(4.dp))
-                                        Text("طباعة PDF", fontSize = 11.sp)
+                                        Text(AppStrings.tr(isEnglish, "طباعة PDF", "Print PDF"), fontSize = 11.sp)
                                     }
                                 }
                             }
@@ -1334,7 +1391,7 @@ fun ReportsScreen(
                     val selectedParty = parties.firstOrNull { it.id == selectedStatementPartyId }
                     if (selectedParty != null) {
                         val isCustomer = selectedParty.type == PartyType.CUSTOMER
-                        val sortedPartyTx = transactions.filter { it.partyId == selectedParty.id }.sortedBy { it.timestamp }
+                        val sortedPartyTx = transactions.filter { it.partyId == selectedParty.id }.sortedWith(compareBy({ it.timestamp }, { it.id }))
 
                         if (sortedPartyTx.isEmpty()) {
                             item {
@@ -1348,34 +1405,46 @@ fun ReportsScreen(
                                             .padding(20.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
-                                        Text("لا توجد حركات مسجلة لهذا الطرف حتى الآن", fontWeight = FontWeight.Bold)
+                                        Text(AppStrings.tr(isEnglish, "لا توجد حركات مسجلة لهذا الطرف حتى الآن", "No transactions recorded for this party yet"), fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
                         } else {
                             item {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "جدول حركات الحساب (${sortedPartyTx.size} صف):",
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        FilterChip(
-                                            selected = useCompactTableView,
-                                            onClick = { useCompactTableView = true },
-                                            label = { Text("جدول", fontSize = 11.sp) }
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "${AppStrings.tr(isEnglish, "جدول حركات الحساب", "Account Ledger Table")} (${sortedPartyTx.size} ${AppStrings.tr(isEnglish, "صف", "rows")}):",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp,
+                                            color = MaterialTheme.colorScheme.onSurface
                                         )
-                                        FilterChip(
-                                            selected = !useCompactTableView,
-                                            onClick = { useCompactTableView = false },
-                                            label = { Text("بطاقات", fontSize = 11.sp) }
-                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            FilterChip(
+                                                selected = useCompactTableView,
+                                                onClick = { useCompactTableView = true },
+                                                label = { Text(AppStrings.tr(isEnglish, "جدول", "Table"), fontSize = 11.sp) }
+                                            )
+                                            FilterChip(
+                                                selected = !useCompactTableView,
+                                                onClick = { useCompactTableView = false },
+                                                label = { Text(AppStrings.tr(isEnglish, "بطاقات", "Cards"), fontSize = 11.sp) }
+                                            )
+                                        }
+                                    }
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        items(ReportSortOrder.values()) { order ->
+                                            FilterChip(
+                                                selected = statementSortOrder == order,
+                                                onClick = { statementSortOrder = order },
+                                                leadingIcon = { Icon(Icons.Default.Sort, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                                                label = { Text(order.displayTitle(isEnglish), fontSize = 11.sp) }
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1389,14 +1458,14 @@ fun ReportsScreen(
                                         currencySymbol = currencySymbol,
                                         currencyFormat = currencyFormat,
                                         onRowClick = { voucherTxForDetails = it },
-                                        onEditClick = { txToEdit = it }
+                                        onEditClick = { txToEdit = it },
+                                        sortOrder = statementSortOrder,
+                                        isEnglish = isEnglish
                                     )
                                 }
                             } else {
                                 var runningProgBalance = 0.0
-                                items(sortedPartyTx.size) { index ->
-                                    val tx = sortedPartyTx[index]
-                                    val boxName = tx.cashBoxId?.let { boxMap[it]?.name }
+                                val computedLedgerCards = sortedPartyTx.mapIndexed { idx, tx ->
                                     var debit = 0.0
                                     var credit = 0.0
 
@@ -1451,21 +1520,45 @@ fun ReportsScreen(
                                     }
 
                                     val balanceSide = if (isCustomer) {
-                                        if (runningProgBalance >= 0) "عليه" else "له"
+                                        if (runningProgBalance >= 0) AppStrings.tr(isEnglish, "عليه", "Dr") else AppStrings.tr(isEnglish, "له", "Cr")
                                     } else {
-                                        if (runningProgBalance >= 0) "له" else "عليه"
+                                        if (runningProgBalance >= 0) AppStrings.tr(isEnglish, "له", "Cr") else AppStrings.tr(isEnglish, "عليه", "Dr")
                                     }
 
+                                    Triple(idx + 1, tx, Triple(debit, credit, runningProgBalance to balanceSide))
+                                }
+
+                                val displayCards = when (statementSortOrder) {
+                                    ReportSortOrder.NEWEST -> computedLedgerCards.asReversed()
+                                    ReportSortOrder.OLDEST -> computedLedgerCards
+                                    ReportSortOrder.HIGHEST_AMOUNT -> computedLedgerCards.sortedByDescending { it.second.amount }
+                                    ReportSortOrder.REFERENCE_ASC -> computedLedgerCards.sortedWith(
+                                        Comparator { a, b ->
+                                            val refCmp = ReferenceNumberUtils.compareNatural(a.second.referenceNumber, b.second.referenceNumber, ascending = true)
+                                            if (refCmp != 0) refCmp else a.second.timestamp.compareTo(b.second.timestamp)
+                                        }
+                                    )
+                                    ReportSortOrder.REFERENCE_DESC -> computedLedgerCards.sortedWith(
+                                        Comparator { a, b ->
+                                            val refCmp = ReferenceNumberUtils.compareNatural(a.second.referenceNumber, b.second.referenceNumber, ascending = false)
+                                            if (refCmp != 0) refCmp else b.second.timestamp.compareTo(a.second.timestamp)
+                                        }
+                                    )
+                                }
+
+                                items(displayCards, key = { it.second.id }) { (rowIndex, tx, nums) ->
+                                    val boxName = tx.cashBoxId?.let { boxMap[it]?.name }
                                     PartyStatementLedgerItem(
                                         tx = tx,
-                                        index = index + 1,
-                                        debit = debit,
-                                        credit = credit,
-                                        runningBalance = runningProgBalance,
-                                        balanceSide = balanceSide,
+                                        index = rowIndex,
+                                        debit = nums.first,
+                                        credit = nums.second,
+                                        runningBalance = nums.third.first,
+                                        balanceSide = nums.third.second,
                                         boxName = boxName,
                                         currencySymbol = currencySymbol,
                                         currencyFormat = currencyFormat,
+                                        isEnglish = isEnglish,
                                         onClick = { voucherTxForDetails = tx }
                                     )
                                 }
@@ -1526,7 +1619,7 @@ fun ReportsScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "ميزان أرصدة الأطراف والديون ⚖️",
+                                    text = AppStrings.tr(isEnglish, "ميزان أرصدة الأطراف والديون ⚖️", "Parties & Balances Trial Balance ⚖️"),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -1535,7 +1628,7 @@ fun ReportsScreen(
                                     shape = RoundedCornerShape(8.dp)
                                 ) {
                                     Text(
-                                        text = "${parties.size} طرف مسجل",
+                                        text = "${parties.size} ${AppStrings.tr(isEnglish, "طرف مسجل", "parties")}",
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.primary,
@@ -1556,7 +1649,7 @@ fun ReportsScreen(
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Column(modifier = Modifier.padding(10.dp)) {
-                                        Text("ديون العملاء (لنا عندهم)", fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
+                                        Text(AppStrings.tr(isEnglish, "ديون العملاء (لنا عندهم)", "Customer Receivables"), fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
                                         Spacer(modifier = Modifier.height(2.dp))
                                         Text(
                                             text = "${currencyFormat.format(totalCustomersDebit)} $currencySymbol",
@@ -1573,7 +1666,7 @@ fun ReportsScreen(
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Column(modifier = Modifier.padding(10.dp)) {
-                                        Text("التزامات الموردين (علينا)", fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
+                                        Text(AppStrings.tr(isEnglish, "التزامات الموردين (علينا)", "Supplier Payables"), fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
                                         Spacer(modifier = Modifier.height(2.dp))
                                         Text(
                                             text = "${currencyFormat.format(totalSuppliersCredit)} $currencySymbol",
@@ -1590,7 +1683,7 @@ fun ReportsScreen(
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Column(modifier = Modifier.padding(10.dp)) {
-                                        Text("صافي مركز الديون", fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
+                                        Text(AppStrings.tr(isEnglish, "صافي مركز الديون", "Net Debt Position"), fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
                                         Spacer(modifier = Modifier.height(2.dp))
                                         Text(
                                             text = "${currencyFormat.format(Math.abs(netMarketDebtPosition))} $currencySymbol",
@@ -1615,12 +1708,13 @@ fun ReportsScreen(
                                             context = context,
                                             parties = parties,
                                             transactions = transactions,
-                                            currencySymbol = currencySymbol
+                                            currencySymbol = currencySymbol,
+                                            isEnglish = isEnglish
                                         )
                                         if (file != null) {
                                             ExcelExportHelper.shareFile(context, file)
                                         } else {
-                                            Toast.makeText(context, "فشل إنشاء ملف الإكسل", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, AppStrings.tr(isEnglish, "فشل إنشاء ملف الإكسل", "Failed to create Excel file"), Toast.LENGTH_SHORT).show()
                                         }
                                     },
                                     modifier = Modifier.weight(1f),
@@ -1628,7 +1722,7 @@ fun ReportsScreen(
                                 ) {
                                     Icon(Icons.Default.TableChart, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("تصدير إكسل (CSV)", fontSize = 11.sp)
+                                    Text(AppStrings.tr(isEnglish, "تصدير إكسل (CSV)", "Export Excel (CSV)"), fontSize = 11.sp)
                                 }
 
                                 OutlinedButton(
@@ -1638,7 +1732,8 @@ fun ReportsScreen(
                                                 activity = activity,
                                                 parties = parties,
                                                 transactions = transactions,
-                                                currencySymbol = currencySymbol
+                                                currencySymbol = currencySymbol,
+                                                isEnglish = isEnglish
                                             )
                                         }
                                     },
@@ -1646,7 +1741,7 @@ fun ReportsScreen(
                                 ) {
                                     Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("طباعة PDF رسمي", fontSize = 11.sp)
+                                    Text(AppStrings.tr(isEnglish, "طباعة PDF رسمي", "Print Official PDF"), fontSize = 11.sp)
                                 }
                             }
                         }
@@ -1659,7 +1754,7 @@ fun ReportsScreen(
                         ModernSearchFilterBar(
                             query = trialSearchQuery,
                             onQueryChange = { trialSearchQuery = it },
-                            placeholder = "بحث باسم الطرف أو الهاتف..."
+                            placeholder = AppStrings.tr(isEnglish, "بحث باسم الطرف أو الهاتف...", "Search by party name or phone...")
                         )
 
                         Row(
@@ -1672,10 +1767,10 @@ fun ReportsScreen(
                                 modifier = Modifier.weight(1f)
                             ) {
                                 val filters = listOf(
-                                    "ALL" to "الكل (${parties.size})",
-                                    "CUSTOMERS" to "العملاء",
-                                    "SUPPLIERS" to "الموردين",
-                                    "NON_ZERO" to "النشطة"
+                                    "ALL" to "${AppStrings.tr(isEnglish, "الكل", "All")} (${parties.size})",
+                                    "CUSTOMERS" to AppStrings.tr(isEnglish, "العملاء", "Customers"),
+                                    "SUPPLIERS" to AppStrings.tr(isEnglish, "الموردين", "Suppliers"),
+                                    "NON_ZERO" to AppStrings.tr(isEnglish, "النشطة", "Active")
                                 )
                                 items(filters) { (type, label) ->
                                     FilterChip(
@@ -1691,7 +1786,7 @@ fun ReportsScreen(
                             ) {
                                 Icon(
                                     imageVector = if (useCompactTableView) Icons.Default.GridView else Icons.Default.TableRows,
-                                    contentDescription = "تبديل عرض الجدول",
+                                    contentDescription = AppStrings.tr(isEnglish, "تبديل عرض الجدول", "Toggle Table View"),
                                     tint = PrimaryGreen
                                 )
                             }
@@ -1713,7 +1808,7 @@ fun ReportsScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = if (trialSearchQuery.isNotBlank()) "لم يتم العثور على أطراف مطابقة للبحث" else "لا توجد أطراف مسجلة بعد",
+                                    text = if (trialSearchQuery.isNotBlank()) AppStrings.tr(isEnglish, "لم يتم العثور على أطراف مطابقة للبحث", "No matching parties found") else AppStrings.tr(isEnglish, "لا توجد أطراف مسجلة بعد", "No parties registered yet"),
                                     color = MaterialTheme.colorScheme.outline
                                 )
                             }
@@ -1730,19 +1825,21 @@ fun ReportsScreen(
                                 selectedStatementPartyId = party.id
                                 selectedTabIndex = 1
                             },
-                            onWhatsApp = { party -> openPartyWhatsApp(context, party, currencySymbol) },
+                            onWhatsApp = { party -> openPartyWhatsApp(context, party, currencySymbol, isEnglish) },
                             onExportExcel = { party, partyTx ->
                                 val file = ExcelExportHelper.exportAccountStatementToExcel(
                                     context = context,
                                     party = party,
                                     transactions = partyTx,
                                     cashBoxes = boxMap,
-                                    currencySymbol = currencySymbol
+                                    currencySymbol = currencySymbol,
+                                    isEnglish = isEnglish
                                 )
                                 if (file != null) {
                                     ExcelExportHelper.shareFile(context, file)
                                 }
-                            }
+                            },
+                            isEnglish = isEnglish
                         )
                     }
                 } else {
@@ -1772,9 +1869,9 @@ fun ReportsScreen(
                         }
 
                         val statusLabel = when {
-                            party.balance > 0 -> if (isCustomer) "دين عليه (لنا عنده)" else "دين له (علينا له)"
-                            party.balance < 0 -> if (isCustomer) "دين له (علينا له)" else "دين عليه (لنا عنده)"
-                            else -> "خالص (0.00)"
+                            party.balance > 0 -> if (isCustomer) AppStrings.tr(isEnglish, "دين عليه (لنا عنده)", "Receivable (Owes Us)") else AppStrings.tr(isEnglish, "دين له (علينا له)", "Payable (We Owe)")
+                            party.balance < 0 -> if (isCustomer) AppStrings.tr(isEnglish, "دين له (علينا له)", "Credit (We Owe)") else AppStrings.tr(isEnglish, "دين عليه (لنا عنده)", "Advance (Owes Us)")
+                            else -> AppStrings.tr(isEnglish, "خالص (0.00)", "Settled (0.00)")
                         }
 
                         val statusColor = when {
@@ -1814,7 +1911,7 @@ fun ReportsScreen(
                                         Column {
                                             Text(party.name, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                                             Text(
-                                                text = if (isCustomer) "عميل ${if (party.phone.isNotBlank()) "• ${party.phone}" else ""}" else "مورد ${if (party.phone.isNotBlank()) "• ${party.phone}" else ""}",
+                                                text = "${party.type.displayTitle(isEnglish)} ${if (party.phone.isNotBlank()) "• ${party.phone}" else ""}",
                                                 fontSize = 11.sp,
                                                 color = MaterialTheme.colorScheme.outline
                                             )
@@ -1847,7 +1944,7 @@ fun ReportsScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column {
-                                        Text("إجمالي مدين (عليه)", fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
+                                        Text(AppStrings.tr(isEnglish, "إجمالي مدين (عليه)", "Total Debit"), fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
                                         Text(
                                             text = "${currencyFormat.format(partyDebit)} $currencySymbol",
                                             fontWeight = FontWeight.Bold,
@@ -1856,7 +1953,7 @@ fun ReportsScreen(
                                         )
                                     }
                                     Column {
-                                        Text("إجمالي دائن (له)", fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
+                                        Text(AppStrings.tr(isEnglish, "إجمالي دائن (له)", "Total Credit"), fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
                                         Text(
                                             text = "${currencyFormat.format(partyCredit)} $currencySymbol",
                                             fontWeight = FontWeight.Bold,
@@ -1865,7 +1962,7 @@ fun ReportsScreen(
                                         )
                                     }
                                     Column {
-                                        Text("الرصيد الصافي", fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
+                                        Text(AppStrings.tr(isEnglish, "الرصيد الصافي", "Net Balance"), fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
                                         Text(
                                             text = "${currencyFormat.format(Math.abs(party.balance))} $currencySymbol",
                                             fontWeight = FontWeight.Bold,
@@ -1891,16 +1988,16 @@ fun ReportsScreen(
                                     ) {
                                         Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = null, modifier = Modifier.size(16.dp), tint = PrimaryGreen)
                                         Spacer(modifier = Modifier.width(4.dp))
-                                        Text("كشف الحساب التفصيلي", fontSize = 11.sp, color = PrimaryGreen, fontWeight = FontWeight.Bold)
+                                        Text(AppStrings.tr(isEnglish, "كشف الحساب التفصيلي", "Detailed Statement"), fontSize = 11.sp, color = PrimaryGreen, fontWeight = FontWeight.Bold)
                                     }
 
                                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         if (party.phone.isNotBlank()) {
                                             IconButton(
-                                                onClick = { openPartyWhatsApp(context, party, currencySymbol) },
+                                                onClick = { openPartyWhatsApp(context, party, currencySymbol, isEnglish) },
                                                 modifier = Modifier.size(32.dp)
                                             ) {
-                                                Icon(Icons.Default.Chat, contentDescription = "واتساب", tint = Color(0xFF25D366), modifier = Modifier.size(16.dp))
+                                                Icon(Icons.Default.Chat, contentDescription = AppStrings.tr(isEnglish, "واتساب", "WhatsApp"), tint = Color(0xFF25D366), modifier = Modifier.size(16.dp))
                                             }
                                         }
 
@@ -1911,7 +2008,8 @@ fun ReportsScreen(
                                                     party = party,
                                                     transactions = partyTx,
                                                     cashBoxes = boxMap,
-                                                    currencySymbol = currencySymbol
+                                                    currencySymbol = currencySymbol,
+                                                    isEnglish = isEnglish
                                                 )
                                                 if (file != null) {
                                                     ExcelExportHelper.shareFile(context, file)
@@ -1919,7 +2017,7 @@ fun ReportsScreen(
                                             },
                                             modifier = Modifier.size(32.dp)
                                         ) {
-                                            Icon(Icons.Default.TableChart, contentDescription = "إكسل", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                                            Icon(Icons.Default.TableChart, contentDescription = AppStrings.tr(isEnglish, "إكسل", "Excel"), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                                         }
                                     }
                                 }
@@ -1987,6 +2085,7 @@ fun ReportsScreen(
 @Composable
 fun TemplateChipItem(
     template: ReportTemplate,
+    isEnglish: Boolean = false,
     onSelect: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -2010,7 +2109,7 @@ fun TemplateChipItem(
                 onClick = onDelete,
                 modifier = Modifier.size(24.dp)
             ) {
-                Icon(Icons.Default.Close, contentDescription = "حذف القالب", modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.outline)
+                Icon(Icons.Default.Close, contentDescription = AppStrings.tr(isEnglish, "حذف القالب", "Delete Template"), modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.outline)
             }
         }
     }
@@ -2048,6 +2147,7 @@ fun PartyStatementLedgerItem(
     boxName: String?,
     currencySymbol: String,
     currencyFormat: DecimalFormat,
+    isEnglish: Boolean = false,
     onClick: (() -> Unit)? = null
 ) {
     val cardModifier = if (onClick != null) {
@@ -2083,28 +2183,44 @@ fun PartyStatementLedgerItem(
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.forLanguageTag("ar")).format(Date(tx.timestamp)),
+                        text = SimpleDateFormat("dd MMM yyyy, hh:mm a", if (isEnglish) Locale.ENGLISH else Locale.forLanguageTag("ar")).format(Date(tx.timestamp)),
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.outline
                     )
                 }
-                Surface(
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
-                    shape = RoundedCornerShape(4.dp)
-                ) {
-                    Text(
-                        text = tx.type.titleAr,
-                        fontSize = 10.sp,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (tx.referenceNumber.isNotBlank()) {
+                        Surface(
+                            color = MoneyDebtBlue.copy(alpha = 0.12f),
+                            shape = RoundedCornerShape(4.dp)
+                        ) {
+                            Text(
+                                text = AppStrings.tr(isEnglish, "المرجع: ${tx.referenceNumber}", "Ref: ${tx.referenceNumber}"),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MoneyDebtBlue,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                        shape = RoundedCornerShape(4.dp)
+                    ) {
+                        Text(
+                            text = tx.type.displayTitle(isEnglish),
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
                 }
             }
 
             Spacer(modifier = Modifier.height(6.dp))
 
             Text(
-                text = tx.description.ifBlank { tx.type.titleAr },
+                text = tx.description.ifBlank { tx.type.displayTitle(isEnglish) },
                 fontWeight = FontWeight.Medium,
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurface
@@ -2112,7 +2228,7 @@ fun PartyStatementLedgerItem(
 
             if (!boxName.isNullOrBlank() && boxName != "-") {
                 Text(
-                    text = "الصندوق: $boxName",
+                    text = "${AppStrings.tr(isEnglish, "الصندوق:", "Cash Box:")} $boxName",
                     fontSize = 10.sp,
                     color = MaterialTheme.colorScheme.outline
                 )
@@ -2131,7 +2247,7 @@ fun PartyStatementLedgerItem(
             ) {
                 // Debit (عليه)
                 Column(horizontalAlignment = Alignment.Start) {
-                    Text("مدين (عليه)", fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
+                    Text(AppStrings.tr(isEnglish, "مدين (عليه)", "Debit"), fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
                     Text(
                         text = if (debit > 0) "+${currencyFormat.format(debit)} $currencySymbol" else "-",
                         fontSize = 12.sp,
@@ -2142,7 +2258,7 @@ fun PartyStatementLedgerItem(
 
                 // Credit (له)
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("دائن (له)", fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
+                    Text(AppStrings.tr(isEnglish, "دائن (له)", "Credit"), fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
                     Text(
                         text = if (credit > 0) "-${currencyFormat.format(credit)} $currencySymbol" else "-",
                         fontSize = 12.sp,
@@ -2153,7 +2269,7 @@ fun PartyStatementLedgerItem(
 
                 // Balance (الرصيد بعد الحركة)
                 Column(horizontalAlignment = Alignment.End) {
-                    Text("الرصيد بعد الحركة", fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
+                    Text(AppStrings.tr(isEnglish, "الرصيد بعد الحركة", "Running Balance"), fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
                     Text(
                         text = "${currencyFormat.format(Math.abs(runningBalance))} $currencySymbol ($balanceSide)",
                         fontSize = 12.sp,
@@ -2166,13 +2282,26 @@ fun PartyStatementLedgerItem(
     }
 }
 
-private fun openPartyWhatsApp(context: android.content.Context, party: Party, currencySymbol: String) {
+private fun openPartyWhatsApp(
+    context: android.content.Context,
+    party: Party,
+    currencySymbol: String,
+    isEnglish: Boolean = false
+) {
     val amountFormatted = DecimalFormat("#,##0.##").format(Math.abs(party.balance))
     val isCustomer = party.type == PartyType.CUSTOMER
-    val message = if (isCustomer) {
-        "السلام عليكم ورحمة الله أخي الكريم ${party.name}،\nنود إحاطتكم بأن رصيد الحساب المسجل لدينا هو $amountFormatted $currencySymbol (${if (party.balance >= 0) "مستحق عليكم" else "لكم علينا"}).\nشاكرين ومقدرين حسن تعاونكم الدائم معنا."
+    val message = if (isEnglish) {
+        if (isCustomer) {
+            "Hello ${party.name},\nYour recorded account balance is $amountFormatted $currencySymbol (${if (party.balance >= 0) "Receivable / Due to us" else "Credit balance"}).\nThank you for your business."
+        } else {
+            "Hello ${party.name},\nRegarding our supplier account, our recorded balance is $amountFormatted $currencySymbol (${if (party.balance >= 0) "Payable / Due to you" else "Advance balance"}).\nThank you for your partnership."
+        }
     } else {
-        "السلام عليكم ورحمة الله أخي الكريم ${party.name}،\nبخصوص حسابنا لديكم، مسجل لدينا رصيد قدره $amountFormatted $currencySymbol (${if (party.balance >= 0) "مستحق لكم علينا" else "لنا لديكم"}).\nشاكرين ومقدرين حسن تعاونكم الدائم."
+        if (isCustomer) {
+            "السلام عليكم ورحمة الله أخي الكريم ${party.name}،\nنود إحاطتكم بأن رصيد الحساب المسجل لدينا هو $amountFormatted $currencySymbol (${if (party.balance >= 0) "مستحق عليكم" else "لكم علينا"}).\nشاكرين ومقدرين حسن تعاونكم الدائم معنا."
+        } else {
+            "السلام عليكم ورحمة الله أخي الكريم ${party.name}،\nبخصوص حسابنا لديكم، مسجل لدينا رصيد قدره $amountFormatted $currencySymbol (${if (party.balance >= 0) "مستحق لكم علينا" else "لنا لديكم"}).\nشاكرين ومقدرين حسن تعاونكم الدائم معنا."
+        }
     }
 
     try {
@@ -2181,6 +2310,6 @@ private fun openPartyWhatsApp(context: android.content.Context, party: Party, cu
         val intent = Intent(Intent.ACTION_VIEW, uri)
         context.startActivity(intent)
     } catch (e: Exception) {
-        Toast.makeText(context, "تعذر فتح تطبيق واتساب", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, AppStrings.tr(isEnglish, "تعذر فتح تطبيق واتساب", "Could not open WhatsApp"), Toast.LENGTH_SHORT).show()
     }
 }

@@ -23,14 +23,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.model.PartyType
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 
 @Composable
 fun AddPartyDialog(
     initialType: PartyType = PartyType.CUSTOMER,
-    currencySymbol: String = "ر.س",
+    currencySymbol: String = "",
     onDismiss: () -> Unit,
     onConfirm: (name: String, type: PartyType, phone: String, initialBalance: Double, notes: String) -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
+    val effectiveCurrency = currencySymbol.ifBlank { AppStrings.tr(isEnglish, "ر.س", "SAR") }
     var name by remember { mutableStateOf("") }
     var selectedType by remember { mutableStateOf(initialType) }
     var phone by remember { mutableStateOf("") }
@@ -41,7 +45,11 @@ fun AddPartyDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = if (selectedType == PartyType.CUSTOMER) "إضافة عميل جديد (مدين)" else "إضافة مورد جديد (دائن)",
+                text = if (selectedType == PartyType.CUSTOMER) {
+                    AppStrings.tr(isEnglish, "إضافة عميل جديد (مدين)", "Add New Customer (Debtor)")
+                } else {
+                    AppStrings.tr(isEnglish, "إضافة مورد جديد (دائن)", "Add New Supplier (Creditor)")
+                },
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
@@ -58,13 +66,13 @@ fun AddPartyDialog(
                     FilterChip(
                         selected = selectedType == PartyType.CUSTOMER,
                         onClick = { selectedType = PartyType.CUSTOMER },
-                        label = { Text("عميل (ما لي عنده)") },
+                        label = { Text(AppStrings.tr(isEnglish, "عميل (ما لي عنده)", "Customer (Receivable)")) },
                         modifier = Modifier.weight(1f)
                     )
                     FilterChip(
                         selected = selectedType == PartyType.SUPPLIER,
                         onClick = { selectedType = PartyType.SUPPLIER },
-                        label = { Text("مورد (ما علي له)") },
+                        label = { Text(AppStrings.tr(isEnglish, "مورد (ما علي له)", "Supplier (Payable)")) },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -72,7 +80,7 @@ fun AddPartyDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("الاسم الكامل") },
+                    label = { Text(AppStrings.tr(isEnglish, "الاسم الكامل", "Full Name")) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("party_name_input"),
@@ -82,7 +90,7 @@ fun AddPartyDialog(
                 OutlinedTextField(
                     value = phone,
                     onValueChange = { phone = it },
-                    label = { Text("رقم الهاتف (اختياري)") },
+                    label = { Text(AppStrings.tr(isEnglish, "رقم الهاتف (اختياري)", "Phone Number (Optional)")) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
@@ -92,7 +100,13 @@ fun AddPartyDialog(
                     value = initialBalanceText,
                     onValueChange = { initialBalanceText = it },
                     label = {
-                        Text(if (selectedType == PartyType.CUSTOMER) "رصيد دين سابق عليه ($currencySymbol)" else "رصيد دين سابق له ($currencySymbol)")
+                        Text(
+                            if (selectedType == PartyType.CUSTOMER) {
+                                AppStrings.tr(isEnglish, "رصيد دين سابق عليه ($effectiveCurrency)", "Opening Balance Receivable ($effectiveCurrency)")
+                            } else {
+                                AppStrings.tr(isEnglish, "رصيد دين سابق له ($effectiveCurrency)", "Opening Balance Payable ($effectiveCurrency)")
+                            }
+                        )
                     },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth(),
@@ -102,7 +116,7 @@ fun AddPartyDialog(
                 OutlinedTextField(
                     value = notes,
                     onValueChange = { notes = it },
-                    label = { Text("ملاحظات") },
+                    label = { Text(AppStrings.tr(isEnglish, "ملاحظات", "Notes")) },
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -118,12 +132,12 @@ fun AddPartyDialog(
                 enabled = name.isNotBlank(),
                 modifier = Modifier.testTag("confirm_party_btn")
             ) {
-                Text("حفظ")
+                Text(AppStrings.tr(isEnglish, "حفظ", "Save"))
             }
         },
         dismissButton = {
             OutlinedButton(onClick = onDismiss) {
-                Text("إلغاء")
+                Text(AppStrings.tr(isEnglish, "إلغاء", "Cancel"))
             }
         }
     )

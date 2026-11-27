@@ -57,8 +57,12 @@ import com.example.data.model.CashBox
 import com.example.data.model.ExpenseCategory
 import com.example.data.model.Party
 import com.example.data.model.PartyType
+import com.example.data.model.ReferenceNumberUtils
 import com.example.data.model.TransactionRecord
 import com.example.data.model.TransactionType
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
+import com.example.localization.displayTitle
 import com.example.ui.theme.PrimaryGreen
 import com.example.ui.viewmodel.AccountingViewModel
 import java.text.SimpleDateFormat
@@ -79,6 +83,7 @@ fun EditTransactionDialog(
     onConfirm: (updatedTransaction: TransactionRecord) -> Unit
 ) {
     val context = LocalContext.current
+    val isEnglish = LocalIsEnglish.current
     val isInvoiceLinked = transaction.invoiceId != null
 
     var selectedType by remember(transaction.id) { mutableStateOf(transaction.type) }
@@ -89,10 +94,13 @@ fun EditTransactionDialog(
         )
     }
     var description by remember(transaction.id) { mutableStateOf(transaction.description) }
+    var referenceNumber by remember(transaction.id) { mutableStateOf(transaction.referenceNumber) }
     var selectedCategory by remember(transaction.id) {
         mutableStateOf(
             transaction.category.ifBlank {
-                if (transaction.type == TransactionType.EXPENSE) categories.firstOrNull()?.name ?: "نثرية ومصروفات عامة" else ""
+                if (transaction.type == TransactionType.EXPENSE) {
+                    categories.firstOrNull()?.name ?: AppStrings.tr(isEnglish, "نثرية ومصروفات عامة", "General Expenses")
+                } else ""
             }
         )
     }
@@ -116,7 +124,9 @@ fun EditTransactionDialog(
     var currencyExpanded by remember { mutableStateOf(false) }
 
     val dateFormatter = remember { SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH) }
-    val timeFormatter = remember { SimpleDateFormat("hh:mm a", Locale.forLanguageTag("ar")) }
+    val timeFormatter = remember(isEnglish) {
+        SimpleDateFormat("hh:mm a", if (isEnglish) Locale.ENGLISH else Locale.forLanguageTag("ar"))
+    }
 
     val relevantParties = remember(selectedType, parties) {
         when (selectedType) {
@@ -141,20 +151,20 @@ fun EditTransactionDialog(
     )
 
     val parsedAmount = amountText.toDoubleOrNull() ?: 0.0
-    val validationError = remember(isInvoiceLinked, selectedType, parsedAmount, selectedPartyId, selectedBoxId, targetBoxId) {
+    val validationError = remember(isInvoiceLinked, selectedType, parsedAmount, selectedPartyId, selectedBoxId, targetBoxId, isEnglish) {
         when {
             isInvoiceLinked -> null
-            parsedAmount <= 0.0 -> "يرجى إدخال مبلغ صحيح أكبر من صفر"
+            parsedAmount <= 0.0 -> AppStrings.tr(isEnglish, "يرجى إدخال مبلغ صحيح أكبر من صفر", "Please enter a valid amount greater than zero")
             selectedType in listOf(
                 TransactionType.CUSTOMER_RECEIPT,
                 TransactionType.SUPPLIER_PAYMENT,
                 TransactionType.CUSTOMER_NEW_DEBIT,
                 TransactionType.SUPPLIER_NEW_CREDIT
-            ) && selectedPartyId == null -> "يرجى اختيار الطرف (العميل أو المورد) المرتبط بالعملية"
+            ) && selectedPartyId == null -> AppStrings.tr(isEnglish, "يرجى اختيار الطرف (العميل أو المورد) المرتبط بالعملية", "Please select the linked customer or supplier")
             selectedType == TransactionType.TRANSFER && (selectedBoxId == null || targetBoxId == null) ->
-                "يرجى اختيار الصندوق المصدر والصندوق الهدف للتحويل"
+                AppStrings.tr(isEnglish, "يرجى اختيار الصندوق المصدر والصندوق الهدف للتحويل", "Please select source and target cash boxes")
             selectedType == TransactionType.TRANSFER && selectedBoxId == targetBoxId ->
-                "الصندوق المصدر والهدف متطابقان"
+                AppStrings.tr(isEnglish, "الصندوق المصدر والهدف متطابقان", "Source and target cash boxes cannot be the same")
             else -> null
         }
     }
@@ -167,12 +177,12 @@ fun EditTransactionDialog(
                 Spacer(modifier = Modifier.width(8.dp))
                 Column {
                     Text(
-                        text = "تعديل العملية #${transaction.id}",
+                        text = AppStrings.tr(isEnglish, "تعديل العملية #${transaction.id}", "Edit Transaction #${transaction.id}"),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "تحديث البيانات مع إعادة موازنة الأرصدة والقيود تلقائياً",
+                        text = AppStrings.tr(isEnglish, "تحديث البيانات مع إعادة موازنة الأرصدة والقيود تلقائياً", "Updates entry and automatically rebalances ledgers"),
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.outline
                     )
@@ -204,7 +214,11 @@ fun EditTransactionDialog(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = "هذا السند مرتبط بفاتورة مخزنية (#${transaction.invoiceId})؛ لذا يُسمح بتعديل التاريخ والبيان والتصنيف والعملة فقط حفاظاً على تطابق المخزون والفاتورة.",
+                                text = AppStrings.tr(
+                                    isEnglish,
+                                    "هذا السند مرتبط بفاتورة مخزنية (#${transaction.invoiceId})؛ لذا يُسمح بتعديل التاريخ والبيان ورقم المرجع والتصنيف والعملة فقط حفاظاً على تطابق المخزون والفاتورة.",
+                                    "Linked to inventory invoice (#${transaction.invoiceId}): only date, paper reference #, notes, category, and currency can be edited."
+                                ),
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 lineHeight = 16.sp
@@ -214,7 +228,7 @@ fun EditTransactionDialog(
                 }
 
                 if (!isInvoiceLinked) {
-                    Text("نوع العملية:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Text(AppStrings.tr(isEnglish, "نوع العملية:", "Transaction Type:"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                     val editableTypes = listOf(
                         TransactionType.CUSTOMER_RECEIPT,
                         TransactionType.SUPPLIER_PAYMENT,
@@ -245,7 +259,7 @@ fun EditTransactionDialog(
                                         }
                                     }
                                 },
-                                label = { Text(t.titleAr, fontSize = 11.sp) }
+                                label = { Text(t.displayTitle(isEnglish), fontSize = 11.sp) }
                             )
                         }
                     }
@@ -260,7 +274,7 @@ fun EditTransactionDialog(
                         value = amountText,
                         onValueChange = { if (!isInvoiceLinked) amountText = it },
                         enabled = !isInvoiceLinked,
-                        label = { Text("المبلغ") },
+                        label = { Text(AppStrings.tr(isEnglish, "المبلغ", "Amount")) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier
                             .weight(1f)
@@ -277,7 +291,7 @@ fun EditTransactionDialog(
                             value = selectedCurrency,
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("العملة") },
+                            label = { Text(AppStrings.tr(isEnglish, "العملة", "Currency")) },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = currencyExpanded) },
                             modifier = Modifier
                                 .menuAnchor(MenuAnchorType.PrimaryNotEditable, true)
@@ -312,8 +326,21 @@ fun EditTransactionDialog(
                     }
                 }
 
+                // Paper Reference Number (Editable even when linked to invoice)
+                OutlinedTextField(
+                    value = referenceNumber,
+                    onValueChange = { referenceNumber = it },
+                    label = { Text(AppStrings.referenceLabel(isEnglish)) },
+                    placeholder = { Text(AppStrings.referencePlaceholder(isEnglish)) },
+                    supportingText = { Text(AppStrings.referenceHelper(isEnglish), fontSize = 10.sp) },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("edit_reference_number_input")
+                )
+
                 // Date & Time Pickers
-                Text("التاريخ والوقت:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                Text(AppStrings.tr(isEnglish, "التاريخ والوقت:", "Date & Time:"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -388,7 +415,7 @@ fun EditTransactionDialog(
                             value = selectedCategory,
                             onValueChange = { selectedCategory = it },
                             readOnly = true,
-                            label = { Text("بند المصروف / التصنيف") },
+                            label = { Text(AppStrings.tr(isEnglish, "بند المصروف / التصنيف", "Expense Category")) },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryExpanded) },
                             modifier = Modifier
                                 .menuAnchor(MenuAnchorType.PrimaryNotEditable, true)
@@ -413,7 +440,7 @@ fun EditTransactionDialog(
                     OutlinedTextField(
                         value = selectedCategory,
                         onValueChange = { selectedCategory = it },
-                        label = { Text("التصنيف (اختياري)") },
+                        label = { Text(AppStrings.tr(isEnglish, "التصنيف (اختياري)", "Category (Optional)")) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -422,13 +449,13 @@ fun EditTransactionDialog(
                 // Party selection
                 if (!isInvoiceLinked && needsParty) {
                     val partyLabel = when (selectedType) {
-                        TransactionType.CUSTOMER_RECEIPT, TransactionType.CUSTOMER_NEW_DEBIT -> "العميل (المدين)"
-                        TransactionType.SUPPLIER_PAYMENT, TransactionType.SUPPLIER_NEW_CREDIT -> "المورد (الدائن)"
-                        else -> "الطرف المعني (عميل / مورد)"
+                        TransactionType.CUSTOMER_RECEIPT, TransactionType.CUSTOMER_NEW_DEBIT -> AppStrings.tr(isEnglish, "العميل (المدين)", "Customer (Debtor)")
+                        TransactionType.SUPPLIER_PAYMENT, TransactionType.SUPPLIER_NEW_CREDIT -> AppStrings.tr(isEnglish, "المورد (الدائن)", "Supplier (Creditor)")
+                        else -> AppStrings.tr(isEnglish, "الطرف المعني (عميل / مورد)", "Party (Customer / Supplier)")
                     }
                     val currentPartyName = relevantParties.firstOrNull { it.id == selectedPartyId }?.name
                         ?: parties.firstOrNull { it.id == selectedPartyId }?.name
-                        ?: "اختر الطرف..."
+                        ?: AppStrings.tr(isEnglish, "اختر الطرف...", "Select party...")
 
                     ExposedDropdownMenuBox(
                         expanded = partyExpanded,
@@ -466,7 +493,7 @@ fun EditTransactionDialog(
                     val currentBox = cashBoxes.firstOrNull { it.id == selectedBoxId }
                         ?: cashBoxes.firstOrNull { it.isDefault }
                         ?: cashBoxes.firstOrNull()
-                    val currentBoxName = currentBox?.name ?: "الصندوق الرئيسي"
+                    val currentBoxName = currentBox?.name ?: AppStrings.tr(isEnglish, "الصندوق الرئيسي", "Main Cash Box")
 
                     ExposedDropdownMenuBox(
                         expanded = boxExpanded,
@@ -477,7 +504,13 @@ fun EditTransactionDialog(
                             onValueChange = {},
                             readOnly = true,
                             label = {
-                                Text(if (selectedType == TransactionType.TRANSFER) "الصندوق المصدر (المُحوّل منه)" else "الصندوق / الخزينة")
+                                Text(
+                                    if (selectedType == TransactionType.TRANSFER) {
+                                        AppStrings.tr(isEnglish, "الصندوق المصدر (المُحوّل منه)", "Source Cash Box")
+                                    } else {
+                                        AppStrings.tr(isEnglish, "الصندوق / الخزينة", "Cash Box / Treasury")
+                                    }
+                                )
                             },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = boxExpanded) },
                             modifier = Modifier
@@ -509,10 +542,10 @@ fun EditTransactionDialog(
                         onExpandedChange = { targetBoxExpanded = !targetBoxExpanded }
                     ) {
                         OutlinedTextField(
-                            value = targetBox?.name ?: "اختر الصندوق الهدف...",
+                            value = targetBox?.name ?: AppStrings.tr(isEnglish, "اختر الصندوق الهدف...", "Select target cash box..."),
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("الصندوق الهدف (المُحوّل إليه)") },
+                            label = { Text(AppStrings.tr(isEnglish, "الصندوق الهدف (المُحوّل إليه)", "Target Cash Box")) },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = targetBoxExpanded) },
                             modifier = Modifier
                                 .menuAnchor(MenuAnchorType.PrimaryNotEditable, true)
@@ -539,7 +572,7 @@ fun EditTransactionDialog(
                 OutlinedTextField(
                     value = description,
                     onValueChange = { description = it },
-                    label = { Text("البيان والملاحظات") },
+                    label = { Text(AppStrings.tr(isEnglish, "البيان والملاحظات", "Description & Notes")) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("edit_transaction_description_input"),
@@ -559,12 +592,14 @@ fun EditTransactionDialog(
         confirmButton = {
             Button(
                 onClick = {
+                    val normalizedRef = ReferenceNumberUtils.normalizeReference(referenceNumber)
                     val finalRecord = if (isInvoiceLinked) {
                         transaction.copy(
                             description = description.trim(),
                             timestamp = selectedTimestamp,
                             category = selectedCategory.trim(),
-                            currency = selectedCurrency
+                            currency = selectedCurrency,
+                            referenceNumber = normalizedRef
                         )
                     } else {
                         transaction.copy(
@@ -576,6 +611,7 @@ fun EditTransactionDialog(
                             description = description.trim(),
                             category = selectedCategory.trim(),
                             currency = selectedCurrency,
+                            referenceNumber = normalizedRef,
                             timestamp = selectedTimestamp
                         )
                     }
@@ -585,12 +621,12 @@ fun EditTransactionDialog(
                 colors = ButtonDefaults.buttonColors(containerColor = PrimaryGreen),
                 modifier = Modifier.testTag("confirm_edit_transaction_btn")
             ) {
-                Text("حفظ التعديلات")
+                Text(AppStrings.tr(isEnglish, "حفظ التعديلات", "Save Changes"))
             }
         },
         dismissButton = {
             OutlinedButton(onClick = onDismiss) {
-                Text("إلغاء")
+                Text(AppStrings.tr(isEnglish, "إلغاء", "Cancel"))
             }
         }
     )

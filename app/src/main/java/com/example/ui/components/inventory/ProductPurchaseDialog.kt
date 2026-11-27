@@ -52,7 +52,10 @@ import com.example.data.model.CashBox
 import com.example.data.model.Party
 import com.example.data.model.PartyType
 import com.example.data.model.Product
+import com.example.data.model.ReferenceNumberUtils
 import com.example.data.model.Warehouse
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.theme.MoneyExpenseRed
 import com.example.ui.theme.PrimaryGreen
 import java.text.DecimalFormat
@@ -73,9 +76,11 @@ fun ProductPurchaseDialog(
         cashBoxId: Long?,
         isCash: Boolean,
         note: String,
-        warehouseId: Long?
+        warehouseId: Long?,
+        referenceNumber: String
     ) -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     val decimalFormat = remember { DecimalFormat("#,##0.##") }
 
     var quantityText by remember { mutableStateOf("10") }
@@ -88,7 +93,8 @@ fun ProductPurchaseDialog(
     var selectedWarehouseId by remember(warehouses) {
         mutableStateOf(warehouses.firstOrNull { it.isDefault }?.id ?: warehouses.firstOrNull()?.id)
     }
-    var note by remember { mutableStateOf("توريد شحنة ${product.name}") }
+    var referenceNumber by remember { mutableStateOf("") }
+    var note by remember(isEnglish) { mutableStateOf(AppStrings.tr(isEnglish, "توريد شحنة ${product.name}", "Purchase of ${product.name}")) }
 
     var partyMenuExpanded by remember { mutableStateOf(false) }
     var boxMenuExpanded by remember { mutableStateOf(false) }
@@ -147,12 +153,16 @@ fun ProductPurchaseDialog(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = "تسجيل فاتورة شراء وتوريد - [${product.name}]",
+                                text = AppStrings.tr(isEnglish, "تسجيل فاتورة شراء وتوريد - [${product.name}]", "Purchase Invoice - [${product.name}]"),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "المخزون الحالي: ${decimalFormat.format(product.quantity)} ${product.unit} (التكلفة: ${decimalFormat.format(product.costPrice)} $currencySymbol)",
+                                text = AppStrings.tr(
+                                    isEnglish,
+                                    "المخزون الحالي: ${decimalFormat.format(product.quantity)} ${product.unit} (التكلفة: ${decimalFormat.format(product.costPrice)} $currencySymbol)",
+                                    "Current stock: ${decimalFormat.format(product.quantity)} ${product.unit} (Cost: ${decimalFormat.format(product.costPrice)} $currencySymbol)"
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.outline
                             )
@@ -160,7 +170,7 @@ fun ProductPurchaseDialog(
                     }
 
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "إغلاق")
+                        Icon(Icons.Default.Close, contentDescription = AppStrings.tr(isEnglish, "إغلاق", "Close"))
                     }
                 }
 
@@ -169,12 +179,13 @@ fun ProductPurchaseDialog(
                         expanded = warehouseMenuExpanded,
                         onExpandedChange = { warehouseMenuExpanded = it }
                     ) {
-                        val whName = warehouses.firstOrNull { it.id == selectedWarehouseId }?.name ?: "المخزن الرئيسي"
+                        val whName = warehouses.firstOrNull { it.id == selectedWarehouseId }?.name
+                            ?: AppStrings.tr(isEnglish, "المخزن الرئيسي", "Main Warehouse")
                         OutlinedTextField(
                             value = whName,
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("التوريد إلى مخزن") },
+                            label = { Text(AppStrings.tr(isEnglish, "التوريد إلى مخزن", "Receive into Warehouse")) },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = warehouseMenuExpanded) },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -198,7 +209,7 @@ fun ProductPurchaseDialog(
                     }
                 }
 
-                // Payment Type Toggle (نقدي vs آجل)
+                // Payment Type Toggle
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -206,13 +217,13 @@ fun ProductPurchaseDialog(
                     FilterChip(
                         selected = isCash,
                         onClick = { isCash = true },
-                        label = { Text("شراء نقدي (دفع)", fontWeight = FontWeight.Bold) },
+                        label = { Text(AppStrings.tr(isEnglish, "شراء نقدي (دفع)", "Cash Purchase"), fontWeight = FontWeight.Bold) },
                         modifier = Modifier.weight(1f)
                     )
                     FilterChip(
                         selected = !isCash,
                         onClick = { isCash = false },
-                        label = { Text("شراء آجل (دين للمورد)", fontWeight = FontWeight.Bold) },
+                        label = { Text(AppStrings.tr(isEnglish, "شراء آجل (دين للمورد)", "Credit Purchase"), fontWeight = FontWeight.Bold) },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -225,7 +236,7 @@ fun ProductPurchaseDialog(
                     OutlinedTextField(
                         value = quantityText,
                         onValueChange = { quantityText = it },
-                        label = { Text("الكمية المشتراة (${product.unit}) *") },
+                        label = { Text("${AppStrings.tr(isEnglish, "الكمية المشتراة", "Qty Purchased")} (${product.unit}) *") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier
@@ -237,7 +248,7 @@ fun ProductPurchaseDialog(
                     OutlinedTextField(
                         value = costText,
                         onValueChange = { costText = it },
-                        label = { Text("سعر تكلفة الشراء للوحدة ($currencySymbol)") },
+                        label = { Text("${AppStrings.tr(isEnglish, "سعر تكلفة الشراء للوحدة", "Unit Cost")} ($currencySymbol)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier
@@ -258,7 +269,7 @@ fun ProductPurchaseDialog(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("إجمالي قيمة المشتريات:", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(AppStrings.tr(isEnglish, "إجمالي قيمة المشتريات:", "Total Purchase Amount:"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             Text(
                                 "${decimalFormat.format(totalBillAmount)} $currencySymbol",
                                 fontSize = 14.sp,
@@ -271,7 +282,7 @@ fun ProductPurchaseDialog(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("متوسط التكلفة المرجح الجديد الصنف:", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
+                            Text(AppStrings.tr(isEnglish, "متوسط التكلفة المرجح الجديد الصنف:", "New Weighted Avg Cost:"), fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
                             Text(
                                 "${decimalFormat.format(newWeightedCost)} $currencySymbol",
                                 fontSize = 11.sp,
@@ -288,12 +299,18 @@ fun ProductPurchaseDialog(
                         expanded = partyMenuExpanded,
                         onExpandedChange = { partyMenuExpanded = it }
                     ) {
-                        val partyName = suppliers.firstOrNull { it.id == selectedPartyId }?.name ?: "بدون تحديد مورد (مورد عام)"
+                        val partyName = suppliers.firstOrNull { it.id == selectedPartyId }?.name
+                            ?: AppStrings.tr(isEnglish, "بدون تحديد مورد (مورد عام)", "General Supplier")
                         OutlinedTextField(
                             value = partyName,
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text(if (!isCash) "المورد (مطلوب للشراء الآجل) *" else "المورد (اختياري)") },
+                            label = {
+                                Text(
+                                    if (!isCash) AppStrings.tr(isEnglish, "المورد (مطلوب للشراء الآجل) *", "Supplier (Required for Credit) *")
+                                    else AppStrings.tr(isEnglish, "المورد (اختياري)", "Supplier (Optional)")
+                                )
+                            },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = partyMenuExpanded) },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -306,15 +323,16 @@ fun ProductPurchaseDialog(
                             onDismissRequest = { partyMenuExpanded = false }
                         ) {
                             DropdownMenuItem(
-                                text = { Text("بدون تحديد مورد (مورد عام)") },
+                                text = { Text(AppStrings.tr(isEnglish, "بدون تحديد مورد (مورد عام)", "General Supplier")) },
                                 onClick = {
                                     selectedPartyId = null
                                     partyMenuExpanded = false
                                 }
                             )
                             suppliers.forEach { supplier ->
+                                val balStr = AppStrings.tr(isEnglish, "رصيد مستحقاته", "Payable")
                                 DropdownMenuItem(
-                                    text = { Text("${supplier.name} (رصيد مستحقاته: ${decimalFormat.format(supplier.balance)} $currencySymbol)") },
+                                    text = { Text("${supplier.name} ($balStr: ${decimalFormat.format(supplier.balance)} $currencySymbol)") },
                                     onClick = {
                                         selectedPartyId = supplier.id
                                         partyMenuExpanded = false
@@ -331,12 +349,13 @@ fun ProductPurchaseDialog(
                         expanded = boxMenuExpanded,
                         onExpandedChange = { boxMenuExpanded = it }
                     ) {
-                        val boxName = cashBoxes.firstOrNull { it.id == selectedBoxId }?.name ?: "الصندوق الرئيسي"
+                        val boxName = cashBoxes.firstOrNull { it.id == selectedBoxId }?.name
+                            ?: AppStrings.tr(isEnglish, "الصندوق الرئيسي", "Main Cash Box")
                         OutlinedTextField(
                             value = boxName,
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("الصندوق / الخزينة المستخدمة للدفع النقدي") },
+                            label = { Text(AppStrings.tr(isEnglish, "الصندوق / الخزينة المستخدمة للدفع النقدي", "Paying Cash Box")) },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = boxMenuExpanded) },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -349,8 +368,9 @@ fun ProductPurchaseDialog(
                             onDismissRequest = { boxMenuExpanded = false }
                         ) {
                             cashBoxes.forEach { box ->
+                                val balStr = AppStrings.tr(isEnglish, "رصيده", "Bal")
                                 DropdownMenuItem(
-                                    text = { Text("${box.name} (رصيده: ${decimalFormat.format(box.balance)} $currencySymbol)") },
+                                    text = { Text("${box.name} ($balStr: ${decimalFormat.format(box.balance)} $currencySymbol)") },
                                     onClick = {
                                         selectedBoxId = box.id
                                         boxMenuExpanded = false
@@ -361,11 +381,24 @@ fun ProductPurchaseDialog(
                     }
                 }
 
+                // Paper Reference Number
+                OutlinedTextField(
+                    value = referenceNumber,
+                    onValueChange = { referenceNumber = it },
+                    label = { Text(AppStrings.referenceLabel(isEnglish)) },
+                    placeholder = { Text(AppStrings.referencePlaceholder(isEnglish)) },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("purchase_reference_number_input"),
+                    shape = RoundedCornerShape(12.dp)
+                )
+
                 // Note
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
-                    label = { Text("ملاحظة / البيان") },
+                    label = { Text(AppStrings.tr(isEnglish, "ملاحظة / البيان", "Note / Description")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
@@ -383,13 +416,22 @@ fun ProductPurchaseDialog(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text("إلغاء")
+                        Text(AppStrings.tr(isEnglish, "إلغاء", "Cancel"))
                     }
 
                     Button(
                         onClick = {
                             if (quantity > 0 && purchaseCost > 0) {
-                                onConfirm(quantity, purchaseCost, selectedPartyId, if (isCash) selectedBoxId else null, isCash, note.trim(), selectedWarehouseId)
+                                onConfirm(
+                                    quantity,
+                                    purchaseCost,
+                                    selectedPartyId,
+                                    if (isCash) selectedBoxId else null,
+                                    isCash,
+                                    note.trim(),
+                                    selectedWarehouseId,
+                                    ReferenceNumberUtils.normalizeReference(referenceNumber)
+                                )
                                 onDismiss()
                             }
                         },
@@ -400,7 +442,7 @@ fun ProductPurchaseDialog(
                         colors = ButtonDefaults.buttonColors(containerColor = MoneyExpenseRed),
                         enabled = quantity > 0 && purchaseCost > 0 && (isCash || selectedPartyId != null)
                     ) {
-                        Text("إتمام الشراء والزيادة 📦", fontWeight = FontWeight.Bold)
+                        Text(AppStrings.tr(isEnglish, "إتمام الشراء والزيادة 📦", "Complete Purchase 📦"), fontWeight = FontWeight.Bold)
                     }
                 }
             }

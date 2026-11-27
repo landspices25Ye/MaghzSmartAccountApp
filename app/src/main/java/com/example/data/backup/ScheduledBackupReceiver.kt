@@ -37,10 +37,16 @@ class ScheduledBackupReceiver : BroadcastReceiver() {
                         val result = scheduler.executeScheduledBackup(afterExecution = true)
                         result.onSuccess { info ->
                             val encNote = if (info.isEncrypted) " (مشفرة AES-256)" else ""
+                            val driveCfg = GoogleDriveBackupManager.getConfig(context)
+                            val driveNote = if (driveCfg.isConnected && driveCfg.autoUploadEnabled && driveCfg.lastSyncSuccess) {
+                                " + Google Drive"
+                            } else {
+                                ""
+                            }
                             showStatusNotification(
                                 context = context,
                                 title = "تم النسخ الاحتياطي المجدول ✓",
-                                message = "تم حفظ قاعدة البيانات محلياً$encNote: ${info.filename}"
+                                message = "تم حفظ قاعدة البيانات محلياً$driveNote$encNote: ${info.filename}"
                             )
                         }.onFailure { err ->
                             showStatusNotification(

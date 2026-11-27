@@ -47,6 +47,8 @@ import androidx.compose.ui.window.Dialog
 import com.example.data.model.Product
 import com.example.data.model.Warehouse
 import com.example.data.model.WarehouseStock
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.theme.MoneyExpenseRed
 import com.example.ui.theme.MoneyIncomeGreen
 import com.example.ui.theme.PrimaryGreen
@@ -61,6 +63,7 @@ fun ProductAdjustmentDialog(
     onDismiss: () -> Unit,
     onConfirm: (newPhysicalQuantity: Double, note: String, warehouseId: Long?) -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     val decimalFormat = remember { DecimalFormat("#,##0.##") }
 
     var selectedWarehouseId by remember(warehouses) {
@@ -82,7 +85,9 @@ fun ProductAdjustmentDialog(
     }
 
     var physicalQtyText by remember(selectedWarehouseId) { mutableStateOf(bookQuantityInSelectedWh.toString()) }
-    var note by remember { mutableStateOf("تسوية جرد فعلي للمستودع") }
+    var note by remember {
+        mutableStateOf(AppStrings.tr(isEnglish, "تسوية جرد فعلي للمستودع", "Physical stocktake adjustment"))
+    }
 
     val physicalQty by remember { derivedStateOf { physicalQtyText.toDoubleOrNull() ?: bookQuantityInSelectedWh } }
     val diffQuantity by remember { derivedStateOf { physicalQty - bookQuantityInSelectedWh } }
@@ -123,14 +128,22 @@ fun ProductAdjustmentDialog(
                             }
                         }
                         Spacer(modifier = Modifier.width(10.dp))
-                        Column {
+                        Column(modifier = Modifier.weight(1f, fill = false)) {
                             Text(
-                                text = "جرد وتسوية الكمية - [${product.name}]",
+                                text = AppStrings.tr(
+                                    isEnglish,
+                                    "جرد وتسوية الكمية - [${product.name}]",
+                                    "Stock Adjustment - [${product.name}]"
+                                ),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "الرصيد الدفتري بالمخزن المختار: ${decimalFormat.format(bookQuantityInSelectedWh)} ${product.unit}",
+                                text = AppStrings.tr(
+                                    isEnglish,
+                                    "الرصيد الدفتري بالمخزن المختار: ${decimalFormat.format(bookQuantityInSelectedWh)} ${product.unit}",
+                                    "Book balance in selected warehouse: ${decimalFormat.format(bookQuantityInSelectedWh)} ${product.unit}"
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.outline
                             )
@@ -138,7 +151,7 @@ fun ProductAdjustmentDialog(
                     }
 
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "إغلاق")
+                        Icon(Icons.Default.Close, contentDescription = AppStrings.tr(isEnglish, "إغلاق", "Close"))
                     }
                 }
 
@@ -147,12 +160,13 @@ fun ProductAdjustmentDialog(
                         expanded = warehouseExpanded,
                         onExpandedChange = { warehouseExpanded = it }
                     ) {
-                        val whName = warehouses.firstOrNull { it.id == selectedWarehouseId }?.name ?: "المخزن الرئيسي"
+                        val whName = warehouses.firstOrNull { it.id == selectedWarehouseId }?.name
+                            ?: AppStrings.tr(isEnglish, "المخزن الرئيسي", "Main Warehouse")
                         OutlinedTextField(
                             value = whName,
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("المخزن المراد جرده") },
+                            label = { Text(AppStrings.tr(isEnglish, "المخزن المراد جرده", "Warehouse to Count")) },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = warehouseExpanded) },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -176,7 +190,15 @@ fun ProductAdjustmentDialog(
                 OutlinedTextField(
                     value = physicalQtyText,
                     onValueChange = { physicalQtyText = it },
-                    label = { Text("الكمية الفعلية المعدودة بالنظام الميداني (${product.unit}) *") },
+                    label = {
+                        Text(
+                            AppStrings.tr(
+                                isEnglish,
+                                "الكمية الفعلية المعدودة بالنظام الميداني (${product.unit}) *",
+                                "Physical Counted Quantity (${product.unit}) *"
+                            )
+                        )
+                    },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier
@@ -198,11 +220,27 @@ fun ProductAdjustmentDialog(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("نتيجة الفرق الجردي:", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         Text(
-                            text = if (Math.abs(diffQuantity) < 0.001) "متطابق 100% (0 ${product.unit}) ✓"
-                            else if (diffQuantity > 0) "فائض بمقدار +${decimalFormat.format(diffQuantity)} ${product.unit}"
-                            else "عجز بمقدار ${decimalFormat.format(diffQuantity)} ${product.unit}",
+                            AppStrings.tr(isEnglish, "نتيجة الفرق الجردي:", "Count Variance:"),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (Math.abs(diffQuantity) < 0.001) {
+                                AppStrings.tr(isEnglish, "متطابق 100% (0 ${product.unit}) ✓", "100% Match (0 ${product.unit}) ✓")
+                            } else if (diffQuantity > 0) {
+                                AppStrings.tr(
+                                    isEnglish,
+                                    "فائض بمقدار +${decimalFormat.format(diffQuantity)} ${product.unit}",
+                                    "Surplus +${decimalFormat.format(diffQuantity)} ${product.unit}"
+                                )
+                            } else {
+                                AppStrings.tr(
+                                    isEnglish,
+                                    "عجز بمقدار ${decimalFormat.format(diffQuantity)} ${product.unit}",
+                                    "Shortage ${decimalFormat.format(diffQuantity)} ${product.unit}"
+                                )
+                            },
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = diffColor
@@ -213,7 +251,7 @@ fun ProductAdjustmentDialog(
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
-                    label = { Text("سبب التسوية / ملاحظة الجرد") },
+                    label = { Text(AppStrings.tr(isEnglish, "سبب التسوية / ملاحظة الجرد", "Adjustment Reason / Note")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
@@ -230,7 +268,7 @@ fun ProductAdjustmentDialog(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text("إلغاء")
+                        Text(AppStrings.tr(isEnglish, "إلغاء", "Cancel"))
                     }
 
                     Button(
@@ -243,7 +281,7 @@ fun ProductAdjustmentDialog(
                             .testTag("confirm_adjustment_button"),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text("اعتماد الجرد والكمية ⚖️", fontWeight = FontWeight.Bold)
+                        Text(AppStrings.tr(isEnglish, "اعتماد الجرد والكمية ⚖️", "Confirm Adjustment ⚖️"), fontWeight = FontWeight.Bold)
                     }
                 }
             }

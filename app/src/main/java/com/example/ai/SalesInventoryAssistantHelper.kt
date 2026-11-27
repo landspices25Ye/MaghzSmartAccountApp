@@ -7,9 +7,11 @@ import com.example.data.model.InvoiceType
 import com.example.data.model.Party
 import com.example.data.model.PartyType
 import com.example.data.model.Product
+import com.example.data.model.ReferenceNumberUtils
 import com.example.data.model.Warehouse
 import com.example.data.model.WarehouseStock
 import com.example.data.repository.AccountingRepository
+import com.example.localization.displayTitle
 import java.text.DecimalFormat
 
 internal object SalesInventoryAssistantHelper {
@@ -26,11 +28,16 @@ internal object SalesInventoryAssistantHelper {
         defaultWarehouse: Warehouse,
         defaultCurrencySymbol: String,
         savedMemoryFact: AiMemoryFact?,
-        fmt: DecimalFormat
+        fmt: DecimalFormat,
+        isEnglish: Boolean = false
     ): AssistantResult {
         if (intent.productItems.isEmpty()) {
             return AssistantResult(
-                reply = "⚠️ لم أتمكن من تحديد الأصناف والكميات المطلوبة للفاتورة. مثال: 'بعت 5 قهوة عربية للعميل أحمد بسعر 85'.",
+                reply = if (isEnglish) {
+                    "⚠️ Could not identify the invoice items and quantities. Example: 'Sold 5 coffee to customer Khalid at 85 ref INV-9'."
+                } else {
+                    "⚠️ لم أتمكن من تحديد الأصناف والكميات المطلوبة للفاتورة. مثال: 'بعت 5 قهوة عربية للعميل أحمد بسعر 85'."
+                },
                 isSuccess = false,
                 learnedMemory = savedMemoryFact,
                 actionType = if (isSale) "SALE_INVOICE" else "PURCHASE_INVOICE"
@@ -62,7 +69,9 @@ internal object SalesInventoryAssistantHelper {
         val currentProducts = existingProducts.toMutableList()
 
         val effectiveTimestamp = intent.transactionDateMillis ?: System.currentTimeMillis()
-        val dateLine = intent.transactionDateLabel?.let { "\n📅 التاريخ المعتمد: $it" } ?: ""
+        val dateLine = intent.transactionDateLabel?.let {
+            if (isEnglish) "\n📅 Date: $it" else "\n📅 التاريخ المعتمد: $it"
+        } ?: ""
 
         for (item in intent.productItems) {
             var product = findBestProduct(item.productName, currentProducts)
@@ -70,18 +79,21 @@ internal object SalesInventoryAssistantHelper {
                 val guessedPrice = item.unitPrice ?: 0.0
                 val newProd = Product(
                     name = item.productName.trim(),
-                    unit = item.unit.ifBlank { "حبة" },
+                    unit = item.unit.ifBlank { if (isEnglish) "Pcs" else "حبة" },
                     costPrice = if (isSale) guessedPrice * 0.7 else guessedPrice,
                     sellingPrice = if (isSale) guessedPrice else guessedPrice * 1.25,
                     quantity = 0.0,
-                    category = "عام",
-                    note = "تم إنشاؤه تلقائياً عبر المحاسب الذكي",
+                    category = if (isEnglish) "General" else "عام",
+                    note = if (isEnglish) "Auto-created via Smart Accountant" else "تم إنشاؤه تلقائياً عبر المحاسب الذكي",
                     timestamp = effectiveTimestamp
                 )
                 val newId = repository.addProduct(newProd, warehouse.id, timestamp = effectiveTimestamp)
                 product = newProd.copy(id = newId)
                 currentProducts.add(product)
-                autoCreatedNotes.add("تم إنشاء الصنف '${product.name}' تلقائياً")
+                autoCreatedNotes.add(
+                    if (isEnglish) "Auto-created product '${product.name}'"
+                    else "تم إنشاء الصنف '${product.name}' تلقائياً"
+                )
             }
 
             val resolvedUnitPrice = item.unitPrice
@@ -98,6 +110,7 @@ internal object SalesInventoryAssistantHelper {
             )
         }
 
+        val normalizedRef = ReferenceNumberUtils.normalizeReference(intent.referenceNumber)
         val isCashFlag = intent.isCash ?: true
         val invoiceWithLines = if (isSale) {
             repository.recordSaleInvoice(
@@ -110,7 +123,8 @@ internal object SalesInventoryAssistantHelper {
                 isCash = isCashFlag,
                 note = intent.description,
                 isAiGenerated = true,
-                timestamp = effectiveTimestamp
+                timestamp = effectiveTimestamp,
+                referenceNumber = normalizedRef
             )
         } else {
             repository.recordPurchaseInvoice(
@@ -123,7 +137,8 @@ internal object SalesInventoryAssistantHelper {
                 isCash = isCashFlag,
                 note = intent.description,
                 isAiGenerated = true,
-                timestamp = effectiveTimestamp
+                timestamp = effectiveTimestamp,
+                referenceNumber = normalizedRef
             )
         }
 
@@ -136,18 +151,40 @@ internal object SalesInventoryAssistantHelper {
             "   • ${line.productName}: ${fmt.format(line.quantity)} ${line.unit} × ${fmt.format(line.unitPrice)} = ${fmt.format(line.lineTotal)} $defaultCurrencySymbol"
         }
         val autoCreatedBanner = if (autoCreatedNotes.isNotEmpty()) "\n✨ ${autoCreatedNotes.joinToString(" • ")}" else ""
-        val partyLine = inv.partyName?.let { "\n👤 ${if (isSale) "العميل" else "المورد"}: $it" } ?: ""
-        val profitLine = if (isSale) "\n📈 تكلفة البضاعة: ${fmt.format(inv.totalCostOfGoods)} • الربح التقديري: ${fmt.format(inv.estimatedProfit)} $defaultCurrencySymbol" else ""
+        val partyLine = inv.partyName?.let {
+            if (isEnglish) "\n👤 ${if (isSale) "Customer" else "Supplier"}: $it"
+            else "\n👤 ${if (isSale) "العميل" else "المورد"}: $it"
+        } ?: ""
+        val refLine = if (inv.referenceNumber.isNotBlank()) {
+            if (isEnglish) "\n📎 Paper Ref #: ${inv.referenceNumber}"
+            else "\n📎 رقم المرجع الورقي: ${inv.referenceNumber}"
+        } else ""
+        val profitLine = if (isSale) {
+            if (isEnglish) "\n📈 COGS: ${fmt.format(inv.totalCostOfGoods)} • Est. Profit: ${fmt.format(inv.estimatedProfit)} $defaultCurrencySymbol"
+            else "\n📈 تكلفة البضاعة: ${fmt.format(inv.totalCostOfGoods)} • الربح التقديري: ${fmt.format(inv.estimatedProfit)} $defaultCurrencySymbol"
+        } else ""
 
-        val reply = """
-            ✅ تم اعتماد **${inv.type.titleAr} (${inv.invoiceNumber})** بنجاح:
-            🏪 المخزن: ${inv.warehouseName}$partyLine$dateLine
-            💳 حالة الدفع: ${inv.paymentStatus.titleAr} (مدفوع: ${fmt.format(inv.paidAmount)} | متبقي: ${fmt.format(inv.remainingAmount)} $defaultCurrencySymbol)
-            📦 البنود:
-            $linesText
-            💰 الإجمالي: **${fmt.format(inv.totalAmount)} $defaultCurrencySymbol**$profitLine$autoCreatedBanner
-            🧾 تم ترحيل القيد المحاسبي وتحديث أرصدة المخزون والصندوق تلقائياً.
-        """.trimIndent()
+        val reply = if (isEnglish) {
+            """
+                ✅ Confirmed **${inv.type.displayTitle(true)} (${inv.invoiceNumber})** successfully:
+                🏪 Warehouse: ${inv.warehouseName}$partyLine$refLine$dateLine
+                💳 Payment Status: ${inv.paymentStatus.displayTitle(true)} (Paid: ${fmt.format(inv.paidAmount)} | Remaining: ${fmt.format(inv.remainingAmount)} $defaultCurrencySymbol)
+                📦 Items:
+                $linesText
+                💰 Total: **${fmt.format(inv.totalAmount)} $defaultCurrencySymbol**$profitLine$autoCreatedBanner
+                🧾 Accounting entry posted and stock & cash box balances updated automatically.
+            """.trimIndent()
+        } else {
+            """
+                ✅ تم اعتماد **${inv.type.titleAr} (${inv.invoiceNumber})** بنجاح:
+                🏪 المخزن: ${inv.warehouseName}$partyLine$refLine$dateLine
+                💳 حالة الدفع: ${inv.paymentStatus.titleAr} (مدفوع: ${fmt.format(inv.paidAmount)} | متبقي: ${fmt.format(inv.remainingAmount)} $defaultCurrencySymbol)
+                📦 البنود:
+                $linesText
+                💰 الإجمالي: **${fmt.format(inv.totalAmount)} $defaultCurrencySymbol**$profitLine$autoCreatedBanner
+                🧾 تم ترحيل القيد المحاسبي وتحديث أرصدة المخزون والصندوق تلقائياً.
+            """.trimIndent()
+        }
 
         return AssistantResult(
             reply = reply,

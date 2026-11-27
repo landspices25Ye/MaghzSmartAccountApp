@@ -89,6 +89,8 @@ import com.example.ai.ChatReportTableRow
 import com.example.ai.ReportMetricTone
 import com.example.export.ExcelExportHelper
 import com.example.export.PdfExportHelper
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.theme.MoneyDebtBlue
 import com.example.ui.theme.MoneyExpenseRed
 import com.example.ui.theme.MoneyGold
@@ -103,6 +105,7 @@ fun AiChatRichReportCard(
     onOpenTransactionById: ((Long) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val isEnglish = LocalIsEnglish.current
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
     var showFullModal by remember(payload.generatedAtMillis, payload.title) { mutableStateOf(false) }
@@ -222,7 +225,7 @@ fun AiChatRichReportCard(
                                 )
                                 Spacer(modifier = Modifier.width(3.dp))
                                 Text(
-                                    text = "بيانات فعلية 100%",
+                                    text = AppStrings.tr(isEnglish, "بيانات فعلية 100%", "100% Live Data"),
                                     color = Color.White,
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold
@@ -344,7 +347,7 @@ fun AiChatRichReportCard(
                 if (payload.breakdown.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text(
-                            text = payload.breakdownTitle ?: "التفصيل التحليلي",
+                            text = payload.breakdownTitle ?: AppStrings.tr(isEnglish, "التفصيل التحليلي", "Analytical Breakdown"),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = PrimaryGreen
@@ -384,7 +387,11 @@ fun AiChatRichReportCard(
                                 )
                                 if (!item.budgetLimitFormatted.isNullOrBlank() && item.budgetUsagePercent != null) {
                                     Text(
-                                        text = "الميزانية: ${item.budgetLimitFormatted} (مستهلك ${String.format(Locale.ENGLISH, "%.0f", item.budgetUsagePercent)}%)",
+                                        text = AppStrings.tr(
+                                            isEnglish,
+                                            "الميزانية: ${item.budgetLimitFormatted} (مستهلك ${String.format(Locale.ENGLISH, "%.0f", item.budgetUsagePercent)}%)",
+                                            "Budget: ${item.budgetLimitFormatted} (${String.format(Locale.ENGLISH, "%.0f", item.budgetUsagePercent)}% used)"
+                                        ),
                                         fontSize = 9.sp,
                                         color = if (item.isWarning) MoneyExpenseRed else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -404,13 +411,17 @@ fun AiChatRichReportCard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "معاينة الجدول (${previewRows.size} من ${payload.totalRowCount})",
+                                text = AppStrings.tr(
+                                    isEnglish,
+                                    "معاينة الجدول (${previewRows.size} من ${payload.totalRowCount})",
+                                    "Table Preview (${previewRows.size} of ${payload.totalRowCount})"
+                                ),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = PrimaryGreen
                             )
                             Text(
-                                text = "اسحب أفقياً ←",
+                                text = AppStrings.tr(isEnglish, "اسحب أفقياً ←", "Scroll →"),
                                 fontSize = 9.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -526,7 +537,11 @@ fun AiChatRichReportCard(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "عرض التقرير الكامل (${payload.totalRowCount})",
+                        text = AppStrings.tr(
+                            isEnglish,
+                            "عرض التقرير الكامل (${payload.totalRowCount})",
+                            "View Full Report (${payload.totalRowCount})"
+                        ),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -540,9 +555,13 @@ fun AiChatRichReportCard(
                         onClick = {
                             val activity = context as? Activity
                             if (activity != null) {
-                                PdfExportHelper.printStructuredChatReport(activity, payload)
+                                PdfExportHelper.printStructuredChatReport(activity, payload, isEnglish = isEnglish)
                             } else {
-                                Toast.makeText(context, "تعذر فتح نافذة الطباعة من هذا السياق", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(
+                                    context,
+                                    AppStrings.tr(isEnglish, "تعذر فتح نافذة الطباعة من هذا السياق", "Unable to open print preview"),
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             }
                         },
                         modifier = Modifier
@@ -559,11 +578,15 @@ fun AiChatRichReportCard(
 
                     OutlinedButton(
                         onClick = {
-                            val file = ExcelExportHelper.exportStructuredChatReportToExcel(context, payload)
+                            val file = ExcelExportHelper.exportStructuredChatReportToExcel(context, payload, isEnglish = isEnglish)
                             if (file != null) {
                                 ExcelExportHelper.shareFile(context, file)
                             } else {
-                                Toast.makeText(context, "تعذر إنشاء ملف Excel", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(
+                                    context,
+                                    AppStrings.tr(isEnglish, "تعذر إنشاء ملف Excel", "Failed to create Excel file"),
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             }
                         },
                         modifier = Modifier
@@ -581,7 +604,11 @@ fun AiChatRichReportCard(
                     OutlinedButton(
                         onClick = {
                             clipboardManager.setText(AnnotatedString(formatPayloadAsPlainText(payload)))
-                            Toast.makeText(context, "تم نسخ التقرير بصيغة نصية منظمة", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                context,
+                                AppStrings.tr(isEnglish, "تم نسخ التقرير بصيغة نصية منظمة", "Report copied as formatted text"),
+                                Toast.LENGTH_SHORT
+                            ).show()
                         },
                         modifier = Modifier
                             .weight(1f)
@@ -592,7 +619,7 @@ fun AiChatRichReportCard(
                     ) {
                         Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("نسخ", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(AppStrings.tr(isEnglish, "نسخ", "Copy"), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -615,6 +642,7 @@ private fun FullScreenChatReportModal(
     onOpenTransactionById: ((Long) -> Unit)?,
     onDismiss: () -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     val context = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
 
@@ -667,7 +695,11 @@ private fun FullScreenChatReportModal(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${payload.dateRangeLabel} • ${payload.totalRowCount} سجل",
+                                    text = AppStrings.tr(
+                                        isEnglish,
+                                        "${payload.dateRangeLabel} • ${payload.totalRowCount} سجل",
+                                        "${payload.dateRangeLabel} • ${payload.totalRowCount} records"
+                                    ),
                                     color = Color.White.copy(alpha = 0.88f),
                                     fontSize = 11.sp
                                 )
@@ -682,7 +714,7 @@ private fun FullScreenChatReportModal(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
-                                contentDescription = "إغلاق التقرير",
+                                contentDescription = AppStrings.tr(isEnglish, "إغلاق التقرير", "Close Report"),
                                 tint = Color.White
                             )
                         }
@@ -704,7 +736,7 @@ private fun FullScreenChatReportModal(
                             onClick = {
                                 val activity = context as? Activity
                                 if (activity != null) {
-                                    PdfExportHelper.printStructuredChatReport(activity, payload)
+                                    PdfExportHelper.printStructuredChatReport(activity, payload, isEnglish = isEnglish)
                                 }
                             },
                             modifier = Modifier
@@ -715,12 +747,12 @@ private fun FullScreenChatReportModal(
                         ) {
                             Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("طباعة PDF", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(AppStrings.tr(isEnglish, "طباعة PDF", "Print PDF"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
 
                         OutlinedButton(
                             onClick = {
-                                val file = ExcelExportHelper.exportStructuredChatReportToExcel(context, payload)
+                                val file = ExcelExportHelper.exportStructuredChatReportToExcel(context, payload, isEnglish = isEnglish)
                                 if (file != null) {
                                     ExcelExportHelper.shareFile(context, file)
                                 }
@@ -732,7 +764,7 @@ private fun FullScreenChatReportModal(
                         ) {
                             Icon(Icons.Default.TableChart, contentDescription = null, modifier = Modifier.size(16.dp), tint = SecondaryTeal)
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("تصدير Excel", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(AppStrings.tr(isEnglish, "تصدير Excel", "Export Excel"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
 
                         OutlinedButton(
@@ -741,13 +773,13 @@ private fun FullScreenChatReportModal(
                                     type = "text/plain"
                                     putExtra(Intent.EXTRA_TEXT, formatPayloadAsPlainText(payload))
                                 }
-                                context.startActivity(Intent.createChooser(sendIntent, "مشاركة التقرير"))
+                                context.startActivity(Intent.createChooser(sendIntent, AppStrings.tr(isEnglish, "مشاركة التقرير", "Share Report")))
                             },
                             modifier = Modifier
                                 .heightIn(min = 48.dp),
                             shape = RoundedCornerShape(10.dp)
                         ) {
-                            Icon(Icons.Default.Share, contentDescription = "مشاركة نص التقرير", modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Share, contentDescription = AppStrings.tr(isEnglish, "مشاركة نص التقرير", "Share Report Text"), modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -769,14 +801,14 @@ private fun FullScreenChatReportModal(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        ReportFilterPill("الفترة: ${payload.dateRangeLabel}")
-                        payload.productName?.let { ReportFilterPill("الصنف: $it") }
-                        payload.partyName?.let { ReportFilterPill("الطرف: $it") }
-                        payload.cashBoxName?.let { ReportFilterPill("الصندوق: $it") }
-                        payload.warehouseName?.let { ReportFilterPill("المخزن: $it") }
-                        payload.categoryFilter?.let { ReportFilterPill("التصنيف: $it") }
-                        payload.minAmount?.let { ReportFilterPill("الحد الأدنى: $it") }
-                        payload.maxAmount?.let { ReportFilterPill("الحد الأعلى: $it") }
+                        ReportFilterPill(AppStrings.tr(isEnglish, "الفترة: ${payload.dateRangeLabel}", "Period: ${payload.dateRangeLabel}"))
+                        payload.productName?.let { ReportFilterPill(AppStrings.tr(isEnglish, "الصنف: $it", "Item: $it")) }
+                        payload.partyName?.let { ReportFilterPill(AppStrings.tr(isEnglish, "الطرف: $it", "Party: $it")) }
+                        payload.cashBoxName?.let { ReportFilterPill(AppStrings.tr(isEnglish, "الصندوق: $it", "Box: $it")) }
+                        payload.warehouseName?.let { ReportFilterPill(AppStrings.tr(isEnglish, "المخزن: $it", "Warehouse: $it")) }
+                        payload.categoryFilter?.let { ReportFilterPill(AppStrings.tr(isEnglish, "التصنيف: $it", "Category: $it")) }
+                        payload.minAmount?.let { ReportFilterPill(AppStrings.tr(isEnglish, "الحد الأدنى: $it", "Min: $it")) }
+                        payload.maxAmount?.let { ReportFilterPill(AppStrings.tr(isEnglish, "الحد الأعلى: $it", "Max: $it")) }
                     }
                 }
 
@@ -851,12 +883,21 @@ private fun FullScreenChatReportModal(
                         OutlinedTextField(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
-                            placeholder = { Text("ابحث داخل جدول التقرير (الاسم، البيان، الصندوق، المبلغ...)", fontSize = 12.sp) },
+                            placeholder = {
+                                Text(
+                                    AppStrings.tr(
+                                        isEnglish,
+                                        "ابحث داخل جدول التقرير (الاسم، البيان، المرجع، المبلغ...)",
+                                        "Search report table (name, notes, ref #, amount...)"
+                                    ),
+                                    fontSize = 12.sp
+                                )
+                            },
                             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                             trailingIcon = {
                                 if (searchQuery.isNotBlank()) {
                                     IconButton(onClick = { searchQuery = "" }) {
-                                        Icon(Icons.Default.Close, contentDescription = "مسح البحث")
+                                        Icon(Icons.Default.Close, contentDescription = AppStrings.tr(isEnglish, "مسح البحث", "Clear Search"))
                                     }
                                 }
                             },
@@ -874,7 +915,11 @@ private fun FullScreenChatReportModal(
                     item {
                         Column {
                             Text(
-                                text = "الجدول التفصيلي (${filteredRows.size} صف)",
+                                text = AppStrings.tr(
+                                    isEnglish,
+                                    "الجدول التفصيلي (${filteredRows.size} صف)",
+                                    "Detailed Table (${filteredRows.size} rows)"
+                                ),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = PrimaryGreen,
@@ -903,7 +948,7 @@ private fun FullScreenChatReportModal(
                                     }
                                     if (onOpenTransactionById != null && payload.rows.any { it.transactionId != null }) {
                                         Text(
-                                            text = "عرض",
+                                            text = AppStrings.tr(isEnglish, "عرض", "Open"),
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = Color.White,
@@ -1003,7 +1048,7 @@ private fun FullReportTableRowItem(
             if (canOpen) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                    contentDescription = "فتح العملية",
+                    contentDescription = "Open entry",
                     tint = PrimaryGreen,
                     modifier = Modifier.size(16.dp)
                 )

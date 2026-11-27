@@ -1,6 +1,7 @@
 package com.example.data.model
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
 enum class TransactionType(val titleAr: String) {
@@ -16,7 +17,12 @@ enum class TransactionType(val titleAr: String) {
     PRODUCT_PURCHASE("فاتورة مشتريات")
 }
 
-@Entity(tableName = "transactions")
+@Entity(
+    tableName = "transactions",
+    indices = [
+        Index(value = ["referenceNumber"])
+    ]
+)
 data class TransactionRecord(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,
@@ -28,6 +34,7 @@ data class TransactionRecord(
     val category: String = "",          // e.g. Expense category name (إيجار, وقود...)
     val currency: String = "",          // e.g. "ر.س", "SAR"
     val description: String = "",
+    val referenceNumber: String = "",   // Paper document / manual voucher reference number
     val invoiceId: Long? = null,
     val timestamp: Long = System.currentTimeMillis(),
     val isAiGenerated: Boolean = false

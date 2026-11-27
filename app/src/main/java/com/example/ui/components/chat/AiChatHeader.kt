@@ -46,6 +46,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.theme.MoneyGold
 import com.example.ui.theme.PrimaryGreen
 
@@ -65,6 +67,7 @@ fun AiChatHeader(
     onOpenVisualAnalytics: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val isEnglish = LocalIsEnglish.current
     var showOverflowMenu by remember { mutableStateOf(false) }
 
     Surface(
@@ -116,14 +119,14 @@ fun AiChatHeader(
                         if (isPinned) {
                             Icon(
                                 imageVector = Icons.Default.PushPin,
-                                contentDescription = "مثبتة",
+                                contentDescription = AppStrings.tr(isEnglish, "مثبتة", "Pinned"),
                                 tint = MoneyGold,
                                 modifier = Modifier.size(12.dp)
                             )
                             Spacer(modifier = Modifier.width(3.dp))
                         }
                         Text(
-                            text = sessionTitle.ifBlank { "محادثة جديدة" },
+                            text = sessionTitle.ifBlank { AppStrings.tr(isEnglish, "محادثة جديدة", "New Chat") },
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -132,7 +135,8 @@ fun AiChatHeader(
                         )
                     }
                     Text(
-                        text = selectedModel.replace("gemini-", "").replace("-preview", "") + " • $activeMemoriesCount ذاكرة",
+                        text = selectedModel.replace("gemini-", "").replace("-preview", "") +
+                            AppStrings.tr(isEnglish, " • $activeMemoriesCount ذاكرة", " • $activeMemoriesCount memory"),
                         fontSize = 10.sp,
                         color = PrimaryGreen,
                         fontWeight = FontWeight.Medium,
@@ -166,13 +170,17 @@ fun AiChatHeader(
                     ) {
                         Icon(
                             imageVector = Icons.Default.History,
-                            contentDescription = "الدردشات السابقة",
+                            contentDescription = AppStrings.tr(isEnglish, "الدردشات السابقة", "Chat History"),
                             tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = if (sessionsCount > 1) "السجل ($sessionsCount)" else "السجل",
+                            text = if (sessionsCount > 1) {
+                                AppStrings.tr(isEnglish, "السجل ($sessionsCount)", "History ($sessionsCount)")
+                            } else {
+                                AppStrings.tr(isEnglish, "السجل", "History")
+                            },
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
@@ -196,13 +204,13 @@ fun AiChatHeader(
                     ) {
                         Icon(
                             imageVector = Icons.Default.AddComment,
-                            contentDescription = "فتح دردشة جديدة",
+                            contentDescription = AppStrings.tr(isEnglish, "فتح دردشة جديدة", "Start New Chat"),
                             tint = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier.size(15.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "جديدة",
+                            text = AppStrings.tr(isEnglish, "جديدة", "New"),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimary
@@ -220,7 +228,7 @@ fun AiChatHeader(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Insights,
-                        contentDescription = "تحليلات الصناديق والديون",
+                        contentDescription = AppStrings.tr(isEnglish, "تحليلات الصناديق والديون", "Cash & Debt Analytics"),
                         tint = PrimaryGreen,
                         modifier = Modifier.size(19.dp)
                     )
@@ -237,7 +245,7 @@ fun AiChatHeader(
                     ) {
                         Icon(
                             imageVector = Icons.Default.MoreVert,
-                            contentDescription = "خيارات المحادثة",
+                            contentDescription = AppStrings.tr(isEnglish, "خيارات المحادثة", "Chat Options"),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(19.dp)
                         )
@@ -248,7 +256,7 @@ fun AiChatHeader(
                         onDismissRequest = { showOverflowMenu = false }
                     ) {
                         DropdownMenuItem(
-                            text = { Text("تنفيذ حزمة أوامر ⚡") },
+                            text = { Text(AppStrings.tr(isEnglish, "تنفيذ حزمة أوامر ⚡", "Run Batch Commands ⚡")) },
                             leadingIcon = { Icon(Icons.Default.ElectricBolt, contentDescription = null, tint = MoneyGold) },
                             onClick = {
                                 showOverflowMenu = false
@@ -257,7 +265,7 @@ fun AiChatHeader(
                             modifier = Modifier.testTag("ai_header_batch_button")
                         )
                         DropdownMenuItem(
-                            text = { Text("ذاكرة المحاسب ($activeMemoriesCount)") },
+                            text = { Text(AppStrings.tr(isEnglish, "ذاكرة المحاسب ($activeMemoriesCount)", "Assistant Memory ($activeMemoriesCount)")) },
                             leadingIcon = { Icon(Icons.Default.Psychology, contentDescription = null, tint = PrimaryGreen) },
                             onClick = {
                                 showOverflowMenu = false
@@ -265,7 +273,7 @@ fun AiChatHeader(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("إعدادات النموذج (Gemini)") },
+                            text = { Text(AppStrings.tr(isEnglish, "إعدادات النموذج (Gemini)", "AI Model Settings (Gemini)")) },
                             leadingIcon = { Icon(Icons.Default.Tune, contentDescription = null) },
                             onClick = {
                                 showOverflowMenu = false
@@ -273,7 +281,7 @@ fun AiChatHeader(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("مسح رسائل الجلسة الحالية") },
+                            text = { Text(AppStrings.tr(isEnglish, "مسح رسائل الجلسة الحالية", "Clear Current Session Messages")) },
                             leadingIcon = { Icon(Icons.Default.DeleteSweep, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
                             onClick = {
                                 showOverflowMenu = false

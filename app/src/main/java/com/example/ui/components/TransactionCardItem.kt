@@ -48,6 +48,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.TransactionRecord
 import com.example.data.model.TransactionType
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
+import com.example.localization.displayTitle
 import com.example.ui.theme.MoneyDebtBlue
 import com.example.ui.theme.MoneyExpenseRed
 import com.example.ui.theme.MoneyIncomeGreen
@@ -67,6 +70,7 @@ fun TransactionCardItem(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isEnglish = LocalIsEnglish.current
     val isPositive = tx.type in listOf(
         TransactionType.CUSTOMER_RECEIPT,
         TransactionType.INCOME,
@@ -116,7 +120,7 @@ fun TransactionCardItem(
             ) {
                 Icon(
                     imageVector = categoryIcon,
-                    contentDescription = tx.type.titleAr,
+                    contentDescription = tx.type.displayTitle(isEnglish),
                     tint = color,
                     modifier = Modifier.size(22.dp)
                 )
@@ -127,7 +131,7 @@ fun TransactionCardItem(
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = tx.type.titleAr,
+                        text = tx.type.displayTitle(isEnglish),
                         fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.bodyMedium
                     )
@@ -147,6 +151,21 @@ fun TransactionCardItem(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(top = 2.dp)
                 ) {
+                    if (tx.referenceNumber.isNotBlank()) {
+                        Surface(
+                            color = MoneyDebtBlue.copy(alpha = 0.12f),
+                            shape = RoundedCornerShape(4.dp)
+                        ) {
+                            Text(
+                                text = "${AppStrings.referenceColumnHeader(isEnglish)}: ${tx.referenceNumber}",
+                                fontSize = 10.sp,
+                                color = MoneyDebtBlue,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
                     if (tx.category.isNotBlank()) {
                         Surface(
                             color = PrimaryGreen.copy(alpha = 0.1f),
@@ -194,7 +213,7 @@ fun TransactionCardItem(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Edit,
-                                contentDescription = "تعديل العملية",
+                                contentDescription = AppStrings.tr(isEnglish, "تعديل العملية", "Edit Transaction"),
                                 tint = PrimaryGreen,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -206,7 +225,7 @@ fun TransactionCardItem(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Delete,
-                            contentDescription = "حذف العملية",
+                            contentDescription = AppStrings.tr(isEnglish, "حذف العملية", "Delete Transaction"),
                             tint = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
                             modifier = Modifier.size(16.dp)
                         )

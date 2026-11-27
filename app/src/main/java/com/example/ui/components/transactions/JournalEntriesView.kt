@@ -46,6 +46,9 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.AccountCategory
 import com.example.data.model.JournalEntryWithLines
 import com.example.data.model.JournalLineItem
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
+import com.example.localization.displayTitle
 import java.text.DecimalFormat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -57,6 +60,7 @@ fun JournalEntriesView(
     currencySymbol: String = "ر.س",
     modifier: Modifier = Modifier
 ) {
+    val isEnglish = LocalIsEnglish.current
     val decimalFormat = remember { DecimalFormat("#,##0.##") }
     val totalDebit = remember(entriesWithLines) { entriesWithLines.sumOf { it.totalDebit } }
     val totalCredit = remember(entriesWithLines) { entriesWithLines.sumOf { it.totalCredit } }
@@ -80,12 +84,12 @@ fun JournalEntriesView(
             ) {
                 Column {
                     Text(
-                        text = "دفتر اليومية العام (Double-Entry)",
+                        text = AppStrings.tr(isEnglish, "دفتر اليومية العام (Double-Entry)", "General Journal (Double-Entry)"),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "${entriesWithLines.size} قيد محاسبي مسجل",
+                        text = AppStrings.tr(isEnglish, "${entriesWithLines.size} قيد محاسبي مسجل", "${entriesWithLines.size} journal entries recorded"),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -100,7 +104,11 @@ fun JournalEntriesView(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (isAllBalanced) "متوازن تماماً" else "فوارق تدقيق",
+                        text = if (isAllBalanced) {
+                            AppStrings.tr(isEnglish, "متوازن تماماً", "Fully Balanced")
+                        } else {
+                            AppStrings.tr(isEnglish, "فوارق تدقيق", "Audit Variance")
+                        },
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = if (isAllBalanced) Color(0xFF10B981) else Color(0xFFF59E0B)
@@ -117,7 +125,11 @@ fun JournalEntriesView(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "لا توجد قيود يومية مسجلة بعد. عند تسجيل أي حركة، سيتم توليد قيد اليومية المزدوج آلياً هنا.",
+                    text = AppStrings.tr(
+                        isEnglish,
+                        "لا توجد قيود يومية مسجلة بعد. عند تسجيل أي حركة، سيتم توليد قيد اليومية المزدوج آلياً هنا.",
+                        "No journal entries recorded yet. Any new transaction automatically generates a balanced double-entry journal here."
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -143,7 +155,10 @@ fun JournalEntryCard(
     decimalFormat: DecimalFormat
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val dateFormat = remember { SimpleDateFormat("yyyy/MM/dd - hh:mm a", Locale.getDefault()) }
+    val isEnglish = LocalIsEnglish.current
+    val dateFormat = remember(isEnglish) {
+        SimpleDateFormat("yyyy/MM/dd - hh:mm a", if (isEnglish) Locale.ENGLISH else Locale.getDefault())
+    }
 
     Card(
         shape = RoundedCornerShape(14.dp),
@@ -201,7 +216,11 @@ fun JournalEntryCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "القيمة: ${decimalFormat.format(item.totalDebit)} $currencySymbol",
+                    text = AppStrings.tr(
+                        isEnglish,
+                        "القيمة: ${decimalFormat.format(item.totalDebit)} $currencySymbol",
+                        "Amount: ${decimalFormat.format(item.totalDebit)} $currencySymbol"
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
@@ -209,7 +228,11 @@ fun JournalEntryCard(
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = if (expanded) "إخفاء التفاصيل" else "عرض أطراف القيد (${item.lines.size})",
+                        text = if (expanded) {
+                            AppStrings.tr(isEnglish, "إخفاء التفاصيل", "Hide Details")
+                        } else {
+                            AppStrings.tr(isEnglish, "عرض أطراف القيد (${item.lines.size})", "Show Lines (${item.lines.size})")
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -238,9 +261,24 @@ fun JournalEntryCard(
                             .padding(horizontal = 8.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("الحساب", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(2f))
-                        Text("مدين (Dr)", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.2f))
-                        Text("دائن (Cr)", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.2f))
+                        Text(
+                            AppStrings.tr(isEnglish, "الحساب", "Account"),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(2f)
+                        )
+                        Text(
+                            AppStrings.tr(isEnglish, "مدين (Dr)", "Debit (Dr)"),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1.2f)
+                        )
+                        Text(
+                            AppStrings.tr(isEnglish, "دائن (Cr)", "Credit (Cr)"),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1.2f)
+                        )
                     }
 
                     Spacer(modifier = Modifier.height(4.dp))
@@ -269,13 +307,14 @@ fun JournalLineRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(2f)) {
+            val isEnglish = LocalIsEnglish.current
             Text(
                 text = line.accountName,
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = line.accountCategory.titleAr,
+                text = line.accountCategory.displayTitle(isEnglish),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
             )

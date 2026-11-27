@@ -11,8 +11,13 @@ import com.example.data.local.CompanyProfilePreferences
 import com.example.data.model.CashBox
 import com.example.data.model.Party
 import com.example.data.model.PartyType
+import com.example.data.model.ReferenceNumberUtils
 import com.example.data.model.TransactionRecord
 import com.example.data.model.TransactionType
+import com.example.localization.AppStrings
+import com.example.localization.LanguagePreferences
+import com.example.localization.displayTitle
+import com.example.ui.components.reports.ReportSortOrder
 import java.text.DecimalFormat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -20,28 +25,38 @@ import java.util.Locale
 
 object PdfExportHelper {
 
-    private val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+    private val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ENGLISH)
     private val currencyFormat = DecimalFormat("#,##0.##")
+
+    private fun resolveIsEnglish(context: Context): Boolean {
+        val prefs = LanguagePreferences(context)
+        return LanguagePreferences.isEnglishActive(prefs.language.value, context)
+    }
 
     fun printTransactionsReport(
         activity: Activity,
         transactions: List<TransactionRecord>,
         parties: Map<Long, Party>,
         cashBoxes: Map<Long, CashBox>,
-        title: String = "كشف العمليات المالية",
-        currencySymbol: String = "ر.س"
+        title: String? = null,
+        currencySymbol: String = "ر.س",
+        sortOrder: ReportSortOrder = ReportSortOrder.OLDEST,
+        isEnglish: Boolean = resolveIsEnglish(activity)
     ) {
+        val resolvedTitle = title ?: AppStrings.tr(isEnglish, "كشف العمليات المالية", "Financial Transactions Statement")
         val prefs = CompanyProfilePreferences(activity)
         val html = buildTransactionsHtml(
             transactions = transactions,
             parties = parties,
             cashBoxes = cashBoxes,
-            title = title,
+            title = resolvedTitle,
             currencySymbol = currencySymbol,
             companyProfile = prefs.getProfile(),
-            logoDataUri = prefs.getLogoDataUri()
+            logoDataUri = prefs.getLogoDataUri(),
+            sortOrder = sortOrder,
+            isEnglish = isEnglish
         )
-        printHtml(activity, html, title)
+        printHtml(activity, html, resolvedTitle)
     }
 
     fun printCustomReport(
@@ -56,7 +71,9 @@ object PdfExportHelper {
         totalInflow: Double,
         totalOutflow: Double,
         netBalance: Double,
-        currencySymbol: String = "ر.س"
+        currencySymbol: String = "ر.س",
+        sortOrder: ReportSortOrder = ReportSortOrder.OLDEST,
+        isEnglish: Boolean = resolveIsEnglish(activity)
     ) {
         val prefs = CompanyProfilePreferences(activity)
         val html = buildCustomReportHtml(
@@ -72,7 +89,9 @@ object PdfExportHelper {
             netBalance = netBalance,
             currencySymbol = currencySymbol,
             companyProfile = prefs.getProfile(),
-            logoDataUri = prefs.getLogoDataUri()
+            logoDataUri = prefs.getLogoDataUri(),
+            sortOrder = sortOrder,
+            isEnglish = isEnglish
         )
         printHtml(activity, html, reportTitle)
     }
@@ -82,7 +101,9 @@ object PdfExportHelper {
         party: Party,
         transactions: List<TransactionRecord>,
         cashBoxes: Map<Long, CashBox>,
-        currencySymbol: String = "ر.س"
+        currencySymbol: String = "ر.س",
+        sortOrder: ReportSortOrder = ReportSortOrder.OLDEST,
+        isEnglish: Boolean = resolveIsEnglish(activity)
     ) {
         val prefs = CompanyProfilePreferences(activity)
         val html = buildPartyHtml(
@@ -91,16 +112,20 @@ object PdfExportHelper {
             cashBoxes = cashBoxes,
             currencySymbol = currencySymbol,
             companyProfile = prefs.getProfile(),
-            logoDataUri = prefs.getLogoDataUri()
+            logoDataUri = prefs.getLogoDataUri(),
+            sortOrder = sortOrder,
+            isEnglish = isEnglish
         )
-        printHtml(activity, html, "كشف_حساب_${party.name}")
+        val jobTitle = if (isEnglish) "Statement_${party.name}" else "كشف_حساب_${party.name}"
+        printHtml(activity, html, jobTitle)
     }
 
     fun printTrialBalanceReport(
         activity: Activity,
         parties: List<Party>,
         transactions: List<TransactionRecord>,
-        currencySymbol: String = "ر.س"
+        currencySymbol: String = "ر.س",
+        isEnglish: Boolean = resolveIsEnglish(activity)
     ) {
         val prefs = CompanyProfilePreferences(activity)
         val html = buildTrialBalanceHtml(
@@ -108,9 +133,10 @@ object PdfExportHelper {
             transactions = transactions,
             currencySymbol = currencySymbol,
             companyProfile = prefs.getProfile(),
-            logoDataUri = prefs.getLogoDataUri()
+            logoDataUri = prefs.getLogoDataUri(),
+            isEnglish = isEnglish
         )
-        printHtml(activity, html, "ميزان_أرصدة_الأطراف")
+        printHtml(activity, html, if (isEnglish) "Parties_Trial_Balance" else "ميزان_أرصدة_الأطراف")
     }
 
     fun printTransactionVoucher(
@@ -118,7 +144,8 @@ object PdfExportHelper {
         transaction: TransactionRecord,
         party: Party?,
         cashBox: CashBox?,
-        currencySymbol: String = "ر.س"
+        currencySymbol: String = "ر.س",
+        isEnglish: Boolean = resolveIsEnglish(activity)
     ) {
         val prefs = CompanyProfilePreferences(activity)
         val html = buildTransactionVoucherHtml(
@@ -127,15 +154,27 @@ object PdfExportHelper {
             cashBox = cashBox,
             currencySymbol = currencySymbol,
             companyProfile = prefs.getProfile(),
-            logoDataUri = prefs.getLogoDataUri()
+            logoDataUri = prefs.getLogoDataUri(),
+            isEnglish = isEnglish
         )
-        val title = when (transaction.type) {
-            TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME -> "سند_قبض_${transaction.id}"
-            TransactionType.SUPPLIER_PAYMENT, TransactionType.EXPENSE -> "سند_صرف_${transaction.id}"
-            TransactionType.TRANSFER -> "إشعار_تحويل_${transaction.id}"
-            TransactionType.PRODUCT_SALE -> "فاتورة_مبيعات_${transaction.id}"
-            TransactionType.PRODUCT_PURCHASE -> "فاتورة_مشتريات_${transaction.id}"
-            else -> "سند_قيد_${transaction.id}"
+        val title = if (isEnglish) {
+            when (transaction.type) {
+                TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME -> "Receipt_Voucher_${transaction.id}"
+                TransactionType.SUPPLIER_PAYMENT, TransactionType.EXPENSE -> "Payment_Voucher_${transaction.id}"
+                TransactionType.TRANSFER -> "Transfer_Notice_${transaction.id}"
+                TransactionType.PRODUCT_SALE -> "Sales_Invoice_${transaction.id}"
+                TransactionType.PRODUCT_PURCHASE -> "Purchase_Invoice_${transaction.id}"
+                else -> "Journal_Voucher_${transaction.id}"
+            }
+        } else {
+            when (transaction.type) {
+                TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME -> "سند_قبض_${transaction.id}"
+                TransactionType.SUPPLIER_PAYMENT, TransactionType.EXPENSE -> "سند_صرف_${transaction.id}"
+                TransactionType.TRANSFER -> "إشعار_تحويل_${transaction.id}"
+                TransactionType.PRODUCT_SALE -> "فاتورة_مبيعات_${transaction.id}"
+                TransactionType.PRODUCT_PURCHASE -> "فاتورة_مشتريات_${transaction.id}"
+                else -> "سند_قيد_${transaction.id}"
+            }
         }
         printHtml(activity, html, title)
     }
@@ -144,7 +183,8 @@ object PdfExportHelper {
         activity: Activity,
         trialBalance: List<com.example.data.model.TrialBalanceRow>,
         summary: com.example.data.model.FinancialStatementSummary?,
-        currencySymbol: String = "ر.س"
+        currencySymbol: String = "ر.س",
+        isEnglish: Boolean = resolveIsEnglish(activity)
     ) {
         val prefs = CompanyProfilePreferences(activity)
         val html = buildGeneralTrialBalanceHtml(
@@ -152,22 +192,27 @@ object PdfExportHelper {
             summary = summary,
             currencySymbol = currencySymbol,
             companyProfile = prefs.getProfile(),
-            logoDataUri = prefs.getLogoDataUri()
+            logoDataUri = prefs.getLogoDataUri(),
+            isEnglish = isEnglish
         )
-        printHtml(activity, html, "ميزان_المراجعة_العام_والقوائم_المالية")
+        printHtml(activity, html, if (isEnglish) "General_Trial_Balance" else "ميزان_المراجعة_العام_والقوائم_المالية")
     }
 
     fun printStructuredChatReport(
         activity: Activity,
-        payload: com.example.ai.ChatReportPayload
+        payload: com.example.ai.ChatReportPayload,
+        isEnglish: Boolean = resolveIsEnglish(activity)
     ) {
         val prefs = CompanyProfilePreferences(activity)
         val html = buildStructuredChatReportHtml(
             payload = payload,
             companyProfile = prefs.getProfile(),
-            logoDataUri = prefs.getLogoDataUri()
+            logoDataUri = prefs.getLogoDataUri(),
+            isEnglish = isEnglish
         )
-        val safeTitle = payload.title.replace(Regex("[^a-zA-Z0-9\\u0600-\\u06FF_]"), "_").ifBlank { "تقرير_مالي" }
+        val safeTitle = payload.title.replace(Regex("[^a-zA-Z0-9\\u0600-\\u06FF_]"), "_").ifBlank {
+            if (isEnglish) "Financial_Report" else "تقرير_مالي"
+        }
         printHtml(activity, html, safeTitle)
     }
 
@@ -197,14 +242,18 @@ object PdfExportHelper {
             .replace("\"", "&quot;")
     }
 
-    private fun sharedReportCss(): String = """
+    private fun sharedReportCss(isEnglish: Boolean = false): String {
+        val dir = if (isEnglish) "ltr" else "rtl"
+        val startAlign = if (isEnglish) "left" else "right"
+        val endAlign = if (isEnglish) "right" else "left"
+        return """
         @page { size: A4 portrait; margin: 10mm; }
         * { box-sizing: border-box; }
         body {
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
             margin: 0;
             padding: 6px 8px;
-            direction: rtl;
+            direction: $dir;
             color: #1e293b;
             background: #fff;
         }
@@ -227,11 +276,11 @@ object PdfExportHelper {
         }
         .letterhead-brand {
             width: 55%;
-            text-align: right;
+            text-align: $startAlign;
         }
         .letterhead-report {
             width: 45%;
-            text-align: left;
+            text-align: $endAlign;
         }
         .brand-wrap {
             display: flex;
@@ -281,7 +330,7 @@ object PdfExportHelper {
             border-radius: 4px;
             padding: 2px 6px;
             font-size: 9.5px;
-            margin-left: 5px;
+            margin-$endAlign: 5px;
             margin-top: 4px;
         }
         .metrics-container {
@@ -317,7 +366,7 @@ object PdfExportHelper {
             page-break-inside: avoid;
             break-inside: avoid;
         }
-        .highlights-box ul { margin: 4px 0 0 0; padding-right: 16px; }
+        .highlights-box ul { margin: 4px 0 0 0; padding-$startAlign: 16px; }
         .highlights-box li { margin-bottom: 2px; }
         table.data-table {
             width: 100%;
@@ -334,7 +383,7 @@ object PdfExportHelper {
         table.data-table th, table.data-table td {
             border: 1px solid #cbd5e1;
             padding: 4px 5px;
-            text-align: right;
+            text-align: $startAlign;
             font-size: 9.5px;
             line-height: 1.35;
             word-wrap: break-word;
@@ -380,31 +429,38 @@ object PdfExportHelper {
             page-break-inside: avoid;
             break-inside: avoid;
         }
-    """.trimIndent()
+        """.trimIndent()
+    }
 
     private fun buildLetterheadHtml(
         profile: CompanyProfile,
         logoDataUri: String?,
         reportTitle: String,
         reportSubtitle: String,
-        filterPillsHtml: String = ""
+        filterPillsHtml: String = "",
+        isEnglish: Boolean = false
     ): String {
-        val displayCompanyName = profile.companyName.ifBlank { "محاسبي الذكي" }
+        val defaultAppName = AppStrings.tr(isEnglish, "محاسبي الذكي", "Smart Accountant")
+        val displayCompanyName = profile.companyName.ifBlank { defaultAppName }
         val taglineText = profile.tagline.ifBlank {
-            if (profile.companyName.isNotBlank()) "نظام المحاسبة الذكي" else "النظام المحاسبي المتكامل"
+            if (profile.companyName.isNotBlank()) {
+                AppStrings.tr(isEnglish, "نظام المحاسبة الذكي", "Smart Accounting System")
+            } else {
+                AppStrings.tr(isEnglish, "النظام المحاسبي المتكامل", "Integrated Accounting System")
+            }
         }
         val contactParts = buildList {
-            if (profile.phone.isNotBlank()) add("هاتف: ${escapeHtml(profile.phone)}")
+            if (profile.phone.isNotBlank()) add("${AppStrings.tr(isEnglish, "هاتف:", "Tel:")} ${escapeHtml(profile.phone)}")
             if (profile.email.isNotBlank()) add(escapeHtml(profile.email))
             if (profile.address.isNotBlank()) add(escapeHtml(profile.address))
-            if (profile.taxNumber.isNotBlank()) add("الرقم الضريبي: ${escapeHtml(profile.taxNumber)}")
+            if (profile.taxNumber.isNotBlank()) add("${AppStrings.tr(isEnglish, "الرقم الضريبي:", "Tax ID:")} ${escapeHtml(profile.taxNumber)}")
         }
         val contactHtml = if (contactParts.isNotEmpty()) {
             "<div class=\"company-contact\">${contactParts.joinToString(" • ")}</div>"
         } else ""
 
         val logoHtml = if (logoDataUri != null) {
-            "<img src=\"$logoDataUri\" alt=\"شعار الشركة\" class=\"company-logo\" />"
+            "<img src=\"$logoDataUri\" alt=\"${AppStrings.tr(isEnglish, "شعار الشركة", "Company Logo")}\" class=\"company-logo\" />"
         } else ""
 
         val pillsSection = if (filterPillsHtml.isNotBlank()) {
@@ -436,18 +492,32 @@ object PdfExportHelper {
         """.trimIndent()
     }
 
-    private fun buildFooterHtml(profile: CompanyProfile): String {
-        val org = profile.companyName.ifBlank { "محاسبي الذكي" }
+    private fun buildFooterHtml(profile: CompanyProfile, isEnglish: Boolean = false): String {
+        val defaultOrg = AppStrings.tr(isEnglish, "محاسبي الذكي", "Smart Accountant")
+        val org = profile.companyName.ifBlank { defaultOrg }
         val customNote = profile.footerNote.takeIf { it.isNotBlank() }?.let {
             "<div style=\"font-weight: bold; color: #0D6B42; margin-bottom: 3px;\">${escapeHtml(it)}</div>"
         } ?: ""
+        val issuedBy = AppStrings.tr(
+            isEnglish,
+            "تقرير صادر عن ${escapeHtml(org)} • نظام محاسبي الذكي",
+            "Generated by ${escapeHtml(org)} • Smart Accountant System"
+        )
         return """
             <div class="footer">
                 $customNote
-                <div>تقرير صادر عن ${escapeHtml(org)} • نظام محاسبي الذكي</div>
+                <div>$issuedBy</div>
             </div>
         """.trimIndent()
     }
+
+    private data class ComputedCustomRow(
+        val index: Int,
+        val tx: TransactionRecord,
+        val debit: Double,
+        val credit: Double,
+        val runningCumulative: Double
+    )
 
     internal fun buildCustomReportHtml(
         reportTitle: String,
@@ -462,16 +532,48 @@ object PdfExportHelper {
         netBalance: Double,
         currencySymbol: String = "ر.س",
         companyProfile: CompanyProfile = CompanyProfile(),
-        logoDataUri: String? = null
+        logoDataUri: String? = null,
+        sortOrder: ReportSortOrder = ReportSortOrder.OLDEST,
+        isEnglish: Boolean = false
     ): String {
         val rows = StringBuilder()
         var runningCumulative = 0.0
-        val sortedTx = transactions.sortedWith(compareBy({ it.timestamp }, { it.id }))
+        val chronological = transactions.sortedWith(compareBy({ it.timestamp }, { it.id }))
 
         var totalDebit = 0.0
         var totalCredit = 0.0
 
-        sortedTx.forEachIndexed { i, tx ->
+        val computed = chronological.mapIndexed { i, tx ->
+            val isDebit = tx.type in listOf(TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME, TransactionType.CUSTOMER_NEW_DEBIT, TransactionType.PRODUCT_SALE)
+            val debit = if (isDebit) tx.amount else 0.0
+            val credit = if (!isDebit && tx.type != TransactionType.TRANSFER) tx.amount else 0.0
+
+            totalDebit += debit
+            totalCredit += credit
+            runningCumulative += (debit - credit)
+            ComputedCustomRow(i + 1, tx, debit, credit, runningCumulative)
+        }
+
+        val displayRows = when (sortOrder) {
+            ReportSortOrder.NEWEST -> computed.asReversed()
+            ReportSortOrder.OLDEST -> computed
+            ReportSortOrder.HIGHEST_AMOUNT -> computed.sortedByDescending { it.tx.amount }
+            ReportSortOrder.REFERENCE_ASC -> computed.sortedWith(
+                Comparator { a, b ->
+                    val refCmp = ReferenceNumberUtils.compareNatural(a.tx.referenceNumber, b.tx.referenceNumber, ascending = true)
+                    if (refCmp != 0) refCmp else a.tx.timestamp.compareTo(b.tx.timestamp)
+                }
+            )
+            ReportSortOrder.REFERENCE_DESC -> computed.sortedWith(
+                Comparator { a, b ->
+                    val refCmp = ReferenceNumberUtils.compareNatural(a.tx.referenceNumber, b.tx.referenceNumber, ascending = false)
+                    if (refCmp != 0) refCmp else b.tx.timestamp.compareTo(a.tx.timestamp)
+                }
+            )
+        }
+
+        displayRows.forEach { item ->
+            val tx = item.tx
             val dateStr = dateFormat.format(Date(tx.timestamp))
             val partyName = tx.partyId?.let { parties[it]?.name } ?: "-"
             val boxLabel = when {
@@ -484,30 +586,25 @@ object PdfExportHelper {
                 else -> "-"
             }
             val categoryStr = tx.category.ifBlank { "-" }
+            val refStr = tx.referenceNumber.ifBlank { "-" }
             val txCurr = tx.currency.ifBlank { currencySymbol }
+            val typeLabel = tx.type.displayTitle(isEnglish)
 
-            val isDebit = tx.type in listOf(TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME, TransactionType.CUSTOMER_NEW_DEBIT, TransactionType.PRODUCT_SALE)
-            val debit = if (isDebit) tx.amount else 0.0
-            val credit = if (!isDebit && tx.type != TransactionType.TRANSFER) tx.amount else 0.0
-
-            totalDebit += debit
-            totalCredit += credit
-            runningCumulative += (debit - credit)
-
-            val debitStr = if (debit > 0) "${currencyFormat.format(debit)} $txCurr" else if (tx.type == TransactionType.TRANSFER) "${currencyFormat.format(tx.amount)} $txCurr (تحويل)" else "-"
-            val creditStr = if (credit > 0) "${currencyFormat.format(credit)} $txCurr" else "-"
-            val cumStr = "${currencyFormat.format(runningCumulative)} $currencySymbol"
+            val debitStr = if (item.debit > 0) "${currencyFormat.format(item.debit)} $txCurr" else if (tx.type == TransactionType.TRANSFER) "${currencyFormat.format(tx.amount)} $txCurr (${AppStrings.tr(isEnglish, "تحويل", "Transfer")})" else "-"
+            val creditStr = if (item.credit > 0) "${currencyFormat.format(item.credit)} $txCurr" else "-"
+            val cumStr = "${currencyFormat.format(item.runningCumulative)} $currencySymbol"
 
             rows.append("""
                 <tr>
-                    <td style="text-align:center;">${i + 1}</td>
+                    <td style="text-align:center;">${item.index}</td>
                     <td style="text-align:center;color:#0D6B42;font-weight:bold;">#${tx.id}</td>
+                    <td style="text-align:center;font-weight:bold;color:#1e40af;">${escapeHtml(refStr)}</td>
                     <td>${escapeHtml(dateStr)}</td>
-                    <td><span class="badge">${escapeHtml(tx.type.titleAr)}</span></td>
+                    <td><span class="badge">${escapeHtml(typeLabel)}</span></td>
                     <td>${escapeHtml(categoryStr)}</td>
                     <td>${escapeHtml(partyName)}</td>
                     <td>${escapeHtml(boxLabel)}</td>
-                    <td>${escapeHtml(tx.description.ifBlank { tx.type.titleAr })}</td>
+                    <td>${escapeHtml(tx.description.ifBlank { typeLabel })}</td>
                     <td style="text-align:center;">${escapeHtml(txCurr)}</td>
                     <td class="debit">$debitStr</td>
                     <td class="credit">$creditStr</td>
@@ -526,7 +623,7 @@ object PdfExportHelper {
                 val pct = String.format(Locale.ENGLISH, "%.1f", sum / grandAmt * 100.0)
                 typeBreakdownRows.append("""
                     <tr>
-                        <td><strong>${escapeHtml(type.titleAr)}</strong></td>
+                        <td><strong>${escapeHtml(type.displayTitle(isEnglish))}</strong></td>
                         <td style="text-align:center;">${list.size}</td>
                         <td style="text-align:center;">$pct%</td>
                         <td><strong>${currencyFormat.format(sum)} $currencySymbol</strong></td>
@@ -535,44 +632,48 @@ object PdfExportHelper {
             }
 
         val filterPills = """
-            <span class="filter-pill">الفترة: ${escapeHtml(dateRangeText)}</span>
-            <span class="filter-pill">الحسابات: ${escapeHtml(accountsText)}</span>
-            <span class="filter-pill">العمليات: ${escapeHtml(typesText)}</span>
+            <span class="filter-pill">${AppStrings.tr(isEnglish, "الفترة:", "Period:")} ${escapeHtml(dateRangeText)}</span>
+            <span class="filter-pill">${AppStrings.tr(isEnglish, "الحسابات:", "Accounts:")} ${escapeHtml(accountsText)}</span>
+            <span class="filter-pill">${AppStrings.tr(isEnglish, "العمليات:", "Types:")} ${escapeHtml(typesText)}</span>
+            <span class="filter-pill">${AppStrings.tr(isEnglish, "الترتيب:", "Sort:")} ${escapeHtml(sortOrder.displayTitle(isEnglish))}</span>
         """.trimIndent()
 
         val letterhead = buildLetterheadHtml(
             profile = companyProfile,
             logoDataUri = logoDataUri,
             reportTitle = reportTitle,
-            reportSubtitle = "تاريخ الاستخراج: ${dateFormat.format(Date())} • إجمالي الصفوف: ${transactions.size}",
-            filterPillsHtml = filterPills
+            reportSubtitle = "${AppStrings.tr(isEnglish, "تاريخ الاستخراج:", "Generated:")} ${dateFormat.format(Date())} • ${AppStrings.tr(isEnglish, "إجمالي الصفوف:", "Rows:")} ${transactions.size}",
+            filterPillsHtml = filterPills,
+            isEnglish = isEnglish
         )
+
+        val dirAttr = if (isEnglish) "dir=\"ltr\" lang=\"en\"" else "dir=\"rtl\" lang=\"ar\""
 
         return """
             <!DOCTYPE html>
-            <html dir="rtl" lang="ar">
+            <html $dirAttr>
             <head>
                 <meta charset="utf-8">
-                <style>${sharedReportCss()}</style>
+                <style>${sharedReportCss(isEnglish)}</style>
             </head>
             <body>
                 $letterhead
 
                 <div class="metrics-container">
                     <div class="metric-box">
-                        <div class="metric-title">إجمالي مدين (وارد / عليه)</div>
+                        <div class="metric-title">${AppStrings.tr(isEnglish, "إجمالي مدين (وارد / عليه)", "Total Debit (Inflow)")}</div>
                         <div class="metric-value debit">+${currencyFormat.format(totalDebit)} $currencySymbol</div>
                     </div>
                     <div class="metric-box">
-                        <div class="metric-title">إجمالي دائن (منصرف / له)</div>
+                        <div class="metric-title">${AppStrings.tr(isEnglish, "إجمالي دائن (منصرف / له)", "Total Credit (Outflow)")}</div>
                         <div class="metric-value credit">-${currencyFormat.format(totalCredit)} $currencySymbol</div>
                     </div>
                     <div class="metric-box">
-                        <div class="metric-title">صافي الرصيد</div>
+                        <div class="metric-title">${AppStrings.tr(isEnglish, "صافي الرصيد", "Net Balance")}</div>
                         <div class="metric-value balance">${currencyFormat.format(netBalance)} $currencySymbol</div>
                     </div>
                     <div class="metric-box">
-                        <div class="metric-title">عدد العمليات</div>
+                        <div class="metric-title">${AppStrings.tr(isEnglish, "عدد العمليات", "Transactions")}</div>
                         <div class="metric-value">${transactions.size}</div>
                     </div>
                 </div>
@@ -581,17 +682,18 @@ object PdfExportHelper {
                     <thead>
                         <tr>
                             <th>#</th>
-                            <th>السند</th>
-                            <th>التاريخ والوقت</th>
-                            <th>نوع الحركة</th>
-                            <th>التصنيف</th>
-                            <th>الطرف</th>
-                            <th>الصندوق / التحويل</th>
-                            <th>البيان والتفاصيل</th>
-                            <th>العملة</th>
-                            <th>مدين (وارد)</th>
-                            <th>دائن (منصرف)</th>
-                            <th>الرصيد المتراكم</th>
+                            <th>${AppStrings.tr(isEnglish, "السند", "Voucher")}</th>
+                            <th>${AppStrings.referenceColumnHeader(isEnglish)}</th>
+                            <th>${AppStrings.tr(isEnglish, "التاريخ والوقت", "Date & Time")}</th>
+                            <th>${AppStrings.tr(isEnglish, "نوع الحركة", "Type")}</th>
+                            <th>${AppStrings.tr(isEnglish, "التصنيف", "Category")}</th>
+                            <th>${AppStrings.tr(isEnglish, "الطرف", "Party")}</th>
+                            <th>${AppStrings.tr(isEnglish, "الصندوق / التحويل", "Cash Box / Transfer")}</th>
+                            <th>${AppStrings.tr(isEnglish, "البيان والتفاصيل", "Description")}</th>
+                            <th>${AppStrings.tr(isEnglish, "العملة", "Curr.")}</th>
+                            <th>${AppStrings.tr(isEnglish, "مدين (وارد)", "Debit (In)")}</th>
+                            <th>${AppStrings.tr(isEnglish, "دائن (منصرف)", "Credit (Out)")}</th>
+                            <th>${AppStrings.tr(isEnglish, "الرصيد المتراكم", "Running Bal.")}</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -599,7 +701,7 @@ object PdfExportHelper {
                     </tbody>
                     <tfoot>
                         <tr>
-                            <td colspan="9" style="text-align: center;">المجموع الكلي (${sortedTx.size} عملية)</td>
+                            <td colspan="10" style="text-align: center;">${AppStrings.tr(isEnglish, "المجموع الكلي (${displayRows.size} عملية)", "Grand Total (${displayRows.size} entries)")}</td>
                             <td class="debit">${currencyFormat.format(totalDebit)} $currencySymbol</td>
                             <td class="credit">${currencyFormat.format(totalCredit)} $currencySymbol</td>
                             <td class="balance">${currencyFormat.format(netBalance)} $currencySymbol</td>
@@ -607,14 +709,14 @@ object PdfExportHelper {
                     </tfoot>
                 </table>
 
-                <div class="section-title">ملخص التوزيع حسب نوع العملية</div>
+                <div class="section-title">${AppStrings.tr(isEnglish, "ملخص التوزيع حسب نوع العملية", "Breakdown by Transaction Type")}</div>
                 <table class="data-table" style="width: 75%;">
                     <thead>
                         <tr>
-                            <th>نوع العملية</th>
-                            <th style="text-align:center;">عدد الحركات</th>
-                            <th style="text-align:center;">النسبة</th>
-                            <th>الإجمالي</th>
+                            <th>${AppStrings.tr(isEnglish, "نوع العملية", "Type")}</th>
+                            <th style="text-align:center;">${AppStrings.tr(isEnglish, "عدد الحركات", "Count")}</th>
+                            <th style="text-align:center;">${AppStrings.tr(isEnglish, "النسبة", "Share")}</th>
+                            <th>${AppStrings.tr(isEnglish, "الإجمالي", "Total")}</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -622,7 +724,7 @@ object PdfExportHelper {
                     </tbody>
                 </table>
 
-                ${buildFooterHtml(companyProfile)}
+                ${buildFooterHtml(companyProfile, isEnglish)}
             </body>
             </html>
         """.trimIndent()
@@ -635,13 +737,15 @@ object PdfExportHelper {
         title: String,
         currencySymbol: String = "ر.س",
         companyProfile: CompanyProfile = CompanyProfile(),
-        logoDataUri: String? = null
+        logoDataUri: String? = null,
+        sortOrder: ReportSortOrder = ReportSortOrder.OLDEST,
+        isEnglish: Boolean = false
     ): String {
         return buildCustomReportHtml(
             reportTitle = title,
-            dateRangeText = "كافة الفترات",
-            accountsText = "كافة الحسابات",
-            typesText = "كافة العمليات",
+            dateRangeText = AppStrings.tr(isEnglish, "كافة الفترات", "All Periods"),
+            accountsText = AppStrings.tr(isEnglish, "كافة الحسابات", "All Accounts"),
+            typesText = AppStrings.tr(isEnglish, "كافة العمليات", "All Types"),
             transactions = transactions,
             parties = parties,
             cashBoxes = cashBoxes,
@@ -650,30 +754,31 @@ object PdfExportHelper {
             netBalance = transactions.filter { it.type == TransactionType.CUSTOMER_RECEIPT || it.type == TransactionType.INCOME || it.type == TransactionType.PRODUCT_SALE }.sumOf { it.amount } - transactions.filter { it.type == TransactionType.SUPPLIER_PAYMENT || it.type == TransactionType.EXPENSE || it.type == TransactionType.PRODUCT_PURCHASE }.sumOf { it.amount },
             currencySymbol = currencySymbol,
             companyProfile = companyProfile,
-            logoDataUri = logoDataUri
+            logoDataUri = logoDataUri,
+            sortOrder = sortOrder,
+            isEnglish = isEnglish
         )
     }
 
-    private fun buildPartyHtml(
+    internal fun buildPartyHtml(
         party: Party,
         transactions: List<TransactionRecord>,
         cashBoxes: Map<Long, CashBox>,
         currencySymbol: String = "ر.س",
         companyProfile: CompanyProfile = CompanyProfile(),
-        logoDataUri: String? = null
+        logoDataUri: String? = null,
+        sortOrder: ReportSortOrder = ReportSortOrder.OLDEST,
+        isEnglish: Boolean = false
     ): String {
         val rows = StringBuilder()
         val isCustomer = party.type == PartyType.CUSTOMER
-        val sortedTx = transactions.sortedBy { it.timestamp }
+        val chronological = transactions.sortedWith(compareBy({ it.timestamp }, { it.id }))
 
         var totalDebit = 0.0
         var totalCredit = 0.0
         var runningBalance = 0.0
 
-        sortedTx.forEachIndexed { i, tx ->
-            val dateStr = dateFormat.format(Date(tx.timestamp))
-            val boxName = tx.cashBoxId?.let { cashBoxes[it]?.name } ?: "-"
-
+        val computed = chronological.mapIndexed { i, tx ->
             var debit = 0.0
             var credit = 0.0
 
@@ -729,22 +834,48 @@ object PdfExportHelper {
 
             totalDebit += debit
             totalCredit += credit
+            ComputedCustomRow(i + 1, tx, debit, credit, runningBalance)
+        }
 
+        val displayRows = when (sortOrder) {
+            ReportSortOrder.NEWEST -> computed.asReversed()
+            ReportSortOrder.OLDEST -> computed
+            ReportSortOrder.HIGHEST_AMOUNT -> computed.sortedByDescending { it.tx.amount }
+            ReportSortOrder.REFERENCE_ASC -> computed.sortedWith(
+                Comparator { a, b ->
+                    val refCmp = ReferenceNumberUtils.compareNatural(a.tx.referenceNumber, b.tx.referenceNumber, ascending = true)
+                    if (refCmp != 0) refCmp else a.tx.timestamp.compareTo(b.tx.timestamp)
+                }
+            )
+            ReportSortOrder.REFERENCE_DESC -> computed.sortedWith(
+                Comparator { a, b ->
+                    val refCmp = ReferenceNumberUtils.compareNatural(a.tx.referenceNumber, b.tx.referenceNumber, ascending = false)
+                    if (refCmp != 0) refCmp else b.tx.timestamp.compareTo(a.tx.timestamp)
+                }
+            )
+        }
+
+        displayRows.forEach { item ->
+            val tx = item.tx
+            val dateStr = dateFormat.format(Date(tx.timestamp))
+            val boxName = tx.cashBoxId?.let { cashBoxes[it]?.name } ?: "-"
+            val refStr = tx.referenceNumber.ifBlank { "-" }
             val balanceSide = if (isCustomer) {
-                if (runningBalance >= 0) "عليه" else "له"
+                if (item.runningCumulative >= 0) AppStrings.tr(isEnglish, "عليه", "Dr") else AppStrings.tr(isEnglish, "له", "Cr")
             } else {
-                if (runningBalance >= 0) "له" else "عليه"
+                if (item.runningCumulative >= 0) AppStrings.tr(isEnglish, "له", "Cr") else AppStrings.tr(isEnglish, "عليه", "Dr")
             }
 
-            val debitStr = if (debit > 0) "${currencyFormat.format(debit)} $currencySymbol" else "-"
-            val creditStr = if (credit > 0) "${currencyFormat.format(credit)} $currencySymbol" else "-"
-            val balStr = "${currencyFormat.format(Math.abs(runningBalance))} $currencySymbol ($balanceSide)"
+            val debitStr = if (item.debit > 0) "${currencyFormat.format(item.debit)} $currencySymbol" else "-"
+            val creditStr = if (item.credit > 0) "${currencyFormat.format(item.credit)} $currencySymbol" else "-"
+            val balStr = "${currencyFormat.format(Math.abs(item.runningCumulative))} $currencySymbol ($balanceSide)"
 
             rows.append("""
                 <tr>
-                    <td style="text-align:center;">${i + 1}</td>
+                    <td style="text-align:center;">${item.index}</td>
+                    <td style="text-align:center;font-weight:bold;color:#1e40af;">${escapeHtml(refStr)}</td>
                     <td>${escapeHtml(dateStr)}</td>
-                    <td>${escapeHtml(tx.description.ifBlank { tx.type.titleAr })}</td>
+                    <td>${escapeHtml(tx.description.ifBlank { tx.type.displayTitle(isEnglish) })}</td>
                     <td>${escapeHtml(boxName)}</td>
                     <td class="debit">$debitStr</td>
                     <td class="credit">$creditStr</td>
@@ -753,44 +884,56 @@ object PdfExportHelper {
             """.trimIndent())
         }
 
-        val partyTypeLabel = if (isCustomer) "عميل (مدين)" else "مورد (دائن)"
-        val balanceDesc = if (isCustomer) {
-            if (party.balance >= 0) "ما لنا عنده (دين عليه): ${currencyFormat.format(party.balance)} $currencySymbol"
-            else "ما له علينا: ${currencyFormat.format(-party.balance)} $currencySymbol"
+        val partyTypeLabel = if (isCustomer) {
+            AppStrings.tr(isEnglish, "عميل (مدين)", "Customer (Receivable)")
         } else {
-            if (party.balance >= 0) "ما له علينا (دين له): ${currencyFormat.format(party.balance)} $currencySymbol"
-            else "ما لنا عنده: ${currencyFormat.format(-party.balance)} $currencySymbol"
+            AppStrings.tr(isEnglish, "مورد (دائن)", "Supplier (Payable)")
+        }
+        val balanceDesc = if (isCustomer) {
+            if (party.balance >= 0) {
+                AppStrings.tr(isEnglish, "ما لنا عنده (دين عليه): ${currencyFormat.format(party.balance)} $currencySymbol", "Receivable Due: ${currencyFormat.format(party.balance)} $currencySymbol")
+            } else {
+                AppStrings.tr(isEnglish, "ما له علينا: ${currencyFormat.format(-party.balance)} $currencySymbol", "Credit Balance: ${currencyFormat.format(-party.balance)} $currencySymbol")
+            }
+        } else {
+            if (party.balance >= 0) {
+                AppStrings.tr(isEnglish, "ما له علينا (دين له): ${currencyFormat.format(party.balance)} $currencySymbol", "Payable Due: ${currencyFormat.format(party.balance)} $currencySymbol")
+            } else {
+                AppStrings.tr(isEnglish, "ما لنا عنده: ${currencyFormat.format(-party.balance)} $currencySymbol", "Debit Advance: ${currencyFormat.format(-party.balance)} $currencySymbol")
+            }
         }
 
         val letterhead = buildLetterheadHtml(
             profile = companyProfile,
             logoDataUri = logoDataUri,
-            reportTitle = "كشف حساب: ${party.name}",
-            reportSubtitle = "نوع الطرف: $partyTypeLabel | الهاتف: ${party.phone.ifBlank { "غير مسجل" }} | ${dateFormat.format(Date())}",
-            filterPillsHtml = "<span class=\"filter-pill\">الرصيد النهائي: ${escapeHtml(balanceDesc)}</span> <span class=\"filter-pill\">عدد العمليات: ${transactions.size}</span>"
+            reportTitle = AppStrings.tr(isEnglish, "كشف حساب: ${party.name}", "Account Statement: ${party.name}"),
+            reportSubtitle = "${AppStrings.tr(isEnglish, "نوع الطرف:", "Type:")} $partyTypeLabel | ${AppStrings.tr(isEnglish, "الهاتف:", "Phone:")} ${party.phone.ifBlank { AppStrings.tr(isEnglish, "غير مسجل", "N/A") }} | ${dateFormat.format(Date())}",
+            filterPillsHtml = "<span class=\"filter-pill\">${AppStrings.tr(isEnglish, "الرصيد النهائي:", "Final Balance:")} ${escapeHtml(balanceDesc)}</span> <span class=\"filter-pill\">${AppStrings.tr(isEnglish, "عدد العمليات:", "Entries:")} ${transactions.size}</span>",
+            isEnglish = isEnglish
         )
+        val dirAttr = if (isEnglish) "dir=\"ltr\" lang=\"en\"" else "dir=\"rtl\" lang=\"ar\""
 
         return """
             <!DOCTYPE html>
-            <html dir="rtl" lang="ar">
+            <html $dirAttr>
             <head>
                 <meta charset="utf-8">
-                <style>${sharedReportCss()}</style>
+                <style>${sharedReportCss(isEnglish)}</style>
             </head>
             <body>
                 $letterhead
 
                 <div class="metrics-container">
                     <div class="metric-box">
-                        <div class="metric-title">إجمالي مدين (عليه)</div>
+                        <div class="metric-title">${AppStrings.tr(isEnglish, "إجمالي مدين (عليه)", "Total Debit")}</div>
                         <div class="metric-value debit">${currencyFormat.format(totalDebit)} $currencySymbol</div>
                     </div>
                     <div class="metric-box">
-                        <div class="metric-title">إجمالي دائن (له)</div>
+                        <div class="metric-title">${AppStrings.tr(isEnglish, "إجمالي دائن (له)", "Total Credit")}</div>
                         <div class="metric-value credit">${currencyFormat.format(totalCredit)} $currencySymbol</div>
                     </div>
                     <div class="metric-box">
-                        <div class="metric-title">الرصيد الصافي</div>
+                        <div class="metric-title">${AppStrings.tr(isEnglish, "الرصيد الصافي", "Net Balance")}</div>
                         <div class="metric-value balance">${currencyFormat.format(Math.abs(party.balance))} $currencySymbol</div>
                     </div>
                 </div>
@@ -799,12 +942,13 @@ object PdfExportHelper {
                     <thead>
                         <tr>
                             <th>#</th>
-                            <th>التاريخ والوقت</th>
-                            <th>البيان والتفاصيل</th>
-                            <th>الصندوق</th>
-                            <th>مدين (عليه)</th>
-                            <th>دائن (له)</th>
-                            <th>الرصيد</th>
+                            <th>${AppStrings.referenceColumnHeader(isEnglish)}</th>
+                            <th>${AppStrings.tr(isEnglish, "التاريخ والوقت", "Date & Time")}</th>
+                            <th>${AppStrings.tr(isEnglish, "البيان والتفاصيل", "Details")}</th>
+                            <th>${AppStrings.tr(isEnglish, "الصندوق", "Cash Box")}</th>
+                            <th>${AppStrings.tr(isEnglish, "مدين (عليه)", "Debit")}</th>
+                            <th>${AppStrings.tr(isEnglish, "دائن (له)", "Credit")}</th>
+                            <th>${AppStrings.tr(isEnglish, "الرصيد", "Balance")}</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -812,7 +956,7 @@ object PdfExportHelper {
                     </tbody>
                     <tfoot>
                         <tr>
-                            <td colspan="4" style="text-align: center;">المجموع الكلي</td>
+                            <td colspan="5" style="text-align: center;">${AppStrings.tr(isEnglish, "المجموع الكلي", "Grand Total")}</td>
                             <td class="debit">${currencyFormat.format(totalDebit)} $currencySymbol</td>
                             <td class="credit">${currencyFormat.format(totalCredit)} $currencySymbol</td>
                             <td class="balance">${currencyFormat.format(Math.abs(party.balance))} $currencySymbol</td>
@@ -820,7 +964,7 @@ object PdfExportHelper {
                     </tfoot>
                 </table>
 
-                ${buildFooterHtml(companyProfile)}
+                ${buildFooterHtml(companyProfile, isEnglish)}
             </body>
             </html>
         """.trimIndent()
@@ -831,7 +975,8 @@ object PdfExportHelper {
         transactions: List<TransactionRecord>,
         currencySymbol: String,
         companyProfile: CompanyProfile = CompanyProfile(),
-        logoDataUri: String? = null
+        logoDataUri: String? = null,
+        isEnglish: Boolean = false
     ): String {
         val txByParty = transactions.groupBy { it.partyId }
         val rows = StringBuilder()
@@ -843,7 +988,7 @@ object PdfExportHelper {
 
         parties.sortedWith(compareBy({ it.type }, { -Math.abs(it.balance) })).forEachIndexed { index, party ->
             val isCustomer = party.type == PartyType.CUSTOMER
-            val partyTypeLabel = if (isCustomer) "عميل (مدين)" else "مورد (دائن)"
+            val partyTypeLabel = if (isCustomer) AppStrings.tr(isEnglish, "عميل (مدين)", "Customer") else AppStrings.tr(isEnglish, "مورد (دائن)", "Supplier")
             val partyTx = txByParty[party.id] ?: emptyList()
 
             var debit = 0.0
@@ -874,9 +1019,9 @@ object PdfExportHelper {
             if (!isCustomer && party.balance > 0) totalSuppCredit += party.balance
 
             val statusText = when {
-                party.balance > 0 -> if (isCustomer) "عليه (لنا عنده)" else "له (علينا له)"
-                party.balance < 0 -> if (isCustomer) "له (دائن لنا)" else "عليه (لنا عنده)"
-                else -> "خالص (0.00)"
+                party.balance > 0 -> if (isCustomer) AppStrings.tr(isEnglish, "عليه (لنا عنده)", "Owes Us") else AppStrings.tr(isEnglish, "له (علينا له)", "Owed To")
+                party.balance < 0 -> if (isCustomer) AppStrings.tr(isEnglish, "له (دائن لنا)", "Credit Bal.") else AppStrings.tr(isEnglish, "عليه (لنا عنده)", "Owes Us")
+                else -> AppStrings.tr(isEnglish, "خالص (0.00)", "Settled (0.00)")
             }
 
             val statusClass = if (party.balance > 0) {
@@ -898,36 +1043,42 @@ object PdfExportHelper {
         }
 
         val netMarketPosition = totalCustDebit - totalSuppCredit
-        val netPositionText = if (netMarketPosition >= 0) "فائض مستحقات لنا بالسوق" else "عجز التزامات علينا للموردين"
+        val netPositionText = if (netMarketPosition >= 0) {
+            AppStrings.tr(isEnglish, "فائض مستحقات لنا بالسوق", "Net Market Receivable")
+        } else {
+            AppStrings.tr(isEnglish, "عجز التزامات علينا للموردين", "Net Market Payable")
+        }
 
         val letterhead = buildLetterheadHtml(
             profile = companyProfile,
             logoDataUri = logoDataUri,
-            reportTitle = "ميزان أرصدة الحسابات والأطراف",
-            reportSubtitle = "تاريخ الاستخراج: ${dateFormat.format(Date())} • عدد الأطراف: ${parties.size} جهة"
+            reportTitle = AppStrings.tr(isEnglish, "ميزان أرصدة الحسابات والأطراف", "Parties Balances & Trial Balance"),
+            reportSubtitle = "${AppStrings.tr(isEnglish, "تاريخ الاستخراج:", "Generated:")} ${dateFormat.format(Date())} • ${AppStrings.tr(isEnglish, "عدد الأطراف:", "Parties:")} ${parties.size}",
+            isEnglish = isEnglish
         )
+        val dirAttr = if (isEnglish) "dir=\"ltr\" lang=\"en\"" else "dir=\"rtl\" lang=\"ar\""
 
         return """
             <!DOCTYPE html>
-            <html dir="rtl" lang="ar">
+            <html $dirAttr>
             <head>
                 <meta charset="utf-8">
-                <style>${sharedReportCss()}</style>
+                <style>${sharedReportCss(isEnglish)}</style>
             </head>
             <body>
                 $letterhead
 
                 <div class="metrics-container">
                     <div class="metric-box">
-                        <div class="metric-title">إجمالي ديون العملاء (لنا عندهم)</div>
+                        <div class="metric-title">${AppStrings.tr(isEnglish, "إجمالي ديون العملاء (لنا عندهم)", "Total Customer Receivables")}</div>
                         <div class="metric-value debit">${currencyFormat.format(totalCustDebit)} $currencySymbol</div>
                     </div>
                     <div class="metric-box">
-                        <div class="metric-title">إجمالي التزامات الموردين (علينا لهم)</div>
+                        <div class="metric-title">${AppStrings.tr(isEnglish, "إجمالي التزامات الموردين (علينا لهم)", "Total Supplier Payables")}</div>
                         <div class="metric-value credit">${currencyFormat.format(totalSuppCredit)} $currencySymbol</div>
                     </div>
                     <div class="metric-box">
-                        <div class="metric-title">صافي مركز ديون السوق ($netPositionText)</div>
+                        <div class="metric-title">${AppStrings.tr(isEnglish, "صافي مركز ديون السوق", "Net Debt Position")} ($netPositionText)</div>
                         <div class="metric-value balance">${currencyFormat.format(Math.abs(netMarketPosition))} $currencySymbol</div>
                     </div>
                 </div>
@@ -936,13 +1087,13 @@ object PdfExportHelper {
                     <thead>
                         <tr>
                             <th>#</th>
-                            <th>اسم الطرف</th>
-                            <th>النوع</th>
-                            <th>الهاتف</th>
-                            <th>إجمالي مدين (عليه)</th>
-                            <th>إجمالي دائن (له)</th>
-                            <th>الرصيد الصافي</th>
-                            <th>حالة الرصيد</th>
+                            <th>${AppStrings.tr(isEnglish, "اسم الطرف", "Party Name")}</th>
+                            <th>${AppStrings.tr(isEnglish, "النوع", "Type")}</th>
+                            <th>${AppStrings.tr(isEnglish, "الهاتف", "Phone")}</th>
+                            <th>${AppStrings.tr(isEnglish, "إجمالي مدين (عليه)", "Total Debit")}</th>
+                            <th>${AppStrings.tr(isEnglish, "إجمالي دائن (له)", "Total Credit")}</th>
+                            <th>${AppStrings.tr(isEnglish, "الرصيد الصافي", "Net Balance")}</th>
+                            <th>${AppStrings.tr(isEnglish, "حالة الرصيد", "Status")}</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -950,7 +1101,7 @@ object PdfExportHelper {
                     </tbody>
                     <tfoot>
                         <tr>
-                            <td colspan="4" style="text-align: center;">إجمالي حركة العمليات</td>
+                            <td colspan="4" style="text-align: center;">${AppStrings.tr(isEnglish, "إجمالي حركة العمليات", "Grand Total Activity")}</td>
                             <td class="debit">${currencyFormat.format(grandTotalDebit)} $currencySymbol</td>
                             <td class="credit">${currencyFormat.format(grandTotalCredit)} $currencySymbol</td>
                             <td class="balance" colspan="2">${currencyFormat.format(Math.abs(netMarketPosition))} $currencySymbol</td>
@@ -958,7 +1109,7 @@ object PdfExportHelper {
                     </tfoot>
                 </table>
 
-                ${buildFooterHtml(companyProfile)}
+                ${buildFooterHtml(companyProfile, isEnglish)}
             </body>
             </html>
         """.trimIndent()
@@ -970,43 +1121,85 @@ object PdfExportHelper {
         cashBox: CashBox?,
         currencySymbol: String,
         companyProfile: CompanyProfile = CompanyProfile(),
-        logoDataUri: String? = null
+        logoDataUri: String? = null,
+        isEnglish: Boolean = false
     ): String {
         val (voucherTitle, titleColor, personLabel) = when (tx.type) {
-            TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME -> Triple("سند قبض مالي", "#1B8755", "استلمنا من السيد / الجهة")
-            TransactionType.SUPPLIER_PAYMENT, TransactionType.EXPENSE -> Triple("سند صرف مالي", "#D32F2F", "يصرف إلى السيد / الجهة")
-            TransactionType.TRANSFER -> Triple("إشعار تحويل نقدية", "#00897B", "الطرف المستفيد / المحول إليه")
-            TransactionType.CUSTOMER_NEW_DEBIT -> Triple("سند قيد مبيعات / ذمة مدينة", "#1976D2", "قيد على حساب العميل")
-            TransactionType.SUPPLIER_NEW_CREDIT -> Triple("سند قيد مشتريات / ذمة دائنة", "#C2185B", "قيد لصالح المورد")
-            TransactionType.SETTLEMENT -> Triple("سند تسوية حساب", "#7B1FA2", "تسوية حساب السيد")
-            TransactionType.PRODUCT_SALE -> Triple("فاتورة / سند مبيعات", "#0D6B42", "العميل / المشتري")
-            TransactionType.PRODUCT_PURCHASE -> Triple("فاتورة / سند مشتريات", "#1565C0", "المورد / البائع")
+            TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME -> Triple(
+                AppStrings.tr(isEnglish, "سند قبض مالي", "Cash Receipt Voucher"),
+                "#1B8755",
+                AppStrings.tr(isEnglish, "استلمنا من السيد / الجهة", "Received From")
+            )
+            TransactionType.SUPPLIER_PAYMENT, TransactionType.EXPENSE -> Triple(
+                AppStrings.tr(isEnglish, "سند صرف مالي", "Cash Payment Voucher"),
+                "#D32F2F",
+                AppStrings.tr(isEnglish, "يصرف إلى السيد / الجهة", "Paid To")
+            )
+            TransactionType.TRANSFER -> Triple(
+                AppStrings.tr(isEnglish, "إشعار تحويل نقدية", "Cash Transfer Notice"),
+                "#00897B",
+                AppStrings.tr(isEnglish, "الطرف المستفيد / المحول إليه", "Beneficiary / Target")
+            )
+            TransactionType.CUSTOMER_NEW_DEBIT -> Triple(
+                AppStrings.tr(isEnglish, "سند قيد مبيعات / ذمة مدينة", "Customer Receivable Voucher"),
+                "#1976D2",
+                AppStrings.tr(isEnglish, "قيد على حساب العميل", "Debited Customer Account")
+            )
+            TransactionType.SUPPLIER_NEW_CREDIT -> Triple(
+                AppStrings.tr(isEnglish, "سند قيد مشتريات / ذمة دائنة", "Supplier Payable Voucher"),
+                "#C2185B",
+                AppStrings.tr(isEnglish, "قيد لصالح المورد", "Credited Supplier Account")
+            )
+            TransactionType.SETTLEMENT -> Triple(
+                AppStrings.tr(isEnglish, "سند تسوية حساب", "Account Settlement Voucher"),
+                "#7B1FA2",
+                AppStrings.tr(isEnglish, "تسوية حساب السيد", "Account Settlement For")
+            )
+            TransactionType.PRODUCT_SALE -> Triple(
+                AppStrings.tr(isEnglish, "فاتورة / سند مبيعات", "Sales Invoice / Voucher"),
+                "#0D6B42",
+                AppStrings.tr(isEnglish, "العميل / المشتري", "Customer / Buyer")
+            )
+            TransactionType.PRODUCT_PURCHASE -> Triple(
+                AppStrings.tr(isEnglish, "فاتورة / سند مشتريات", "Purchase Invoice / Voucher"),
+                "#1565C0",
+                AppStrings.tr(isEnglish, "المورد / البائع", "Supplier / Seller")
+            )
         }
 
         val formattedDate = dateFormat.format(Date(tx.timestamp))
-        val partyName = party?.name ?: "نقدي - بدون جهة محددة"
+        val partyName = party?.name ?: AppStrings.tr(isEnglish, "نقدي - بدون جهة محددة", "Cash / Walk-in")
         val partyPhone = party?.phone?.ifBlank { "-" } ?: "-"
-        val partyTypeStr = party?.type?.let { if (it == PartyType.CUSTOMER) "عميل" else "مورد" } ?: "-"
-        val boxName = cashBox?.name ?: "الخزينة الرئيسية"
-        val desc = tx.description.ifBlank { tx.type.titleAr }
-        val categoryStr = tx.category.ifBlank { "عام" }
+        val partyTypeStr = party?.type?.displayTitle(isEnglish) ?: "-"
+        val boxName = cashBox?.name ?: AppStrings.tr(isEnglish, "الخزينة الرئيسية", "Main Cash Box")
+        val desc = tx.description.ifBlank { tx.type.displayTitle(isEnglish) }
+        val categoryStr = tx.category.ifBlank { AppStrings.tr(isEnglish, "عام", "General") }
+        val refValue = tx.referenceNumber.ifBlank { "-" }
 
-        val orgName = companyProfile.companyName.ifBlank { "محاسبي الذكي" }
-        val orgTagline = companyProfile.tagline.ifBlank { "النظام المحاسبي المتكامل" }
+        val defaultOrg = AppStrings.tr(isEnglish, "محاسبي الذكي", "Smart Accountant")
+        val orgName = companyProfile.companyName.ifBlank { defaultOrg }
+        val orgTagline = companyProfile.tagline.ifBlank { AppStrings.tr(isEnglish, "النظام المحاسبي المتكامل", "Integrated Accounting System") }
         val orgContact = listOfNotNull(
             companyProfile.phone.takeIf { it.isNotBlank() },
-            companyProfile.taxNumber.takeIf { it.isNotBlank() }?.let { "ضريبي: $it" }
+            companyProfile.taxNumber.takeIf { it.isNotBlank() }?.let { "${AppStrings.tr(isEnglish, "ضريبي:", "Tax ID:")} $it" }
         ).joinToString(" • ")
         val logoHtml = if (logoDataUri != null) {
-            "<img src=\"$logoDataUri\" alt=\"شعار\" style=\"max-height:46px;max-width:86px;border-radius:6px;object-fit:contain;margin-left:8px;\" />"
+            "<img src=\"$logoDataUri\" alt=\"Logo\" style=\"max-height:46px;max-width:86px;border-radius:6px;object-fit:contain;margin-${if (isEnglish) "right" else "left"}:8px;\" />"
         } else ""
         val customFooter = companyProfile.footerNote.ifBlank {
-            "تم إصدار هذا السند إلكترونياً عبر $orgName • صالح ومعتمد لإثبات الحركة المالية"
+            AppStrings.tr(
+                isEnglish,
+                "تم إصدار هذا السند إلكترونياً عبر $orgName • صالح ومعتمد لإثبات الحركة المالية",
+                "Electronically issued by $orgName • Valid official financial voucher"
+            )
         }
+        val dirAttr = if (isEnglish) "dir=\"ltr\" lang=\"en\"" else "dir=\"rtl\" lang=\"ar\""
+        val bodyDir = if (isEnglish) "ltr" else "rtl"
+        val endAlign = if (isEnglish) "right" else "left"
 
         return """
             <!DOCTYPE html>
-            <html dir="rtl" lang="ar">
+            <html $dirAttr>
             <head>
                 <meta charset="utf-8">
                 <style>
@@ -1014,7 +1207,7 @@ object PdfExportHelper {
                     body {
                         font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
                         margin: 10px;
-                        direction: rtl;
+                        direction: $bodyDir;
                         color: #222;
                     }
                     .voucher-frame {
@@ -1031,7 +1224,7 @@ object PdfExportHelper {
                     }
                     .system-name { font-size: 16px; font-weight: bold; color: #0D6B42; }
                     .voucher-title { font-size: 22px; font-weight: 900; color: $titleColor; text-align: center; }
-                    .voucher-number { font-size: 13px; font-weight: bold; color: #555; text-align: left; }
+                    .voucher-number { font-size: 13px; font-weight: bold; color: #555; text-align: $endAlign; }
                     .amount-box {
                         background: #f5f8f5;
                         border: 2px dashed $titleColor;
@@ -1069,41 +1262,46 @@ object PdfExportHelper {
                             <td style="width: 36%; text-align: center;">
                                 <div class="voucher-title">$voucherTitle</div>
                             </td>
-                            <td style="width: 28%; text-align: left;">
-                                <div class="voucher-number">رقم السند: #${tx.id}</div>
-                                <div style="font-size: 11px; color: #666; margin-top: 4px;">التاريخ: $formattedDate</div>
+                            <td style="width: 28%; text-align: $endAlign;">
+                                <div class="voucher-number">${AppStrings.tr(isEnglish, "رقم السند:", "Voucher #:")} #${tx.id}</div>
+                                <div style="font-size: 12px; font-weight: bold; color: #1e40af; margin-top: 2px;">${AppStrings.referenceLongColumnHeader(isEnglish)}: ${escapeHtml(refValue)}</div>
+                                <div style="font-size: 11px; color: #666; margin-top: 4px;">${AppStrings.tr(isEnglish, "التاريخ:", "Date:")} $formattedDate</div>
                             </td>
                         </tr>
                     </table>
 
                     <div class="amount-box">
-                        <div class="amount-label">المبلغ المطلوب / المقبوض:</div>
+                        <div class="amount-label">${AppStrings.tr(isEnglish, "المبلغ المطلوب / المقبوض:", "Voucher Amount:")}</div>
                         <div class="amount-value">${currencyFormat.format(tx.amount)} $currencySymbol</div>
                     </div>
 
                     <table class="details-table">
                         <tr>
-                            <td class="label-col">$personLabel:</td>
-                            <td><strong>${escapeHtml(partyName)}</strong> (صفة الحساب: $partyTypeStr | الهاتف: ${escapeHtml(partyPhone)})</td>
+                            <td class="label-col">${AppStrings.referenceLongColumnHeader(isEnglish)}:</td>
+                            <td><strong>${escapeHtml(refValue)}</strong></td>
                         </tr>
                         <tr>
-                            <td class="label-col">الصندوق / الحساب المالي:</td>
+                            <td class="label-col">$personLabel:</td>
+                            <td><strong>${escapeHtml(partyName)}</strong> (${AppStrings.tr(isEnglish, "صفة الحساب:", "Type:")} $partyTypeStr | ${AppStrings.tr(isEnglish, "الهاتف:", "Phone:")} ${escapeHtml(partyPhone)})</td>
+                        </tr>
+                        <tr>
+                            <td class="label-col">${AppStrings.tr(isEnglish, "الصندوق / الحساب المالي:", "Cash Box / Account:")}</td>
                             <td>${escapeHtml(boxName)}</td>
                         </tr>
                         <tr>
-                            <td class="label-col">التصنيف المحاسبي:</td>
+                            <td class="label-col">${AppStrings.tr(isEnglish, "التصنيف المحاسبي:", "Category:")}</td>
                             <td>${escapeHtml(categoryStr)}</td>
                         </tr>
                         <tr>
-                            <td class="label-col">البيان والشرح:</td>
+                            <td class="label-col">${AppStrings.tr(isEnglish, "البيان والشرح:", "Description / Notes:")}</td>
                             <td><strong>${escapeHtml(desc)}</strong></td>
                         </tr>
                     </table>
 
                     <div class="signatures">
-                        <div class="sig-box">توقيع المستلم</div>
-                        <div class="sig-box">توقيع المحاسب / أمين الصندوق</div>
-                        <div class="sig-box">الختم والاعتماد</div>
+                        <div class="sig-box">${AppStrings.tr(isEnglish, "توقيع المستلم", "Receiver Signature")}</div>
+                        <div class="sig-box">${AppStrings.tr(isEnglish, "توقيع المحاسب / أمين الصندوق", "Accountant / Cashier")}</div>
+                        <div class="sig-box">${AppStrings.tr(isEnglish, "الختم والاعتماد", "Stamp & Approval")}</div>
                     </div>
 
                     <div class="footer-note">${escapeHtml(customFooter)}</div>
@@ -1118,7 +1316,8 @@ object PdfExportHelper {
         summary: com.example.data.model.FinancialStatementSummary?,
         currencySymbol: String,
         companyProfile: CompanyProfile = CompanyProfile(),
-        logoDataUri: String? = null
+        logoDataUri: String? = null,
+        isEnglish: Boolean = false
     ): String {
         val currentDate = dateFormat.format(Date())
         val totalDebit = trialBalance.sumOf { it.totalDebit }
@@ -1126,13 +1325,14 @@ object PdfExportHelper {
         val isBalanced = Math.abs(totalDebit - totalCredit) < 0.01
 
         val rowsHtml = StringBuilder()
+        val nameAlign = if (isEnglish) "left" else "right"
         trialBalance.forEachIndexed { index, row ->
-            val status = if (row.netDebit > 0) "مدين" else if (row.netCredit > 0) "دائن" else "متزن"
+            val status = if (row.netDebit > 0) AppStrings.tr(isEnglish, "مدين", "Debit") else if (row.netCredit > 0) AppStrings.tr(isEnglish, "دائن", "Credit") else AppStrings.tr(isEnglish, "متزن", "Even")
             rowsHtml.append("""
                 <tr>
                     <td style="text-align:center;">${index + 1}</td>
-                    <td style="text-align: right; font-weight: bold;">${escapeHtml(row.accountName)}</td>
-                    <td><span class="badge">${escapeHtml(row.category.titleAr)}</span></td>
+                    <td style="text-align: $nameAlign; font-weight: bold;">${escapeHtml(row.accountName)}</td>
+                    <td><span class="badge">${escapeHtml(row.category.displayTitle(isEnglish))}</span></td>
                     <td>${if (row.totalDebit > 0) currencyFormat.format(row.totalDebit) else "-"}</td>
                     <td>${if (row.totalCredit > 0) currencyFormat.format(row.totalCredit) else "-"}</td>
                     <td class="debit">${if (row.netDebit > 0) currencyFormat.format(row.netDebit) else "-"}</td>
@@ -1145,19 +1345,19 @@ object PdfExportHelper {
         val kpiSection = if (summary != null) """
             <div class="metrics-container">
                 <div class="metric-box">
-                    <div class="metric-title">إجمالي الأصول</div>
+                    <div class="metric-title">${AppStrings.tr(isEnglish, "إجمالي الأصول", "Total Assets")}</div>
                     <div class="metric-value debit">${currencyFormat.format(summary.totalAssets)} $currencySymbol</div>
                 </div>
                 <div class="metric-box">
-                    <div class="metric-title">الخصوم والالتزامات</div>
+                    <div class="metric-title">${AppStrings.tr(isEnglish, "الخصوم والالتزامات", "Liabilities")}</div>
                     <div class="metric-value credit">${currencyFormat.format(summary.totalLiabilities)} $currencySymbol</div>
                 </div>
                 <div class="metric-box">
-                    <div class="metric-title">رأس المال العامل</div>
+                    <div class="metric-title">${AppStrings.tr(isEnglish, "رأس المال العامل", "Working Capital")}</div>
                     <div class="metric-value" style="color: #1E40AF;">${currencyFormat.format(summary.workingCapital)} $currencySymbol</div>
                 </div>
                 <div class="metric-box">
-                    <div class="metric-title">صافي الربح التشغيلي</div>
+                    <div class="metric-title">${AppStrings.tr(isEnglish, "صافي الربح التشغيلي", "Net Operating Profit")}</div>
                     <div class="metric-value" style="color: ${if (summary.netProfit >= 0) "#10B981" else "#EF4444"};">${currencyFormat.format(summary.netProfit)} $currencySymbol</div>
                 </div>
             </div>
@@ -1166,36 +1366,38 @@ object PdfExportHelper {
         val letterhead = buildLetterheadHtml(
             profile = companyProfile,
             logoDataUri = logoDataUri,
-            reportTitle = "ميزان المراجعة العام والقوائم المالية",
-            reportSubtitle = "نظام القيد المزدوج المتكامل • تاريخ الإصدار: $currentDate"
+            reportTitle = AppStrings.tr(isEnglish, "ميزان المراجعة العام والقوائم المالية", "General Trial Balance & Financial Statements"),
+            reportSubtitle = "${AppStrings.tr(isEnglish, "نظام القيد المزدوج المتكامل", "Double-Entry Accounting System")} • ${AppStrings.tr(isEnglish, "تاريخ الإصدار:", "Issued:")} $currentDate",
+            isEnglish = isEnglish
         )
+        val dirAttr = if (isEnglish) "dir=\"ltr\" lang=\"en\"" else "dir=\"rtl\" lang=\"ar\""
 
         return """
             <!DOCTYPE html>
-            <html dir="rtl" lang="ar">
+            <html $dirAttr>
             <head>
                 <meta charset="UTF-8">
-                <style>${sharedReportCss()}</style>
+                <style>${sharedReportCss(isEnglish)}</style>
             </head>
             <body>
                 $letterhead
                 $kpiSection
 
                 <div style="padding: 8px; border-radius: 6px; text-align: center; font-weight: bold; font-size: 11px; margin-bottom: 10px; background: ${if (isBalanced) "#ECFDF5; color: #065F46; border: 1px solid #A7F3D0;" else "#FEF2F2; color: #991B1B; border: 1px solid #FECACA;"}">
-                    ${if (isBalanced) "حالة الميزان: متوازن محاسبياً 100% (مجموع المدين يطابق مجموع الدائن تماماً) ✓" else "حالة الميزان: يوجد فارق غير متوازن قدره ${currencyFormat.format(Math.abs(totalDebit - totalCredit))} $currencySymbol ⚠"}
+                    ${if (isBalanced) AppStrings.tr(isEnglish, "حالة الميزان: متوازن محاسبياً 100% (مجموع المدين يطابق مجموع الدائن تماماً) ✓", "Trial Balance Status: 100% Balanced (Total Debit matches Total Credit) ✓") else AppStrings.tr(isEnglish, "حالة الميزان: يوجد فارق غير متوازن قدره ${currencyFormat.format(Math.abs(totalDebit - totalCredit))} $currencySymbol ⚠", "Trial Balance Status: Unbalanced difference of ${currencyFormat.format(Math.abs(totalDebit - totalCredit))} $currencySymbol ⚠")}
                 </div>
 
                 <table class="data-table">
                     <thead>
                         <tr>
                             <th>#</th>
-                            <th>اسم الحساب</th>
-                            <th>التصنيف</th>
-                            <th>مجموع مدين</th>
-                            <th>مجموع دائن</th>
-                            <th>صافي مدين</th>
-                            <th>صافي دائن</th>
-                            <th>الحالة</th>
+                            <th>${AppStrings.tr(isEnglish, "اسم الحساب", "Account Name")}</th>
+                            <th>${AppStrings.tr(isEnglish, "التصنيف", "Category")}</th>
+                            <th>${AppStrings.tr(isEnglish, "مجموع مدين", "Total Debit")}</th>
+                            <th>${AppStrings.tr(isEnglish, "مجموع دائن", "Total Credit")}</th>
+                            <th>${AppStrings.tr(isEnglish, "صافي مدين", "Net Debit")}</th>
+                            <th>${AppStrings.tr(isEnglish, "صافي دائن", "Net Credit")}</th>
+                            <th>${AppStrings.tr(isEnglish, "الحالة", "Status")}</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -1203,16 +1405,16 @@ object PdfExportHelper {
                     </tbody>
                     <tfoot>
                         <tr>
-                            <td colspan="3" style="text-align: right;">الإجمالي العام المتطابق:</td>
+                            <td colspan="3" style="text-align: $nameAlign;">${AppStrings.tr(isEnglish, "الإجمالي العام المتطابق:", "Matched Grand Total:")}</td>
                             <td class="debit">${currencyFormat.format(totalDebit)}</td>
                             <td class="credit">${currencyFormat.format(totalCredit)}</td>
-                            <td colspan="2" style="font-weight: bold;">${if (isBalanced) "متوازن 0.00 ✓" else "${currencyFormat.format(Math.abs(totalDebit - totalCredit))}"}</td>
+                            <td colspan="2" style="font-weight: bold;">${if (isBalanced) AppStrings.tr(isEnglish, "متوازن 0.00 ✓", "Balanced 0.00 ✓") else currencyFormat.format(Math.abs(totalDebit - totalCredit))}</td>
                             <td>-</td>
                         </tr>
                     </tfoot>
                 </table>
 
-                ${buildFooterHtml(companyProfile)}
+                ${buildFooterHtml(companyProfile, isEnglish)}
             </body>
             </html>
         """.trimIndent()
@@ -1221,7 +1423,8 @@ object PdfExportHelper {
     internal fun buildStructuredChatReportHtml(
         payload: com.example.ai.ChatReportPayload,
         companyProfile: CompanyProfile = CompanyProfile(),
-        logoDataUri: String? = null
+        logoDataUri: String? = null,
+        isEnglish: Boolean = false
     ): String {
         val kpiHtml = if (payload.kpis.isNotEmpty()) {
             val cards = payload.kpis.joinToString("\n") { kpi ->
@@ -1250,7 +1453,7 @@ object PdfExportHelper {
         val tableHtml = if (payload.columns.isNotEmpty()) {
             val headers = payload.columns.joinToString("") { "<th>${escapeHtml(it)}</th>" }
             val bodyRows = if (payload.rows.isEmpty()) {
-                "<tr><td colspan=\"${payload.columns.size}\" style=\"text-align:center;color:#666;\">لا توجد صفوف مطابقة للفلتر المحدد.</td></tr>"
+                "<tr><td colspan=\"${payload.columns.size}\" style=\"text-align:center;color:#666;\">${AppStrings.tr(isEnglish, "لا توجد صفوف مطابقة للفلتر المحدد.", "No matching records found.")}</td></tr>"
             } else {
                 payload.rows.joinToString("\n") { row ->
                     val rowClass = when (row.tone) {
@@ -1269,7 +1472,7 @@ object PdfExportHelper {
             } else ""
 
             """
-            <div class="section-title">الجدول التفصيلي (${payload.totalRowCount} سجل)</div>
+            <div class="section-title">${AppStrings.tr(isEnglish, "الجدول التفصيلي (${payload.totalRowCount} سجل)", "Detailed Ledger Table (${payload.totalRowCount} records)")}</div>
             <table class="data-table">
                 <thead><tr>$headers</tr></thead>
                 <tbody>$bodyRows</tbody>
@@ -1283,7 +1486,7 @@ object PdfExportHelper {
                 val barColor = if (item.isWarning) "#DC2626" else "#0D6B42"
                 val pct = String.format(Locale.ENGLISH, "%.1f", item.sharePercent)
                 val budgetInfo = if (!item.budgetLimitFormatted.isNullOrBlank() && item.budgetUsagePercent != null) {
-                    "حد الميزانية: ${escapeHtml(item.budgetLimitFormatted)} (${String.format(Locale.ENGLISH, "%.0f", item.budgetUsagePercent)}%)"
+                    "${AppStrings.tr(isEnglish, "حد الميزانية:", "Budget Limit:")} ${escapeHtml(item.budgetLimitFormatted)} (${String.format(Locale.ENGLISH, "%.0f", item.budgetUsagePercent)}%)"
                 } else {
                     "-"
                 }
@@ -1305,15 +1508,15 @@ object PdfExportHelper {
                 """.trimIndent()
             }
             """
-            <div class="section-title">${escapeHtml(payload.breakdownTitle ?: "التفصيل والتوزيع التحليلي")}</div>
+            <div class="section-title">${escapeHtml(payload.breakdownTitle ?: AppStrings.tr(isEnglish, "التفصيل والتوزيع التحليلي", "Analytical Breakdown"))}</div>
             <table class="data-table">
                 <thead>
                     <tr>
-                        <th>البند / الفئة</th>
-                        <th style="text-align:center;">العدد</th>
-                        <th>الإجمالي</th>
-                        <th>النسبة</th>
-                        <th>مؤشر الميزانية</th>
+                        <th>${AppStrings.tr(isEnglish, "البند / الفئة", "Category / Item")}</th>
+                        <th style="text-align:center;">${AppStrings.tr(isEnglish, "العدد", "Count")}</th>
+                        <th>${AppStrings.tr(isEnglish, "الإجمالي", "Total")}</th>
+                        <th>${AppStrings.tr(isEnglish, "النسبة", "Share")}</th>
+                        <th>${AppStrings.tr(isEnglish, "مؤشر الميزانية", "Budget Status")}</th>
                     </tr>
                 </thead>
                 <tbody>$bRows</tbody>
@@ -1325,34 +1528,37 @@ object PdfExportHelper {
             val items = payload.highlights.joinToString("\n") { h -> "<li>${escapeHtml(h)}</li>" }
             """
             <div class="highlights-box">
-                <div class="section-title" style="margin-top:0;">مؤشرات وتنبيهات التقرير</div>
+                <div class="section-title" style="margin-top:0;">${AppStrings.tr(isEnglish, "مؤشرات وتنبيهات التقرير", "Report Highlights & Insights")}</div>
                 <ul>$items</ul>
             </div>
             """.trimIndent()
         } else ""
 
         val filterPills = buildList {
-            add("الفترة: ${payload.dateRangeLabel}")
-            payload.partyName?.let { add("الطرف: $it") }
-            payload.cashBoxName?.let { add("الصندوق: $it") }
-            payload.warehouseName?.let { add("المخزن: $it") }
-            payload.categoryFilter?.let { add("التصنيف: $it") }
+            add("${AppStrings.tr(isEnglish, "الفترة:", "Period:")} ${payload.dateRangeLabel}")
+            payload.partyName?.let { add("${AppStrings.tr(isEnglish, "الطرف:", "Party:")} $it") }
+            payload.cashBoxName?.let { add("${AppStrings.tr(isEnglish, "الصندوق:", "Cash Box:")} $it") }
+            payload.warehouseName?.let { add("${AppStrings.tr(isEnglish, "المخزن:", "Warehouse:")} $it") }
+            payload.categoryFilter?.let { add("${AppStrings.tr(isEnglish, "التصنيف:", "Category:")} $it") }
+            payload.referenceFilter?.let { add("${AppStrings.referenceColumnHeader(isEnglish)}: $it") }
         }.joinToString(" ") { "<span class=\"filter-pill\">${escapeHtml(it)}</span>" }
 
         val letterhead = buildLetterheadHtml(
             profile = companyProfile,
             logoDataUri = logoDataUri,
             reportTitle = payload.title,
-            reportSubtitle = "${payload.subtitle} • تاريخ الإصدار: ${dateFormat.format(Date(payload.generatedAtMillis))}",
-            filterPillsHtml = filterPills
+            reportSubtitle = "${payload.subtitle} • ${AppStrings.tr(isEnglish, "تاريخ الإصدار:", "Issued:")} ${dateFormat.format(Date(payload.generatedAtMillis))}",
+            filterPillsHtml = filterPills,
+            isEnglish = isEnglish
         )
+        val dirAttr = if (isEnglish) "dir=\"ltr\" lang=\"en\"" else "dir=\"rtl\" lang=\"ar\""
 
         return """
             <!DOCTYPE html>
-            <html dir="rtl" lang="ar">
+            <html $dirAttr>
             <head>
                 <meta charset="utf-8">
-                <style>${sharedReportCss()}</style>
+                <style>${sharedReportCss(isEnglish)}</style>
             </head>
             <body>
                 $letterhead
@@ -1360,7 +1566,7 @@ object PdfExportHelper {
                 $tableHtml
                 $breakdownHtml
                 $highlightsHtml
-                ${buildFooterHtml(companyProfile)}
+                ${buildFooterHtml(companyProfile, isEnglish)}
             </body>
             </html>
         """.trimIndent()

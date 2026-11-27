@@ -59,6 +59,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.AccountCategory
 import com.example.data.model.TrialBalanceRow
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
+import com.example.localization.displayTitle
 import com.example.ui.viewmodel.AccountingViewModel
 import java.text.DecimalFormat
 
@@ -70,6 +73,7 @@ fun FinancialStatementsView(
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
+    val isEnglish = LocalIsEnglish.current
 
     val trialBalance by viewModel.trialBalance.collectAsStateWithLifecycle()
     val financialSummary by viewModel.financialStatementSummary.collectAsStateWithLifecycle()
@@ -111,7 +115,7 @@ fun FinancialStatementsView(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "القوائم المالية والمركز المالي (P&L)",
+                            text = AppStrings.tr(isEnglish, "القوائم المالية والمركز المالي (P&L)", "Financial Statements & Position (P&L)"),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -122,7 +126,7 @@ fun FinancialStatementsView(
                         ) {
                             Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("تحديث", fontSize = 11.sp)
+                            Text(AppStrings.tr(isEnglish, "تحديث", "Refresh"), fontSize = 11.sp)
                         }
                     }
 
@@ -132,13 +136,13 @@ fun FinancialStatementsView(
                         val summ = financialSummary!!
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             KpiTile(
-                                title = "إجمالي الأصول",
+                                title = AppStrings.tr(isEnglish, "إجمالي الأصول", "Total Assets"),
                                 value = "${decimalFormat.format(summ.totalAssets)} $currencySymbol",
                                 color = Color(0xFF10B981),
                                 modifier = Modifier.weight(1f)
                             )
                             KpiTile(
-                                title = "الخصوم والالتزامات",
+                                title = AppStrings.tr(isEnglish, "الخصوم والالتزامات", "Liabilities"),
                                 value = "${decimalFormat.format(summ.totalLiabilities)} $currencySymbol",
                                 color = Color(0xFFEF4444),
                                 modifier = Modifier.weight(1f)
@@ -149,13 +153,13 @@ fun FinancialStatementsView(
 
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             KpiTile(
-                                title = "رأس المال العامل",
+                                title = AppStrings.tr(isEnglish, "رأس المال العامل", "Working Capital"),
                                 value = "${decimalFormat.format(summ.workingCapital)} $currencySymbol",
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.weight(1f)
                             )
                             KpiTile(
-                                title = "صافي الربح التشغيلي",
+                                title = AppStrings.tr(isEnglish, "صافي الربح التشغيلي", "Net Operating Profit"),
                                 value = "${decimalFormat.format(summ.netProfit)} $currencySymbol",
                                 color = if (summ.netProfit >= 0) Color(0xFF10B981) else Color(0xFFEF4444),
                                 modifier = Modifier.weight(1f)
@@ -166,13 +170,13 @@ fun FinancialStatementsView(
 
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             KpiTile(
-                                title = "إجمالي الإيرادات",
+                                title = AppStrings.tr(isEnglish, "إجمالي الإيرادات", "Total Revenue"),
                                 value = "${decimalFormat.format(summ.totalRevenue)} $currencySymbol",
                                 color = Color(0xFF059669),
                                 modifier = Modifier.weight(1f)
                             )
                             KpiTile(
-                                title = "المصروفات التشغيلية",
+                                title = AppStrings.tr(isEnglish, "المصروفات التشغيلية", "Operating Expenses"),
                                 value = "${decimalFormat.format(summ.totalExpenses)} $currencySymbol",
                                 color = Color(0xFFDC2626),
                                 modifier = Modifier.weight(1f)
@@ -208,12 +212,12 @@ fun FinancialStatementsView(
                             Spacer(modifier = Modifier.width(8.dp))
                             Column {
                                 Text(
-                                    text = "مدقق الذكاء الاصطناعي والمطابقة (Audit Engine)",
+                                    text = AppStrings.tr(isEnglish, "مدقق الذكاء الاصطناعي والمطابقة (Audit Engine)", "AI Audit & Reconciliation Engine"),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "فحص تلقائي للصناديق المكشوفة، تكرار العمليات، وتوازن القيود",
+                                    text = AppStrings.tr(isEnglish, "فحص تلقائي للصناديق المكشوفة، تكرار العمليات، وتوازن القيود", "Automatic check for overdraft cash boxes, duplicates, and balanced entries"),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -232,9 +236,9 @@ fun FinancialStatementsView(
                         if (isAuditing) {
                             CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("جاري الفحص المالي...")
+                            Text(AppStrings.tr(isEnglish, "جاري الفحص المالي...", "Running financial audit..."))
                         } else {
-                            Text("تشغيل التدقيق المالي الشامل الآن 🔍", fontWeight = FontWeight.Bold)
+                            Text(AppStrings.tr(isEnglish, "تشغيل التدقيق المالي الشامل الآن 🔍", "Run Full Financial Audit Now 🔍"), fontWeight = FontWeight.Bold)
                         }
                     }
 
@@ -252,7 +256,19 @@ fun FinancialStatementsView(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = if (report.isBalanced) "دفتر اليومية متوازن (${decimalFormat.format(report.totalDebit)} $currencySymbol)" else "يوجد فارق غير متوازن قدره ${decimalFormat.format(report.debitCreditDifference)} $currencySymbol",
+                                text = if (report.isBalanced) {
+                                    AppStrings.tr(
+                                        isEnglish,
+                                        "دفتر اليومية متوازن (${decimalFormat.format(report.totalDebit)} $currencySymbol)",
+                                        "General Journal is balanced (${decimalFormat.format(report.totalDebit)} $currencySymbol)"
+                                    )
+                                } else {
+                                    AppStrings.tr(
+                                        isEnglish,
+                                        "يوجد فارق غير متوازن قدره ${decimalFormat.format(report.debitCreditDifference)} $currencySymbol",
+                                        "Unbalanced difference detected: ${decimalFormat.format(report.debitCreditDifference)} $currencySymbol"
+                                    )
+                                },
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold
                             )
@@ -260,14 +276,14 @@ fun FinancialStatementsView(
 
                         if (report.anomalies.isEmpty()) {
                             Text(
-                                text = "🎉 ممتاز! لا توجد أي أخطاء أو شذوذ حسابي أو صناديق مكشوفة.",
+                                text = AppStrings.tr(isEnglish, "🎉 ممتاز! لا توجد أي أخطاء أو شذوذ حسابي أو صناديق مكشوفة.", "🎉 Excellent! No accounting anomalies or negative cash boxes found."),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color(0xFF10B981),
                                 modifier = Modifier.padding(top = 6.dp)
                             )
                         } else {
                             Text(
-                                text = "⚠️ تم اكتشاف (${report.anomalies.size}) ملاحظة محاسبية:",
+                                text = AppStrings.tr(isEnglish, "⚠️ تم اكتشاف (${report.anomalies.size}) ملاحظة محاسبية:", "⚠️ Detected (${report.anomalies.size}) accounting notice(s):"),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = Color(0xFFEF4444),
@@ -284,7 +300,7 @@ fun FinancialStatementsView(
                                     ) {
                                         Column(modifier = Modifier.padding(8.dp)) {
                                             Text(
-                                                text = "• ${anomaly.title} [${anomaly.severity.titleAr}]",
+                                                text = "• ${anomaly.title} [${anomaly.severity.displayTitle(isEnglish)}]",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Bold,
                                                 color = Color(0xFFDC2626)
@@ -296,7 +312,7 @@ fun FinancialStatementsView(
                                             )
                                             if (anomaly.suggestedFix.isNotBlank()) {
                                                 Text(
-                                                    text = "💡 الحل: ${anomaly.suggestedFix}",
+                                                    text = AppStrings.tr(isEnglish, "💡 الحل: ${anomaly.suggestedFix}", "💡 Fix: ${anomaly.suggestedFix}"),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = MaterialTheme.colorScheme.primary,
                                                     fontSize = 10.sp
@@ -326,14 +342,14 @@ fun FinancialStatementsView(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "ميزان المراجعة العام (General Trial Balance)",
+                                text = AppStrings.tr(isEnglish, "ميزان المراجعة العام (General Trial Balance)", "General Trial Balance"),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "تجميع كافة حسابات الأصول والخصوم والمصروفات والإيرادات",
+                                text = AppStrings.tr(isEnglish, "تجميع كافة حسابات الأصول والخصوم والمصروفات والإيرادات", "Aggregation of Assets, Liabilities, Revenue & Expenses"),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -346,7 +362,7 @@ fun FinancialStatementsView(
                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                         ) {
                             Text(
-                                text = if (isBalanced) "متوازن 100% ✓" else "غير متوازن ⚠",
+                                text = if (isBalanced) AppStrings.tr(isEnglish, "متوازن 100% ✓", "Balanced 100% ✓") else AppStrings.tr(isEnglish, "غير متوازن ⚠", "Unbalanced ⚠"),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = if (isBalanced) Color(0xFF059669) else Color(0xFFDC2626)
@@ -373,11 +389,11 @@ fun FinancialStatementsView(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text("#", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.width(34.dp).padding(vertical = 8.dp))
-                            Text("اسم الحساب", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(150.dp).padding(horizontal = 6.dp, vertical = 8.dp))
-                            Text("التصنيف", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(108.dp).padding(horizontal = 6.dp, vertical = 8.dp))
-                            Text("مجموع مدين", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.width(96.dp).padding(horizontal = 6.dp, vertical = 8.dp))
-                            Text("مجموع دائن", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.width(96.dp).padding(horizontal = 6.dp, vertical = 8.dp))
-                            Text("صافي الرصيد", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.width(114.dp).padding(horizontal = 6.dp, vertical = 8.dp))
+                            Text(AppStrings.tr(isEnglish, "اسم الحساب", "Account Name"), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(150.dp).padding(horizontal = 6.dp, vertical = 8.dp))
+                            Text(AppStrings.tr(isEnglish, "التصنيف", "Category"), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(108.dp).padding(horizontal = 6.dp, vertical = 8.dp))
+                            Text(AppStrings.tr(isEnglish, "مجموع مدين", "Total Debit"), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.width(96.dp).padding(horizontal = 6.dp, vertical = 8.dp))
+                            Text(AppStrings.tr(isEnglish, "مجموع دائن", "Total Credit"), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.width(96.dp).padding(horizontal = 6.dp, vertical = 8.dp))
+                            Text(AppStrings.tr(isEnglish, "صافي الرصيد", "Net Balance"), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.width(114.dp).padding(horizontal = 6.dp, vertical = 8.dp))
                         }
 
                         if (trialBalance.isEmpty()) {
@@ -388,7 +404,7 @@ fun FinancialStatementsView(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = "لا توجد حركات مسجلة لتوليد ميزان المراجعة بعد.",
+                                    text = AppStrings.tr(isEnglish, "لا توجد حركات مسجلة لتوليد ميزان المراجعة بعد.", "No recorded transactions to build the trial balance yet."),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -397,8 +413,8 @@ fun FinancialStatementsView(
                             trialBalance.forEachIndexed { idx, row ->
                                 val bg = if (idx % 2 == 0) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f)
                                 val netText = when {
-                                    row.netDebit > 0 -> "${decimalFormat.format(row.netDebit)} مدين"
-                                    row.netCredit > 0 -> "${decimalFormat.format(row.netCredit)} دائن"
+                                    row.netDebit > 0 -> "${decimalFormat.format(row.netDebit)} ${AppStrings.tr(isEnglish, "مدين", "Dr")}"
+                                    row.netCredit > 0 -> "${decimalFormat.format(row.netCredit)} ${AppStrings.tr(isEnglish, "دائن", "Cr")}"
                                     else -> "0.00"
                                 }
                                 Row(
@@ -407,7 +423,7 @@ fun FinancialStatementsView(
                                 ) {
                                     Text("${idx + 1}", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline, textAlign = TextAlign.Center, modifier = Modifier.width(34.dp).padding(vertical = 7.dp))
                                     Text(row.accountName, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(150.dp).padding(horizontal = 6.dp, vertical = 7.dp))
-                                    Text(row.category.titleAr, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(108.dp).padding(horizontal = 6.dp, vertical = 7.dp))
+                                    Text(row.category.displayTitle(isEnglish), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(108.dp).padding(horizontal = 6.dp, vertical = 7.dp))
                                     Text(if (row.totalDebit > 0) decimalFormat.format(row.totalDebit) else "-", fontSize = 11.sp, color = Color(0xFF10B981), textAlign = TextAlign.End, modifier = Modifier.width(96.dp).padding(horizontal = 6.dp, vertical = 7.dp))
                                     Text(if (row.totalCredit > 0) decimalFormat.format(row.totalCredit) else "-", fontSize = 11.sp, color = Color(0xFFEF4444), textAlign = TextAlign.End, modifier = Modifier.width(96.dp).padding(horizontal = 6.dp, vertical = 7.dp))
                                     Text(
@@ -427,7 +443,7 @@ fun FinancialStatementsView(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "الإجمالي المتطابق (${trialBalance.size} حساب):",
+                                    text = AppStrings.tr(isEnglish, "الإجمالي المتطابق (${trialBalance.size} حساب):", "Matched Total (${trialBalance.size} accounts):"),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = com.example.ui.theme.PrimaryGreen,
@@ -436,7 +452,7 @@ fun FinancialStatementsView(
                                 Text(decimalFormat.format(totalDebit), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF10B981), textAlign = TextAlign.End, modifier = Modifier.width(96.dp).padding(horizontal = 6.dp, vertical = 8.dp))
                                 Text(decimalFormat.format(totalCredit), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFEF4444), textAlign = TextAlign.End, modifier = Modifier.width(96.dp).padding(horizontal = 6.dp, vertical = 8.dp))
                                 Text(
-                                    text = if (isBalanced) "متوازن 0.00 ✓" else decimalFormat.format(Math.abs(totalDebit - totalCredit)),
+                                    text = if (isBalanced) AppStrings.tr(isEnglish, "متوازن 0.00 ✓", "Balanced 0.00 ✓") else decimalFormat.format(Math.abs(totalDebit - totalCredit)),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isBalanced) Color(0xFF10B981) else Color(0xFFEF4444),
@@ -462,7 +478,8 @@ fun FinancialStatementsView(
                                         context = context,
                                         trialBalance = trialBalance,
                                         summary = financialSummary,
-                                        currencySymbol = currencySymbol
+                                        currencySymbol = currencySymbol,
+                                        isEnglish = isEnglish
                                     )
                                     if (file != null) {
                                         com.example.export.ExcelExportHelper.shareFile(context, file)
@@ -473,7 +490,7 @@ fun FinancialStatementsView(
                             ) {
                                 Icon(Icons.Default.TableChart, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("تصدير إكسل (CSV)", fontSize = 11.sp)
+                                Text(AppStrings.tr(isEnglish, "تصدير إكسل (CSV)", "Export Excel (CSV)"), fontSize = 11.sp)
                             }
 
                             OutlinedButton(
@@ -483,7 +500,8 @@ fun FinancialStatementsView(
                                             activity = activity,
                                             trialBalance = trialBalance,
                                             summary = financialSummary,
-                                            currencySymbol = currencySymbol
+                                            currencySymbol = currencySymbol,
+                                            isEnglish = isEnglish
                                         )
                                     }
                                 },
@@ -491,7 +509,7 @@ fun FinancialStatementsView(
                             ) {
                                 Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("طباعة PDF رسمي", fontSize = 11.sp)
+                                Text(AppStrings.tr(isEnglish, "طباعة PDF رسمي", "Print Official PDF"), fontSize = 11.sp)
                             }
                         }
                     }
@@ -510,13 +528,21 @@ fun FinancialStatementsView(
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Text(
-                            text = "سجل قيود اليومية المزدوجة (${journalEntriesWithLines.size} قيد)",
+                            text = AppStrings.tr(
+                                isEnglish,
+                                "سجل قيود اليومية المزدوجة (${journalEntriesWithLines.size} قيد)",
+                                "Double-Entry Journal Ledger (${journalEntriesWithLines.size} entries)"
+                            ),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = com.example.ui.theme.PrimaryGreen
                         )
                         Text(
-                            text = "عرض تفصيلي مضغوط لكل قيد محاسبي وطرفيه المدين والدائن",
+                            text = AppStrings.tr(
+                                isEnglish,
+                                "عرض تفصيلي مضغوط لكل قيد محاسبي وطرفيه المدين والدائن",
+                                "Compact breakdown of each accounting journal entry with debit and credit sides"
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -537,19 +563,19 @@ fun FinancialStatementsView(
                                 ),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("رقم القيد", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(86.dp).padding(horizontal = 6.dp, vertical = 8.dp))
-                                Text("التاريخ", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(104.dp).padding(horizontal = 6.dp, vertical = 8.dp))
-                                Text("الحساب المدين", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(124.dp).padding(horizontal = 6.dp, vertical = 8.dp))
-                                Text("الحساب الدائن", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(124.dp).padding(horizontal = 6.dp, vertical = 8.dp))
-                                Text("البيان", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(156.dp).padding(horizontal = 6.dp, vertical = 8.dp))
-                                Text("المبلغ", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.width(90.dp).padding(horizontal = 6.dp, vertical = 8.dp))
-                                Text("التوازن", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.width(62.dp).padding(horizontal = 4.dp, vertical = 8.dp))
+                                Text(AppStrings.tr(isEnglish, "رقم القيد", "Entry #"), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(86.dp).padding(horizontal = 6.dp, vertical = 8.dp))
+                                Text(AppStrings.tr(isEnglish, "التاريخ", "Date"), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(104.dp).padding(horizontal = 6.dp, vertical = 8.dp))
+                                Text(AppStrings.tr(isEnglish, "الحساب المدين", "Debit Account"), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(124.dp).padding(horizontal = 6.dp, vertical = 8.dp))
+                                Text(AppStrings.tr(isEnglish, "الحساب الدائن", "Credit Account"), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(124.dp).padding(horizontal = 6.dp, vertical = 8.dp))
+                                Text(AppStrings.tr(isEnglish, "البيان", "Description"), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(156.dp).padding(horizontal = 6.dp, vertical = 8.dp))
+                                Text(AppStrings.tr(isEnglish, "المبلغ", "Amount"), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.width(90.dp).padding(horizontal = 6.dp, vertical = 8.dp))
+                                Text(AppStrings.tr(isEnglish, "التوازن", "Status"), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.width(62.dp).padding(horizontal = 4.dp, vertical = 8.dp))
                             }
 
                             journalEntriesWithLines.forEachIndexed { idx, jwl ->
                                 val bg = if (idx % 2 == 0) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f)
-                                val debitAccs = jwl.lines.filter { it.debit > 0 }.joinToString("، ") { it.accountName }.ifBlank { "-" }
-                                val creditAccs = jwl.lines.filter { it.credit > 0 }.joinToString("، ") { it.accountName }.ifBlank { "-" }
+                                val debitAccs = jwl.lines.filter { it.debit > 0 }.joinToString(if (isEnglish) ", " else "، ") { it.accountName }.ifBlank { "-" }
+                                val creditAccs = jwl.lines.filter { it.credit > 0 }.joinToString(if (isEnglish) ", " else "، ") { it.accountName }.ifBlank { "-" }
                                 val jCurr = jwl.entry.currency.ifBlank { currencySymbol }
 
                                 Row(
@@ -563,7 +589,7 @@ fun FinancialStatementsView(
                                     Text(jwl.entry.description, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(156.dp).padding(horizontal = 6.dp, vertical = 7.dp))
                                     Text("${decimalFormat.format(jwl.totalDebit)} $jCurr", fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.width(90.dp).padding(horizontal = 6.dp, vertical = 7.dp))
                                     Text(
-                                        text = if (jwl.isBalanced) "متزن ✓" else "فارق!",
+                                        text = if (jwl.isBalanced) AppStrings.tr(isEnglish, "متزن ✓", "OK ✓") else AppStrings.tr(isEnglish, "فارق!", "Diff!"),
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = if (jwl.isBalanced) Color(0xFF10B981) else Color(0xFFEF4444),
@@ -613,6 +639,7 @@ fun TrialBalanceItemRow(
     decimalFormat: DecimalFormat,
     currencySymbol: String
 ) {
+    val isEnglish = LocalIsEnglish.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -623,7 +650,7 @@ fun TrialBalanceItemRow(
         Column(modifier = Modifier.weight(2f)) {
             Text(text = row.accountName, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
             Text(
-                text = row.category.titleAr,
+                text = row.category.displayTitle(isEnglish),
                 style = MaterialTheme.typography.labelSmall,
                 fontSize = 10.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
@@ -642,7 +669,7 @@ fun TrialBalanceItemRow(
             modifier = Modifier.weight(1.1f)
         )
 
-        val netText = if (row.netDebit > 0) "${decimalFormat.format(row.netDebit)} (مدين)" else if (row.netCredit > 0) "${decimalFormat.format(row.netCredit)} (دائن)" else "0.00"
+        val netText = if (row.netDebit > 0) "${decimalFormat.format(row.netDebit)} (${AppStrings.tr(isEnglish, "مدين", "Dr")})" else if (row.netCredit > 0) "${decimalFormat.format(row.netCredit)} (${AppStrings.tr(isEnglish, "دائن", "Cr")})" else "0.00"
         Text(
             text = netText,
             style = MaterialTheme.typography.bodySmall,

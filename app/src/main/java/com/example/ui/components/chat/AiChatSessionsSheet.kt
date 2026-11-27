@@ -54,6 +54,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.AiChatSessionEntity
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.components.common.ModernSearchFilterBar
 import com.example.ui.theme.MoneyGold
 import com.example.ui.theme.PrimaryGreen
@@ -73,13 +75,16 @@ fun AiChatSessionsSheet(
     onDeleteSession: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var searchQuery by remember { mutableStateOf("") }
     var sessionToRename by remember { mutableStateOf<AiChatSessionEntity?>(null) }
     var renameInput by remember { mutableStateOf("") }
     var sessionToDelete by remember { mutableStateOf<AiChatSessionEntity?>(null) }
 
-    val dateFormatter = remember { SimpleDateFormat("dd MMM • hh:mm a", Locale.forLanguageTag("ar")) }
+    val dateFormatter = remember(isEnglish) {
+        SimpleDateFormat("dd MMM • hh:mm a", if (isEnglish) Locale.ENGLISH else Locale.forLanguageTag("ar"))
+    }
 
     val filteredSessions = remember(sessions, searchQuery) {
         if (searchQuery.isBlank()) sessions
@@ -125,12 +130,12 @@ fun AiChatSessionsSheet(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "سجل المحادثات السابقة",
+                            text = AppStrings.tr(isEnglish, "سجل المحادثات السابقة", "Chat History"),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "${sessions.size} محادثة محفوظة محلياً",
+                            text = AppStrings.tr(isEnglish, "${sessions.size} محادثة محفوظة محلياً", "${sessions.size} locally saved chats"),
                             fontSize = 11.5.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -155,7 +160,7 @@ fun AiChatSessionsSheet(
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("دردشة جديدة", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(AppStrings.tr(isEnglish, "دردشة جديدة", "New Chat"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -164,7 +169,7 @@ fun AiChatSessionsSheet(
                 ModernSearchFilterBar(
                     query = searchQuery,
                     onQueryChange = { searchQuery = it },
-                    placeholder = "ابحث في عناوين ورسائل المحادثات...",
+                    placeholder = AppStrings.tr(isEnglish, "ابحث في عناوين ورسائل المحادثات...", "Search chat titles & messages..."),
                     searchTestTag = "chat_history_search_input"
                 )
             }
@@ -181,7 +186,11 @@ fun AiChatSessionsSheet(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = if (searchQuery.isNotBlank()) "لا توجد محادثات مطابقة للبحث" else "لا توجد محادثات سابقة بعد",
+                        text = if (searchQuery.isNotBlank()) {
+                            AppStrings.tr(isEnglish, "لا توجد محادثات مطابقة للبحث", "No matching chats found")
+                        } else {
+                            AppStrings.tr(isEnglish, "لا توجد محادثات سابقة بعد", "No previous chats yet")
+                        },
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp
                     )
@@ -198,7 +207,7 @@ fun AiChatSessionsSheet(
                     if (pinnedSessions.isNotEmpty()) {
                         item(key = "header_pinned") {
                             Text(
-                                text = "المحادثات المثبتة (${pinnedSessions.size})",
+                                text = AppStrings.tr(isEnglish, "المحادثات المثبتة (${pinnedSessions.size})", "Pinned Chats (${pinnedSessions.size})"),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MoneyGold,
@@ -225,7 +234,7 @@ fun AiChatSessionsSheet(
                         if (regularSessions.isNotEmpty()) {
                             item(key = "header_recent") {
                                 Text(
-                                    text = "المحادثات السابقة (${regularSessions.size})",
+                                    text = AppStrings.tr(isEnglish, "المحادثات السابقة (${regularSessions.size})", "Recent Chats (${regularSessions.size})"),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -259,12 +268,12 @@ fun AiChatSessionsSheet(
     sessionToRename?.let { target ->
         AlertDialog(
             onDismissRequest = { sessionToRename = null },
-            title = { Text("تعديل عنوان المحادثة") },
+            title = { Text(AppStrings.tr(isEnglish, "تعديل عنوان المحادثة", "Rename Chat")) },
             text = {
                 OutlinedTextField(
                     value = renameInput,
                     onValueChange = { renameInput = it },
-                    label = { Text("عنوان المحادثة") },
+                    label = { Text(AppStrings.tr(isEnglish, "عنوان المحادثة", "Chat Title")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -277,11 +286,11 @@ fun AiChatSessionsSheet(
                     },
                     enabled = renameInput.isNotBlank()
                 ) {
-                    Text("حفظ")
+                    Text(AppStrings.tr(isEnglish, "حفظ", "Save"))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { sessionToRename = null }) { Text("إلغاء") }
+                TextButton(onClick = { sessionToRename = null }) { Text(AppStrings.tr(isEnglish, "إلغاء", "Cancel")) }
             }
         )
     }
@@ -289,8 +298,16 @@ fun AiChatSessionsSheet(
     sessionToDelete?.let { target ->
         AlertDialog(
             onDismissRequest = { sessionToDelete = null },
-            title = { Text("حذف المحادثة") },
-            text = { Text("هل تريد حذف المحادثة \"${target.title}\" بالكامل؟") },
+            title = { Text(AppStrings.tr(isEnglish, "حذف المحادثة", "Delete Chat")) },
+            text = {
+                Text(
+                    AppStrings.tr(
+                        isEnglish,
+                        "هل تريد حذف المحادثة \"${target.title}\" بالكامل؟",
+                        "Delete the entire chat \"${target.title}\"?"
+                    )
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -299,11 +316,11 @@ fun AiChatSessionsSheet(
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 ) {
-                    Text("حذف")
+                    Text(AppStrings.tr(isEnglish, "حذف", "Delete"))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { sessionToDelete = null }) { Text("إلغاء") }
+                TextButton(onClick = { sessionToDelete = null }) { Text(AppStrings.tr(isEnglish, "إلغاء", "Cancel")) }
             }
         )
     }
@@ -319,6 +336,7 @@ private fun SessionSheetRow(
     onRename: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -378,7 +396,7 @@ private fun SessionSheetRow(
                             shape = RoundedCornerShape(6.dp)
                         ) {
                             Text(
-                                text = "نشطة",
+                                text = AppStrings.tr(isEnglish, "نشطة", "Active"),
                                 fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = PrimaryGreen,
@@ -401,7 +419,11 @@ private fun SessionSheetRow(
 
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "${session.messageCount} رسالة • ${dateFormatter.format(Date(session.updatedAt))}",
+                    text = AppStrings.tr(
+                        isEnglish,
+                        "${session.messageCount} رسالة • ${dateFormatter.format(Date(session.updatedAt))}",
+                        "${session.messageCount} msgs • ${dateFormatter.format(Date(session.updatedAt))}"
+                    ),
                     fontSize = 10.sp,
                     color = MaterialTheme.colorScheme.outline
                 )
@@ -413,7 +435,7 @@ private fun SessionSheetRow(
             ) {
                 Icon(
                     imageVector = Icons.Default.PushPin,
-                    contentDescription = if (session.isPinned) "إلغاء التثبيت" else "تثبيت المحادثة",
+                    contentDescription = if (session.isPinned) AppStrings.tr(isEnglish, "إلغاء التثبيت", "Unpin") else AppStrings.tr(isEnglish, "تثبيت المحادثة", "Pin Chat"),
                     tint = if (session.isPinned) MoneyGold else MaterialTheme.colorScheme.outline,
                     modifier = Modifier.size(18.dp)
                 )
@@ -425,7 +447,7 @@ private fun SessionSheetRow(
             ) {
                 Icon(
                     imageVector = Icons.Default.Edit,
-                    contentDescription = "تعديل عنوان المحادثة",
+                    contentDescription = AppStrings.tr(isEnglish, "تعديل عنوان المحادثة", "Rename Chat"),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp)
                 )
@@ -439,7 +461,7 @@ private fun SessionSheetRow(
             ) {
                 Icon(
                     imageVector = Icons.Default.DeleteOutline,
-                    contentDescription = "حذف المحادثة",
+                    contentDescription = AppStrings.tr(isEnglish, "حذف المحادثة", "Delete Chat"),
                     tint = MaterialTheme.colorScheme.error,
                     modifier = Modifier.size(19.dp)
                 )

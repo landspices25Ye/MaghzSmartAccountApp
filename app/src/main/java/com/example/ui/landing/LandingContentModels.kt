@@ -236,4 +236,194 @@ object LandingContentRepository {
             answer = "نعم، يمكنك إدارة عدة صناديق بعملات مختلفة مع أسعار الصرف، بالإضافة إلى تتبع المخزون والتحويل بين عدة مستودعات بسهولة."
         )
     )
+
+    private val impactMetricsEn = listOf(
+        LandingMetricItem("10x", "Faster Entry", "Voice & AI Powered"),
+        LandingMetricItem("100%", "Double-Entry Balance", "Automated Audit"),
+        LandingMetricItem("PDF & XLS", "Pro Reports", "One-Tap Export"),
+        LandingMetricItem("AES-256", "Encrypted & Private", "Secure Local Storage")
+    )
+
+    private val demoScenariosEn = listOf(
+        LandingDemoScenario(
+            id = "sale_cash",
+            chipLabel = "Cash Sales Invoice",
+            voiceCommand = "Sold 5 laptops to Al-Noor Co for 12,500 cash",
+            operationType = "Cash Sales Invoice + Stock Deduction",
+            partyOrCategory = "Customer: Al-Noor Trading Co.",
+            cashBoxOrWarehouse = "Main Cash Box • Main Warehouse",
+            amountDisplay = "+ 12,500",
+            debitLine = "Debit: Main Cash Box (12,500)",
+            creditLine = "Credit: Sales Revenue (12,500)",
+            instantImpact = "Deducted 5 units from inventory and calculated gross profit automatically",
+            isPositive = true
+        ),
+        LandingDemoScenario(
+            id = "expense_rent",
+            chipLabel = "Operating Expense",
+            voiceCommand = "Paid office rent 3,000 from Main Cash Box",
+            operationType = "Expense Payment Voucher",
+            partyOrCategory = "Category: Office Rent & Facilities",
+            cashBoxOrWarehouse = "Main Cash Box",
+            amountDisplay = "- 3,000",
+            debitLine = "Debit: Rent Expense (3,000)",
+            creditLine = "Credit: Main Cash Box (3,000)",
+            instantImpact = "Updated monthly rent budget tracker and checked spending threshold",
+            isPositive = false
+        ),
+        LandingDemoScenario(
+            id = "customer_receipt",
+            chipLabel = "Debt Collection",
+            voiceCommand = "Received payment 4,500 from Ahmed to Bank Account",
+            operationType = "Customer Receipt Voucher",
+            partyOrCategory = "Customer: Ahmed Mahmoud",
+            cashBoxOrWarehouse = "Business Bank Account",
+            amountDisplay = "+ 4,500",
+            debitLine = "Debit: Business Bank Account (4,500)",
+            creditLine = "Credit: Accounts Receivable - Ahmed (4,500)",
+            instantImpact = "Reduced customer balance and updated live account statement",
+            isPositive = true
+        )
+    )
+
+    private val bentoFeaturesEn = listOf(
+        LandingBentoFeature(
+            id = "ai_voice",
+            badge = "AI Engine • Gemini",
+            title = "Speak naturally in Arabic or English.. we handle the books",
+            description = "An accounting assistant that understands voice and multi-item text commands in one sentence, learns your business rules, and catches conflicts before saving.",
+            highlights = listOf("Instant Voice Entry", "Batch Processing", "Smart Self-Audit"),
+            icon = Icons.Default.Mic,
+            isWide = true
+        ),
+        LandingBentoFeature(
+            id = "cash_double_entry",
+            badge = "Financial Accuracy",
+            title = "Multi-Cash Boxes & Automated Double-Entry",
+            description = "Manage cash registers and bank accounts, transfer funds, reconcile balances, and generate 100% balanced journal entries behind the scenes.",
+            highlights = listOf("Multi-Currency", "Instant Reconciliation"),
+            icon = Icons.Default.AccountBalanceWallet
+        ),
+        LandingBentoFeature(
+            id = "sales_inventory",
+            badge = "Trade & Stock",
+            title = "Integrated Sales, Purchases & Warehouses",
+            description = "Professional invoices with paper Ref #, multi-warehouse stock tracking, stock transfers, and real-time cost & profit calculation.",
+            highlights = listOf("Stock Movement Logs", "Real-Time Profit"),
+            icon = Icons.Default.Inventory2
+        ),
+        LandingBentoFeature(
+            id = "reports_export",
+            badge = "Reports & Analytics",
+            title = "Financial Statements, Charts & Instant Export",
+            description = "Income statement, balance sheet, vouchers register, and customer/supplier statements with interactive charts and crisp PDF & Excel exports.",
+            highlights = listOf("1-Tap PDF & Excel", "Cash Flow Charts"),
+            icon = Icons.Default.Assessment
+        ),
+        LandingBentoFeature(
+            id = "budgets_alerts",
+            badge = "Planning & Alerts",
+            title = "Expense Budgets & Smart Reminders",
+            description = "Set limits per expense category, monitor your Cash Runway, and receive scheduled collection and payment reminders.",
+            highlights = listOf("Scheduled Reminders", "Financial Health Score"),
+            icon = Icons.Default.NotificationsActive
+        )
+    )
+
+    private val traditionalPainPointsEn = listOf(
+        "Lost paper vouchers and painful searches for old transactions",
+        "Manual calculation errors and cash register mismatches",
+        "Hours wasted preparing customer statements manually",
+        "Complex legacy software requiring an accountant for debits & credits"
+    )
+
+    private val smartAccountantWinsEn = listOf(
+        "3-second voice or text logging with instant archiving and paper Ref # search",
+        "Double-entry engine and internal audit preventing conflicts automatically",
+        "Share-ready customer statements, voucher registers, PDF & Excel in one tap",
+        "Built for business owners in Arabic & English with Gemini AI assistance"
+    )
+
+    private val securityFeaturesEn = listOf(
+        LandingSecurityFeature(
+            title = "100% Private Local Storage",
+            subtitle = "Your ledgers stay on your device in an ultra-fast database that works seamlessly even offline.",
+            icon = Icons.Default.Shield
+        ),
+        LandingSecurityFeature(
+            title = "Biometric Fingerprint & Face Lock",
+            subtitle = "Instant biometric protection on launch and resume so your financial numbers stay private.",
+            icon = Icons.Default.Fingerprint
+        ),
+        LandingSecurityFeature(
+            title = "AES-256 Encrypted Backups",
+            subtitle = "Automated scheduled backups plus passphrase-protected export and restore.",
+            icon = Icons.Default.Backup
+        )
+    )
+
+    private val quickStartStepsEn = listOf(
+        LandingStepItem(
+            stepNumber = "01",
+            title = "Set Your Cash Box & Currency",
+            description = "Create your main cash register or bank account and pick your base currency in seconds."
+        ),
+        LandingStepItem(
+            stepNumber = "02",
+            title = "Speak or Type Transactions",
+            description = "Use your microphone or AI chat to log invoices, vouchers, expenses, and debts in one go."
+        ),
+        LandingStepItem(
+            stepNumber = "03",
+            title = "Track Profit & Export Reports",
+            description = "Monitor your Financial Health score, cash flow, and export PDF & Excel reports anytime."
+        )
+    )
+
+    private val faqItemsEn = listOf(
+        LandingFaqItem(
+            id = "faq_experience",
+            question = "Do I need an accounting background to use this app?",
+            answer = "Not at all! Smart Accountant is designed in clear everyday language (Arabic & English) while handling double-entry bookkeeping, cash reconciliation, and stock math automatically."
+        ),
+        LandingFaqItem(
+            id = "faq_offline",
+            question = "Does it work without an internet connection?",
+            answer = "Yes! All daily entries, cash boxes, invoices, warehouses, vouchers, and reports run locally offline with a built-in local parser alongside optional Gemini AI."
+        ),
+        LandingFaqItem(
+            id = "faq_security",
+            question = "How is my financial data kept safe?",
+            answer = "The app includes AES-256 encrypted local backups with scheduled automation, plus biometric fingerprint and face lock."
+        ),
+        LandingFaqItem(
+            id = "faq_multi",
+            question = "Does it support multiple currencies and warehouses?",
+            answer = "Yes, you can manage cash boxes in different currencies with exchange rates, track stock across multiple warehouses, and log paper reference numbers."
+        )
+    )
+
+    fun impactMetrics(isEnglish: Boolean): List<LandingMetricItem> =
+        if (isEnglish) impactMetricsEn else impactMetrics
+
+    fun demoScenarios(isEnglish: Boolean): List<LandingDemoScenario> =
+        if (isEnglish) demoScenariosEn else demoScenarios
+
+    fun bentoFeatures(isEnglish: Boolean): List<LandingBentoFeature> =
+        if (isEnglish) bentoFeaturesEn else bentoFeatures
+
+    fun traditionalPainPoints(isEnglish: Boolean): List<String> =
+        if (isEnglish) traditionalPainPointsEn else traditionalPainPoints
+
+    fun smartAccountantWins(isEnglish: Boolean): List<String> =
+        if (isEnglish) smartAccountantWinsEn else smartAccountantWins
+
+    fun securityFeatures(isEnglish: Boolean): List<LandingSecurityFeature> =
+        if (isEnglish) securityFeaturesEn else securityFeatures
+
+    fun quickStartSteps(isEnglish: Boolean): List<LandingStepItem> =
+        if (isEnglish) quickStartStepsEn else quickStartSteps
+
+    fun faqItems(isEnglish: Boolean): List<LandingFaqItem> =
+        if (isEnglish) faqItemsEn else faqItems
 }

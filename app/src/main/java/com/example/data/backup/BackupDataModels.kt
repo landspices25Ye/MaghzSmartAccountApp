@@ -71,3 +71,32 @@ data class BackupFileInfo(
     val format: BackupFormat = BackupFormat.JSON,
     val isScheduled: Boolean = false
 )
+
+data class CloudBackupFileInfo(
+    val fileId: String,
+    val filename: String,
+    val timestamp: Long,
+    val sizeBytes: Long,
+    val isAuto: Boolean = false,
+    val isScheduled: Boolean = false,
+    val transactionCount: Int = 0,
+    val cashBoxCount: Int = 0,
+    val partyCount: Int = 0,
+    val isEncrypted: Boolean = false,
+    val format: BackupFormat = BackupFormat.ROOM_DB,
+    val webViewLink: String = ""
+)
+
+data class GoogleDriveBackupConfig(
+    val isConnected: Boolean = false,
+    val accountEmail: String = "",
+    val accountName: String = "",
+    val folderId: String = "",
+    val autoUploadEnabled: Boolean = true,
+    val encryptCloudBackups: Boolean = true,
+    val lastSyncTimestamp: Long = 0L,
+    val lastSyncSuccess: Boolean = true,
+    val lastSyncMessage: String = "",
+    val lastSyncedFilename: String = ""
+)
+

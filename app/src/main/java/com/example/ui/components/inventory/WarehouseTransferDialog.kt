@@ -48,6 +48,8 @@ import androidx.compose.ui.window.Dialog
 import com.example.data.model.Product
 import com.example.data.model.Warehouse
 import com.example.data.model.WarehouseStock
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.theme.MoneyExpenseRed
 import com.example.ui.theme.MoneyGold
 import com.example.ui.theme.PrimaryGreen
@@ -69,6 +71,7 @@ fun WarehouseTransferDialog(
         note: String
     ) -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     val decimalFormat = remember { DecimalFormat("#,##0.##") }
 
     var selectedProduct by remember(products, initialProductId) {
@@ -142,13 +145,13 @@ fun WarehouseTransferDialog(
                         }
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = "تحويل مخزني بين المستودعات",
+                            text = AppStrings.tr(isEnglish, "تحويل مخزني بين المستودعات", "Inter-Warehouse Transfer"),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "إغلاق")
+                        Icon(Icons.Default.Close, contentDescription = AppStrings.tr(isEnglish, "إغلاق", "Close"))
                     }
                 }
 
@@ -159,7 +162,11 @@ fun WarehouseTransferDialog(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = if (warehouses.size < 2) "يجب وجود مخزنين على الأقل لإجراء التحويل المخزني." else "لا توجد أصناف مسجلة للتحويل.",
+                            text = if (warehouses.size < 2) {
+                                AppStrings.tr(isEnglish, "يجب وجود مخزنين على الأقل لإجراء التحويل المخزني.", "At least two warehouses are required for a stock transfer.")
+                            } else {
+                                AppStrings.tr(isEnglish, "لا توجد أصناف مسجلة للتحويل.", "No products available to transfer.")
+                            },
                             color = MoneyExpenseRed,
                             fontSize = 12.sp,
                             modifier = Modifier.padding(12.dp)
@@ -169,10 +176,10 @@ fun WarehouseTransferDialog(
                     // Product dropdown
                     ExposedDropdownMenuBox(expanded = prodExpanded, onExpandedChange = { prodExpanded = it }) {
                         OutlinedTextField(
-                            value = selectedProduct?.name ?: "اختر الصنف",
+                            value = selectedProduct?.name ?: AppStrings.tr(isEnglish, "اختر الصنف", "Select Product"),
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("الصنف المراد نقله") },
+                            label = { Text(AppStrings.tr(isEnglish, "الصنف المراد نقله", "Product to Transfer")) },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = prodExpanded) },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -182,7 +189,9 @@ fun WarehouseTransferDialog(
                         ExposedDropdownMenu(expanded = prodExpanded, onDismissRequest = { prodExpanded = false }) {
                             products.forEach { prod ->
                                 DropdownMenuItem(
-                                    text = { Text("${prod.name} (إجمالي: ${decimalFormat.format(prod.quantity)} ${prod.unit})") },
+                                    text = {
+                                        Text("${prod.name} (${AppStrings.tr(isEnglish, "إجمالي", "Total")}: ${decimalFormat.format(prod.quantity)} ${prod.unit})")
+                                    },
                                     onClick = {
                                         selectedProduct = prod
                                         prodExpanded = false
@@ -194,12 +203,12 @@ fun WarehouseTransferDialog(
 
                     // Source Warehouse dropdown
                     ExposedDropdownMenuBox(expanded = fromExpanded, onExpandedChange = { fromExpanded = it }) {
-                        val name = warehouses.firstOrNull { it.id == fromWarehouseId }?.name ?: "المصدر"
+                        val name = warehouses.firstOrNull { it.id == fromWarehouseId }?.name ?: AppStrings.tr(isEnglish, "المصدر", "Source")
                         OutlinedTextField(
-                            value = "$name (المتاح: ${decimalFormat.format(availableInSource)})",
+                            value = "$name (${AppStrings.tr(isEnglish, "المتاح", "Available")}: ${decimalFormat.format(availableInSource)})",
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("من مخزن") },
+                            label = { Text(AppStrings.tr(isEnglish, "من مخزن", "From Warehouse")) },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = fromExpanded) },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -224,12 +233,12 @@ fun WarehouseTransferDialog(
 
                     // Target Warehouse dropdown
                     ExposedDropdownMenuBox(expanded = toExpanded, onExpandedChange = { toExpanded = it }) {
-                        val name = warehouses.firstOrNull { it.id == toWarehouseId }?.name ?: "الوجهة"
+                        val name = warehouses.firstOrNull { it.id == toWarehouseId }?.name ?: AppStrings.tr(isEnglish, "الوجهة", "Destination")
                         OutlinedTextField(
                             value = name,
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("إلى مخزن") },
+                            label = { Text(AppStrings.tr(isEnglish, "إلى مخزن", "To Warehouse")) },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = toExpanded) },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -249,10 +258,11 @@ fun WarehouseTransferDialog(
                         }
                     }
 
+                    val defaultUnitLabel = AppStrings.tr(isEnglish, "حبة", "pcs")
                     OutlinedTextField(
                         value = quantityText,
                         onValueChange = { quantityText = it },
-                        label = { Text("الكمية المحولة (${selectedProduct?.unit ?: "حبة"}) *") },
+                        label = { Text("${AppStrings.tr(isEnglish, "الكمية المحولة", "Transfer Qty")} (${selectedProduct?.unit ?: defaultUnitLabel}) *") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier
@@ -263,7 +273,11 @@ fun WarehouseTransferDialog(
 
                     if (qty > availableInSource + 1e-6) {
                         Text(
-                            text = "⚠️ الكمية المطلوبة تتجاوز الرصيد المتاح بالمخزن المصدر (${decimalFormat.format(availableInSource)})",
+                            text = AppStrings.tr(
+                                isEnglish,
+                                "⚠️ الكمية المطلوبة تتجاوز الرصيد المتاح بالمخزن المصدر (${decimalFormat.format(availableInSource)})",
+                                "⚠️ Requested quantity exceeds available stock in source warehouse (${decimalFormat.format(availableInSource)})"
+                            ),
                             fontSize = 11.sp,
                             color = MoneyExpenseRed
                         )
@@ -272,7 +286,7 @@ fun WarehouseTransferDialog(
                     OutlinedTextField(
                         value = note,
                         onValueChange = { note = it },
-                        label = { Text("ملاحظة التحويل (اختياري)") },
+                        label = { Text(AppStrings.tr(isEnglish, "ملاحظة التحويل (اختياري)", "Transfer Note (Optional)")) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)
@@ -288,7 +302,7 @@ fun WarehouseTransferDialog(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text("إلغاء")
+                        Text(AppStrings.tr(isEnglish, "إلغاء", "Cancel"))
                     }
 
                     Button(
@@ -306,7 +320,7 @@ fun WarehouseTransferDialog(
                             .testTag("confirm_warehouse_transfer_button"),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text("تنفيذ التحويل", fontWeight = FontWeight.Bold, color = Color.White)
+                        Text(AppStrings.tr(isEnglish, "تنفيذ التحويل", "Execute Transfer"), fontWeight = FontWeight.Bold, color = Color.White)
                     }
                 }
             }

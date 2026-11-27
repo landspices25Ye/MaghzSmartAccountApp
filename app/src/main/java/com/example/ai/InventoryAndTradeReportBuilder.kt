@@ -9,9 +9,10 @@ import com.example.data.model.Party
 import com.example.data.model.PartyType
 import com.example.data.model.PaymentStatus
 import com.example.data.model.Product
-import com.example.data.model.TransactionType
+import com.example.data.model.ReferenceNumberUtils
 import com.example.data.model.Warehouse
 import com.example.data.repository.AccountingRepository
+import com.example.localization.displayTitle
 import java.text.DecimalFormat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -50,7 +51,8 @@ internal object InventoryAndTradeReportBuilder {
         parties: List<Party>,
         products: List<Product>,
         warehouses: List<Warehouse>,
-        currencySymbol: String
+        currencySymbol: String,
+        isEnglish: Boolean = false
     ): ChatReportExecutionResult {
         val allMovements = repository.getAllMovementsList()
         val prodMap = products.associateBy { it.id }
@@ -62,11 +64,11 @@ internal object InventoryAndTradeReportBuilder {
         val matchedParty = resolvePartyFilter(intent, rawInput, parties)
 
         val lower = ArabicDateParser.normalizeDigits(rawInput).lowercase()
-        val transfersOnly = lower.contains("تحويل") || lower.contains("نقل")
-        val adjustmentsOnly = lower.contains("تسوية") || lower.contains("فائض") || lower.contains("عجز") || lower.contains("تلف")
-        val returnsOnly = lower.contains("مرتجع")
-        val inboundOnly = !transfersOnly && (lower.contains("الوارد") || lower.contains("توريد") || lower.contains("إدخال") || lower.contains("ادخال"))
-        val outboundOnly = !transfersOnly && (lower.contains("الصادر") || lower.contains("منصرف") || lower.contains("صرف مخزني"))
+        val transfersOnly = lower.contains("تحويل") || lower.contains("نقل") || lower.contains("transfer")
+        val adjustmentsOnly = lower.contains("تسوية") || lower.contains("فائض") || lower.contains("عجز") || lower.contains("تلف") || lower.contains("adjust")
+        val returnsOnly = lower.contains("مرتجع") || lower.contains("return")
+        val inboundOnly = !transfersOnly && (lower.contains("الوارد") || lower.contains("توريد") || lower.contains("إدخال") || lower.contains("ادخال") || lower.contains("inbound"))
+        val outboundOnly = !transfersOnly && (lower.contains("الصادر") || lower.contains("منصرف") || lower.contains("صرف مخزني") || lower.contains("outbound"))
 
         val filtered = allMovements.filter { mv ->
             val inDate = (dateRange.startMillis == null || mv.timestamp >= dateRange.startMillis) &&
@@ -99,9 +101,10 @@ internal object InventoryAndTradeReportBuilder {
             .map { (mType, list) ->
                 val qSum = list.sumOf { it.quantity }
                 val vSum = list.sumOf { it.totalPrice }
+                val unitLbl = if (isEnglish) "units" else "وحدة"
                 ChatReportBreakdownItem(
-                    label = mType.titleAr,
-                    amountFormatted = "${fmt.format(qSum)} وحدة (${fmt.format(vSum)} $currencySymbol)",
+                    label = mType.displayTitle(isEnglish),
+                    amountFormatted = "${fmt.format(qSum)} $unitLbl (${fmt.format(vSum)} $currencySymbol)",
                     amountValue = qSum,
                     count = list.size,
                     sharePercent = (qSum / typeTotalsVolume) * 100.0,
@@ -118,18 +121,19 @@ internal object InventoryAndTradeReportBuilder {
                     label = prodName,
                     primaryValue = list.filter { it.type.isPositive }.sumOf { it.quantity },
                     secondaryValue = list.filter { !it.type.isPositive }.sumOf { it.quantity },
-                    category = "حركة المخزون"
+                    category = if (isEnglish) "Stock Movements" else "حركة المخزون"
                 )
             }
 
+        val defaultWhFallback = if (isEnglish) "Main Warehouse" else "المخزن الرئيسي"
         val rows = filtered.take(MAX_STORED_TABLE_ROWS).mapIndexed { idx, mv ->
-            val unit = prodMap[mv.productId]?.unit ?: "حبة"
+            val unit = prodMap[mv.productId]?.unit ?: if (isEnglish) "pcs" else "حبة"
             val whPath = when (mv.type) {
                 InventoryMovementType.TRANSFER_OUT ->
-                    "${mv.warehouseName.ifBlank { whMap[mv.warehouseId]?.name ?: "-" }} ← ${mv.targetWarehouseName ?: "-"}"
+                    "${mv.warehouseName.ifBlank { whMap[mv.warehouseId]?.name ?: "-" }} -> ${mv.targetWarehouseName ?: "-"}"
                 InventoryMovementType.TRANSFER_IN ->
-                    "${mv.targetWarehouseName ?: "-"} ← ${mv.warehouseName.ifBlank { whMap[mv.warehouseId]?.name ?: "-" }}"
-                else -> mv.warehouseName.ifBlank { whMap[mv.warehouseId]?.name ?: "المخزن الرئيسي" }
+                    "${mv.targetWarehouseName ?: "-"} -> ${mv.warehouseName.ifBlank { whMap[mv.warehouseId]?.name ?: "-" }}"
+                else -> mv.warehouseName.ifBlank { whMap[mv.warehouseId]?.name ?: defaultWhFallback }
             }
             val partyOrNote = mv.partyName
                 ?: mv.partyId?.let { partyMap[it]?.name }
@@ -140,7 +144,7 @@ internal object InventoryAndTradeReportBuilder {
                     "${idx + 1}",
                     dateTimeFmt.format(Date(mv.timestamp)),
                     mv.productName,
-                    mv.type.titleAr,
+                    mv.type.displayTitle(isEnglish),
                     "$qtyPrefix${fmt.format(mv.quantity)}",
                     unit,
                     "${fmt.format(mv.unitPrice)} $currencySymbol",
@@ -161,52 +165,96 @@ internal object InventoryAndTradeReportBuilder {
         val topMoved = filtered.groupBy { it.productName }.maxByOrNull { e -> e.value.sumOf { it.quantity } }
         if (topMoved != null) {
             val totQ = topMoved.value.sumOf { it.quantity }
-            highlights.add("أكثر الأصناف حركة: ${topMoved.key} بإجمالي ${fmt.format(totQ)} وحدة (${topMoved.value.size} حركة)")
+            highlights.add(
+                if (isEnglish) "Most moved item: ${topMoved.key} (${fmt.format(totQ)} units across ${topMoved.value.size} movements)"
+                else "أكثر الأصناف حركة: ${topMoved.key} بإجمالي ${fmt.format(totQ)} وحدة (${topMoved.value.size} حركة)"
+            )
         }
         if (transfersCount > 0) {
-            highlights.add("التحويلات المخزنية المسجلة بين المستودعات: $transfersCount قيد حركة")
+            highlights.add(
+                if (isEnglish) "Inter-warehouse transfers recorded: $transfersCount entries"
+                else "التحويلات المخزنية المسجلة بين المستودعات: $transfersCount قيد حركة"
+            )
         }
         if (matchedProd != null) {
-            highlights.add("الرصيد الفعلي المتبقي حالياً من [${matchedProd.name}]: ${fmt.format(matchedProd.quantity)} ${matchedProd.unit}")
+            highlights.add(
+                if (isEnglish) "Current on-hand balance for [${matchedProd.name}]: ${fmt.format(matchedProd.quantity)} ${matchedProd.unit}"
+                else "الرصيد الفعلي المتبقي حالياً من [${matchedProd.name}]: ${fmt.format(matchedProd.quantity)} ${matchedProd.unit}"
+            )
         } else if (filtered.isEmpty()) {
-            highlights.add("ℹ️ لا توجد حركات مخزنية مطابقة للنطاق أو الفلاتر المحددة حالياً.")
+            highlights.add(
+                if (isEnglish) "ℹ️ No stock movements match the selected range or filters."
+                else "ℹ️ لا توجد حركات مخزنية مطابقة للنطاق أو الفلاتر المحددة حالياً."
+            )
         }
 
         val title = buildString {
-            append("تقرير حركة المخزون")
-            matchedProd?.let { append(" — صنف [${it.name}]") }
+            append(if (isEnglish) "Inventory Movements Report" else "تقرير حركة المخزون")
+            matchedProd?.let { append(if (isEnglish) " — [${it.name}]" else " — صنف [${it.name}]") }
             matchedWh?.let { append(" — [${it.name}]") }
             matchedParty?.let { append(" — [${it.name}]") }
         }
-        val dateLabel = dateRange.label ?: "كافة الفترات"
-        val columns = listOf("#", "التاريخ", "الصنف", "نوع الحركة", "الكمية", "الوحدة", "السعر", "القيمة", "المخزن / المسار", "الطرف / البيان")
-        val totalsRow = listOf(
-            "الإجمالي",
-            "${filtered.size} حركة",
-            "${filtered.map { it.productId }.distinct().size} صنف",
-            "صافي الكمية",
-            "${if (netQty >= 0) "+" else ""}${fmt.format(netQty)}",
-            "وحدة",
-            "-",
-            "${fmt.format(valIn + valOut)} $currencySymbol",
-            matchedWh?.name ?: "${warehouses.size} مخزن",
-            "وارد: +${fmt.format(qtyIn)} | صادر: -${fmt.format(qtyOut)}"
-        )
+        val dateLabel = dateRange.label ?: if (isEnglish) "All Periods" else "كافة الفترات"
+        val columns = if (isEnglish) {
+            listOf("#", "Date", "Product", "Movement Type", "Qty", "Unit", "Price", "Value", "Warehouse / Path", "Party / Note")
+        } else {
+            listOf("#", "التاريخ", "الصنف", "نوع الحركة", "الكمية", "الوحدة", "السعر", "القيمة", "المخزن / المسار", "الطرف / البيان")
+        }
+        val totalsRow = if (isEnglish) {
+            listOf(
+                "Total",
+                "${filtered.size} moves",
+                "${filtered.map { it.productId }.distinct().size} items",
+                "Net Qty",
+                "${if (netQty >= 0) "+" else ""}${fmt.format(netQty)}",
+                "units",
+                "-",
+                "${fmt.format(valIn + valOut)} $currencySymbol",
+                matchedWh?.name ?: "${warehouses.size} warehouses",
+                "In: +${fmt.format(qtyIn)} | Out: -${fmt.format(qtyOut)}"
+            )
+        } else {
+            listOf(
+                "الإجمالي",
+                "${filtered.size} حركة",
+                "${filtered.map { it.productId }.distinct().size} صنف",
+                "صافي الكمية",
+                "${if (netQty >= 0) "+" else ""}${fmt.format(netQty)}",
+                "وحدة",
+                "-",
+                "${fmt.format(valIn + valOut)} $currencySymbol",
+                matchedWh?.name ?: "${warehouses.size} مخزن",
+                "وارد: +${fmt.format(qtyIn)} | صادر: -${fmt.format(qtyOut)}"
+            )
+        }
 
         val payload = ChatReportPayload(
             kind = ChatReportKind.INVENTORY_MOVEMENTS,
             title = title,
-            subtitle = "${filtered.size} حركة مخزنية • ${filtered.map { it.productId }.distinct().size} صنف نشط",
+            subtitle = if (isEnglish) {
+                "${filtered.size} movements • ${filtered.map { it.productId }.distinct().size} active items"
+            } else {
+                "${filtered.size} حركة مخزنية • ${filtered.map { it.productId }.distinct().size} صنف نشط"
+            },
             dateRangeLabel = dateLabel,
             currencySymbol = currencySymbol,
-            kpis = listOf(
-                ChatReportKpi("إجمالي الوارد للمخازن", "+${fmt.format(qtyIn)} وحدة", "${fmt.format(valIn)} $currencySymbol", ReportMetricTone.INCOME),
-                ChatReportKpi("إجمالي الصادر والمنصرف", "-${fmt.format(qtyOut)} وحدة", "${fmt.format(valOut)} $currencySymbol", ReportMetricTone.EXPENSE),
-                ChatReportKpi("صافي التغير المخزني", "${if (netQty >= 0) "+" else ""}${fmt.format(netQty)} وحدة", "${filtered.size} عملية", if (netQty >= 0) ReportMetricTone.PRIMARY else ReportMetricTone.WARNING),
-                ChatReportKpi("التحويلات بين المخازن", "$transfersCount", "في ${warehouses.size} مخازن", ReportMetricTone.INFO)
-            ),
+            kpis = if (isEnglish) {
+                listOf(
+                    ChatReportKpi("Total Stock In", "+${fmt.format(qtyIn)} units", "${fmt.format(valIn)} $currencySymbol", ReportMetricTone.INCOME),
+                    ChatReportKpi("Total Stock Out", "-${fmt.format(qtyOut)} units", "${fmt.format(valOut)} $currencySymbol", ReportMetricTone.EXPENSE),
+                    ChatReportKpi("Net Stock Change", "${if (netQty >= 0) "+" else ""}${fmt.format(netQty)} units", "${filtered.size} ops", if (netQty >= 0) ReportMetricTone.PRIMARY else ReportMetricTone.WARNING),
+                    ChatReportKpi("Warehouse Transfers", "$transfersCount", "Across ${warehouses.size} warehouses", ReportMetricTone.INFO)
+                )
+            } else {
+                listOf(
+                    ChatReportKpi("إجمالي الوارد للمخازن", "+${fmt.format(qtyIn)} وحدة", "${fmt.format(valIn)} $currencySymbol", ReportMetricTone.INCOME),
+                    ChatReportKpi("إجمالي الصادر والمنصرف", "-${fmt.format(qtyOut)} وحدة", "${fmt.format(valOut)} $currencySymbol", ReportMetricTone.EXPENSE),
+                    ChatReportKpi("صافي التغير المخزني", "${if (netQty >= 0) "+" else ""}${fmt.format(netQty)} وحدة", "${filtered.size} عملية", if (netQty >= 0) ReportMetricTone.PRIMARY else ReportMetricTone.WARNING),
+                    ChatReportKpi("التحويلات بين المخازن", "$transfersCount", "في ${warehouses.size} مخازن", ReportMetricTone.INFO)
+                )
+            },
             highlights = highlights,
-            breakdownTitle = "توزيع الحركات المخزنية حسب النوع",
+            breakdownTitle = if (isEnglish) "Stock Movements by Type" else "توزيع الحركات المخزنية حسب النوع",
             breakdown = breakdown,
             columns = columns,
             rows = rows,
@@ -221,18 +269,24 @@ internal object InventoryAndTradeReportBuilder {
             totalIn = qtyIn,
             totalOut = qtyOut,
             netBalance = netQty,
-            visualSeriesTitle = "حركة الأصناف (الوارد مقابل الصادر)",
-            visualPrimaryLabel = "الوارد (+)",
-            visualSecondaryLabel = "الصادر (-)",
-            visualUnitLabel = "وحدة",
+            visualSeriesTitle = if (isEnglish) "Item Movements (In vs Out)" else "حركة الأصناف (الوارد مقابل الصادر)",
+            visualPrimaryLabel = if (isEnglish) "Stock In (+)" else "الوارد (+)",
+            visualSecondaryLabel = if (isEnglish) "Stock Out (-)" else "الصادر (-)",
+            visualUnitLabel = if (isEnglish) "units" else "وحدة",
             visualSeries = visualSeries
         )
 
         val reply = buildString {
             append("📦 **$title ($dateLabel):**\n")
-            append("🟢 إجمالي الوارد: **+${fmt.format(qtyIn)} وحدة** (${fmt.format(valIn)} $currencySymbol)\n")
-            append("🔴 إجمالي الصادر: **-${fmt.format(qtyOut)} وحدة** (${fmt.format(valOut)} $currencySymbol)\n")
-            append("⚖️ صافي الحركة: **${if (netQty >= 0) "+" else ""}${fmt.format(netQty)} وحدة** (${filtered.size} حركة)\n")
+            if (isEnglish) {
+                append("🟢 Total Stock In: **+${fmt.format(qtyIn)} units** (${fmt.format(valIn)} $currencySymbol)\n")
+                append("🔴 Total Stock Out: **-${fmt.format(qtyOut)} units** (${fmt.format(valOut)} $currencySymbol)\n")
+                append("⚖️ Net Movement: **${if (netQty >= 0) "+" else ""}${fmt.format(netQty)} units** (${filtered.size} moves)\n")
+            } else {
+                append("🟢 إجمالي الوارد: **+${fmt.format(qtyIn)} وحدة** (${fmt.format(valIn)} $currencySymbol)\n")
+                append("🔴 إجمالي الصادر: **-${fmt.format(qtyOut)} وحدة** (${fmt.format(valOut)} $currencySymbol)\n")
+                append("⚖️ صافي الحركة: **${if (netQty >= 0) "+" else ""}${fmt.format(netQty)} وحدة** (${filtered.size} حركة)\n")
+            }
             if (highlights.isNotEmpty()) append("\n📌 ${highlights.joinToString("\n📌 ")}")
         }
 
@@ -252,7 +306,8 @@ internal object InventoryAndTradeReportBuilder {
         parties: List<Party>,
         products: List<Product>,
         warehouses: List<Warehouse>,
-        currencySymbol: String
+        currencySymbol: String,
+        isEnglish: Boolean = false
     ): ChatReportExecutionResult {
         val allMovements = repository.getAllMovementsList()
         val allInvoices = repository.getAllInvoicesList()
@@ -267,14 +322,16 @@ internal object InventoryAndTradeReportBuilder {
         val matchedWh = resolveWarehouseFilter(intent, rawInput, warehouses)
 
         val lower = ArabicDateParser.normalizeDigits(rawInput).lowercase()
+        val hasCustomerKw = lower.contains("عملاء") || lower.contains("عميل") || lower.contains("customer")
+        val hasSupplierKw = lower.contains("موردين") || lower.contains("مورد") || lower.contains("supplier")
         val partyTypeFilter = intent.filterPartyTypeOnly ?: when {
             matchedParty != null -> matchedParty.type
-            (lower.contains("عملاء") || lower.contains("عميل")) && !(lower.contains("مورد") || lower.contains("موردين")) -> PartyType.CUSTOMER
-            (lower.contains("موردين") || lower.contains("مورد")) && !(lower.contains("عميل") || lower.contains("عملاء")) -> PartyType.SUPPLIER
+            hasCustomerKw && !hasSupplierKw -> PartyType.CUSTOMER
+            hasSupplierKw && !hasCustomerKw -> PartyType.SUPPLIER
             else -> null
         }
 
-        val tradeLines = buildUnifiedTradeLines(allMovements, allInvoices, allLines, prodMap, partyMap, whMap)
+        val tradeLines = buildUnifiedTradeLines(allMovements, allInvoices, allLines, prodMap, partyMap, whMap, isEnglish)
         val filtered = tradeLines.filter { line ->
             val inDate = (dateRange.startMillis == null || line.timestamp >= dateRange.startMillis) &&
                 (dateRange.endMillis == null || line.timestamp <= dateRange.endMillis)
@@ -295,6 +352,7 @@ internal object InventoryAndTradeReportBuilder {
         val distinctProductsCount = filtered.map { it.productId }.distinct().size
 
         val totalVolume = filtered.sumOf { it.totalValue }.coerceAtLeast(1.0)
+        val unitWord = if (isEnglish) "units" else "وحدة"
         val breakdown = filtered.groupBy { Triple(it.productName, it.partyName, it.partyRole) }
             .entries
             .sortedByDescending { e -> e.value.sumOf { it.totalValue } }
@@ -302,9 +360,9 @@ internal object InventoryAndTradeReportBuilder {
             .map { (key, list) ->
                 val vSum = list.sumOf { it.totalValue }
                 val qSum = list.sumOf { it.quantity }
-                val roleLabel = if (key.third == PartyType.CUSTOMER) "عميل" else "مورد"
+                val roleLabel = key.third.displayTitle(isEnglish)
                 ChatReportBreakdownItem(
-                    label = "${key.first} ↔ ${key.second} ($roleLabel • ${fmt.format(qSum)} وحدة)",
+                    label = "${key.first} ↔ ${key.second} ($roleLabel • ${fmt.format(qSum)} $unitWord)",
                     amountFormatted = "${fmt.format(vSum)} $currencySymbol",
                     amountValue = vSum,
                     count = list.size,
@@ -323,7 +381,7 @@ internal object InventoryAndTradeReportBuilder {
                         label = pName,
                         primaryValue = list.filter { !it.isInboundFromSupplier && !it.isReturn }.sumOf { it.totalValue },
                         secondaryValue = list.filter { it.isInboundFromSupplier && !it.isReturn }.sumOf { it.totalValue },
-                        category = "تعامل الأطراف"
+                        category = if (isEnglish) "Party Trade" else "تعامل الأطراف"
                     )
                 }
         } else {
@@ -336,13 +394,13 @@ internal object InventoryAndTradeReportBuilder {
                         label = prodName,
                         primaryValue = list.filter { !it.isInboundFromSupplier && !it.isReturn }.sumOf { it.totalValue },
                         secondaryValue = list.filter { it.isInboundFromSupplier && !it.isReturn }.sumOf { it.totalValue },
-                        category = "حركة الأصناف"
+                        category = if (isEnglish) "Product Trade" else "حركة الأصناف"
                     )
                 }
         }
 
         val rows = filtered.take(MAX_STORED_TABLE_ROWS).mapIndexed { idx, line ->
-            val roleStr = if (line.partyRole == PartyType.CUSTOMER) "عميل" else "مورد"
+            val roleStr = line.partyRole.displayTitle(isEnglish)
             ChatReportTableRow(
                 cells = listOf(
                     "${idx + 1}",
@@ -373,7 +431,10 @@ internal object InventoryAndTradeReportBuilder {
         if (topCustomer != null) {
             val q = topCustomer.value.sumOf { it.quantity }
             val v = topCustomer.value.sumOf { it.totalValue }
-            highlights.add("أكثر عميل شراءً: ${topCustomer.key} (${fmt.format(q)} وحدة بقيمة ${fmt.format(v)} $currencySymbol)")
+            highlights.add(
+                if (isEnglish) "Top purchasing customer: ${topCustomer.key} (${fmt.format(q)} units, ${fmt.format(v)} $currencySymbol)"
+                else "أكثر عميل شراءً: ${topCustomer.key} (${fmt.format(q)} وحدة بقيمة ${fmt.format(v)} $currencySymbol)"
+            )
         }
         val topSupplier = filtered.filter { it.partyRole == PartyType.SUPPLIER && !it.isReturn }
             .groupBy { it.partyName }
@@ -381,56 +442,101 @@ internal object InventoryAndTradeReportBuilder {
         if (topSupplier != null) {
             val q = topSupplier.value.sumOf { it.quantity }
             val v = topSupplier.value.sumOf { it.totalValue }
-            highlights.add("أكبر مورد توريداً: ${topSupplier.key} (${fmt.format(q)} وحدة بقيمة ${fmt.format(v)} $currencySymbol)")
+            highlights.add(
+                if (isEnglish) "Top supplying vendor: ${topSupplier.key} (${fmt.format(q)} units, ${fmt.format(v)} $currencySymbol)"
+                else "أكبر مورد توريداً: ${topSupplier.key} (${fmt.format(q)} وحدة بقيمة ${fmt.format(v)} $currencySymbol)"
+            )
         }
         if (returnsVal > 0.001) {
-            highlights.add("⚠️ قيمة المرتجعات المسجلة ضمن النطاق: ${fmt.format(returnsVal)} $currencySymbol")
+            highlights.add(
+                if (isEnglish) "⚠️ Returns value within period: ${fmt.format(returnsVal)} $currencySymbol"
+                else "⚠️ قيمة المرتجعات المسجلة ضمن النطاق: ${fmt.format(returnsVal)} $currencySymbol"
+            )
         }
         if (filtered.isEmpty()) {
-            highlights.add("ℹ️ لا توجد حركات أصناف مسجلة مع العملاء أو الموردين ضمن الفلاتر الحالية.")
+            highlights.add(
+                if (isEnglish) "ℹ️ No product trade records found with customers or suppliers for the active filters."
+                else "ℹ️ لا توجد حركات أصناف مسجلة مع العملاء أو الموردين ضمن الفلاتر الحالية."
+            )
         }
 
         val title = buildString {
-            append("تقرير حركة الأصناف")
+            append(if (isEnglish) "Product Trade by Party" else "تقرير حركة الأصناف")
             when {
-                matchedProd != null && matchedParty != null -> append(": [${matchedProd.name}] مع [${matchedParty.name}]")
-                matchedProd != null -> append(": [${matchedProd.name}] مع العملاء والموردين")
-                matchedParty != null -> append(" مع ${if (matchedParty.type == PartyType.CUSTOMER) "العميل" else "المورد"} [${matchedParty.name}]")
-                partyTypeFilter == PartyType.CUSTOMER -> append(" مع العملاء")
-                partyTypeFilter == PartyType.SUPPLIER -> append(" مع الموردين")
-                else -> append(" مع الموردين والعملاء")
+                matchedProd != null && matchedParty != null ->
+                    append(if (isEnglish) ": [${matchedProd.name}] with [${matchedParty.name}]" else ": [${matchedProd.name}] مع [${matchedParty.name}]")
+                matchedProd != null ->
+                    append(if (isEnglish) ": [${matchedProd.name}] with Customers & Suppliers" else ": [${matchedProd.name}] مع العملاء والموردين")
+                matchedParty != null ->
+                    append(if (isEnglish) " with ${matchedParty.type.displayTitle(true)} [${matchedParty.name}]" else " مع ${if (matchedParty.type == PartyType.CUSTOMER) "العميل" else "المورد"} [${matchedParty.name}]")
+                partyTypeFilter == PartyType.CUSTOMER -> append(if (isEnglish) " with Customers" else " مع العملاء")
+                partyTypeFilter == PartyType.SUPPLIER -> append(if (isEnglish) " with Suppliers" else " مع الموردين")
+                else -> append(if (isEnglish) " (Customers & Suppliers)" else " مع الموردين والعملاء")
             }
         }
-        val dateLabel = dateRange.label ?: "كافة الفترات"
-        val columns = listOf("#", "التاريخ", "الصنف", "الطرف", "الفئة", "الحركة", "الكمية", "الوحدة", "السعر", "الإجمالي", "المخزن")
-        val totalsRow = listOf(
-            "الإجمالي",
-            "${filtered.size} سجل",
-            "$distinctProductsCount صنف",
-            "$distinctPartiesCount طرف",
-            "-",
-            "صافي التداول",
-            "${fmt.format(customerQty + supplierQty)} وحدة",
-            "-",
-            "-",
-            "${fmt.format(customerVal + supplierVal)} $currencySymbol",
-            matchedWh?.name ?: "كل المخازن"
-        )
+        val dateLabel = dateRange.label ?: if (isEnglish) "All Periods" else "كافة الفترات"
+        val columns = if (isEnglish) {
+            listOf("#", "Date", "Product", "Party", "Role", "Movement", "Qty", "Unit", "Price", "Total", "Warehouse")
+        } else {
+            listOf("#", "التاريخ", "الصنف", "الطرف", "الفئة", "الحركة", "الكمية", "الوحدة", "السعر", "الإجمالي", "المخزن")
+        }
+        val totalsRow = if (isEnglish) {
+            listOf(
+                "Total",
+                "${filtered.size} rows",
+                "$distinctProductsCount items",
+                "$distinctPartiesCount parties",
+                "-",
+                "Net Trade",
+                "${fmt.format(customerQty + supplierQty)} units",
+                "-",
+                "-",
+                "${fmt.format(customerVal + supplierVal)} $currencySymbol",
+                matchedWh?.name ?: "All Warehouses"
+            )
+        } else {
+            listOf(
+                "الإجمالي",
+                "${filtered.size} سجل",
+                "$distinctProductsCount صنف",
+                "$distinctPartiesCount طرف",
+                "-",
+                "صافي التداول",
+                "${fmt.format(customerQty + supplierQty)} وحدة",
+                "-",
+                "-",
+                "${fmt.format(customerVal + supplierVal)} $currencySymbol",
+                matchedWh?.name ?: "كل المخازن"
+            )
+        }
 
         val payload = ChatReportPayload(
             kind = ChatReportKind.PRODUCT_PARTY_MOVEMENTS,
             title = title,
-            subtitle = "${filtered.size} بند حركة • $distinctProductsCount صنف • $distinctPartiesCount طرف",
+            subtitle = if (isEnglish) {
+                "${filtered.size} lines • $distinctProductsCount items • $distinctPartiesCount parties"
+            } else {
+                "${filtered.size} بند حركة • $distinctProductsCount صنف • $distinctPartiesCount طرف"
+            },
             dateRangeLabel = dateLabel,
             currencySymbol = currencySymbol,
-            kpis = listOf(
-                ChatReportKpi("مسحوبات/مبيعات العملاء", "${fmt.format(customerVal)} $currencySymbol", "${fmt.format(customerQty)} وحدة", ReportMetricTone.INCOME),
-                ChatReportKpi("توريدات/مشتريات الموردين", "${fmt.format(supplierVal)} $currencySymbol", "${fmt.format(supplierQty)} وحدة", ReportMetricTone.INFO),
-                ChatReportKpi("صافي الفرق التجاري", "${fmt.format(customerVal - supplierVal)} $currencySymbol", "مبيعات - مشتريات", if (customerVal >= supplierVal) ReportMetricTone.PRIMARY else ReportMetricTone.WARNING),
-                ChatReportKpi("نطاق التغطية", "$distinctProductsCount صنف", "$distinctPartiesCount عميل/مورد", ReportMetricTone.PRIMARY)
-            ),
+            kpis = if (isEnglish) {
+                listOf(
+                    ChatReportKpi("Customer Sales", "${fmt.format(customerVal)} $currencySymbol", "${fmt.format(customerQty)} units", ReportMetricTone.INCOME),
+                    ChatReportKpi("Supplier Purchases", "${fmt.format(supplierVal)} $currencySymbol", "${fmt.format(supplierQty)} units", ReportMetricTone.INFO),
+                    ChatReportKpi("Net Trade Spread", "${fmt.format(customerVal - supplierVal)} $currencySymbol", "Sales - Purchases", if (customerVal >= supplierVal) ReportMetricTone.PRIMARY else ReportMetricTone.WARNING),
+                    ChatReportKpi("Coverage", "$distinctProductsCount items", "$distinctPartiesCount parties", ReportMetricTone.PRIMARY)
+                )
+            } else {
+                listOf(
+                    ChatReportKpi("مسحوبات/مبيعات العملاء", "${fmt.format(customerVal)} $currencySymbol", "${fmt.format(customerQty)} وحدة", ReportMetricTone.INCOME),
+                    ChatReportKpi("توريدات/مشتريات الموردين", "${fmt.format(supplierVal)} $currencySymbol", "${fmt.format(supplierQty)} وحدة", ReportMetricTone.INFO),
+                    ChatReportKpi("صافي الفرق التجاري", "${fmt.format(customerVal - supplierVal)} $currencySymbol", "مبيعات - مشتريات", if (customerVal >= supplierVal) ReportMetricTone.PRIMARY else ReportMetricTone.WARNING),
+                    ChatReportKpi("نطاق التغطية", "$distinctProductsCount صنف", "$distinctPartiesCount عميل/مورد", ReportMetricTone.PRIMARY)
+                )
+            },
             highlights = highlights,
-            breakdownTitle = "أكبر تداولات الأصناف مع الأطراف",
+            breakdownTitle = if (isEnglish) "Top Product Trade Pairs" else "أكبر تداولات الأصناف مع الأطراف",
             breakdown = breakdown,
             columns = columns,
             rows = rows,
@@ -445,17 +551,26 @@ internal object InventoryAndTradeReportBuilder {
             totalIn = customerVal,
             totalOut = supplierVal,
             netBalance = customerVal - supplierVal,
-            visualSeriesTitle = if (matchedProd != null) "تداول [${matchedProd.name}] حسب العميل والمورد" else "مبيعات العملاء مقابل مشتريات الموردين حسب الصنف",
-            visualPrimaryLabel = "مبيعات للعملاء",
-            visualSecondaryLabel = "مشتريات من الموردين",
+            visualSeriesTitle = if (isEnglish) {
+                if (matchedProd != null) "[${matchedProd.name}] by Party" else "Sales vs Purchases by Product"
+            } else {
+                if (matchedProd != null) "تداول [${matchedProd.name}] حسب العميل والمورد" else "مبيعات العملاء مقابل مشتريات الموردين حسب الصنف"
+            },
+            visualPrimaryLabel = if (isEnglish) "Customer Sales" else "مبيعات للعملاء",
+            visualSecondaryLabel = if (isEnglish) "Supplier Purchases" else "مشتريات من الموردين",
             visualUnitLabel = currencySymbol,
             visualSeries = visualSeries
         )
 
         val reply = buildString {
             append("🔄 **$title ($dateLabel):**\n")
-            append("🟢 مسحوبات العملاء: **${fmt.format(customerQty)} وحدة** بقيمة **${fmt.format(customerVal)} $currencySymbol**\n")
-            append("🔵 توريدات الموردين: **${fmt.format(supplierQty)} وحدة** بقيمة **${fmt.format(supplierVal)} $currencySymbol**\n")
+            if (isEnglish) {
+                append("🟢 Customer Sales: **${fmt.format(customerQty)} units** (${fmt.format(customerVal)} $currencySymbol)\n")
+                append("🔵 Supplier Purchases: **${fmt.format(supplierQty)} units** (${fmt.format(supplierVal)} $currencySymbol)\n")
+            } else {
+                append("🟢 مسحوبات العملاء: **${fmt.format(customerQty)} وحدة** بقيمة **${fmt.format(customerVal)} $currencySymbol**\n")
+                append("🔵 توريدات الموردين: **${fmt.format(supplierQty)} وحدة** بقيمة **${fmt.format(supplierVal)} $currencySymbol**\n")
+            }
             if (highlights.isNotEmpty()) append("\n📌 ${highlights.joinToString("\n📌 ")}")
         }
 
@@ -475,7 +590,8 @@ internal object InventoryAndTradeReportBuilder {
         parties: List<Party>,
         products: List<Product>,
         warehouses: List<Warehouse>,
-        currencySymbol: String
+        currencySymbol: String,
+        isEnglish: Boolean = false
     ): ChatReportExecutionResult {
         val allInvoices = repository.getAllInvoicesList()
         val allLines = repository.getAllInvoiceLinesList()
@@ -486,10 +602,17 @@ internal object InventoryAndTradeReportBuilder {
         val matchedProd = resolveProductFilter(intent, rawInput, products)
 
         val lower = ArabicDateParser.normalizeDigits(rawInput).lowercase()
-        val wantsSalesOnly = (lower.contains("مبيعات") || lower.contains("بيع")) && !(lower.contains("مشتريات") || lower.contains("شراء"))
-        val wantsPurchasesOnly = (lower.contains("مشتريات") || lower.contains("شراء") || lower.contains("توريد")) && !(lower.contains("مبيعات") || lower.contains("بيع"))
-        val wantsCreditOnly = lower.contains("آجل") || lower.contains("اجل") || lower.contains("متبقي") || lower.contains("غير مدفوعة")
-        val wantsCashOnly = !wantsCreditOnly && (lower.contains("نقدي") || lower.contains("نقدية") || lower.contains("كاش"))
+        val hasSalesKw = lower.contains("مبيعات") || lower.contains("بيع") || lower.contains("sales") || lower.contains("sale")
+        val hasPurchasesKw = lower.contains("مشتريات") || lower.contains("شراء") || lower.contains("توريد") || lower.contains("purchase")
+        val wantsSalesOnly = hasSalesKw && !hasPurchasesKw
+        val wantsPurchasesOnly = hasPurchasesKw && !hasSalesKw
+        val wantsCreditOnly = lower.contains("آجل") || lower.contains("اجل") || lower.contains("متبقي") ||
+            lower.contains("غير مدفوعة") || lower.contains("credit") || lower.contains("unpaid")
+        val wantsCashOnly = !wantsCreditOnly && (lower.contains("نقدي") || lower.contains("نقدية") || lower.contains("كاش") || lower.contains("cash"))
+
+        val refFilter = intent.referenceFilter?.takeIf { it.isNotBlank() } ?: ReferenceNumberUtils.extractReferenceNumber(rawInput)
+        val refOnly = intent.hasReferenceOnly || ReferenceNumberUtils.hasReferenceOnlyKeyword(lower)
+        val sortBy = intent.sortBy ?: ReferenceNumberUtils.detectReferenceSortOrder(lower)
 
         val scopedInvoices = allInvoices.filter { inv ->
             val inDate = (dateRange.startMillis == null || inv.timestamp >= dateRange.startMillis) &&
@@ -508,20 +631,36 @@ internal object InventoryAndTradeReportBuilder {
                 wantsCashOnly -> inv.paymentStatus == PaymentStatus.CASH
                 else -> true
             }
-            inDate && inParty && inWh && inProd && inTradeType && inPayment
-        }.sortedByDescending { it.timestamp }
+            val inRef = (!refOnly || inv.referenceNumber.isNotBlank()) &&
+                ReferenceNumberUtils.matchesReferenceFilter(inv.referenceNumber, refFilter)
+            inDate && inParty && inWh && inProd && inTradeType && inPayment && inRef
+        }
 
-        val salesInvs = scopedInvoices.filter { it.type == InvoiceType.SALE }
-        val purchaseInvs = scopedInvoices.filter { it.type == InvoiceType.PURCHASE }
+        val sortedInvoices = when (sortBy?.uppercase()) {
+            "REFERENCE_ASC" -> scopedInvoices.sortedWith { a, b ->
+                val cmp = ReferenceNumberUtils.compareNatural(a.referenceNumber, b.referenceNumber, ascending = true)
+                if (cmp != 0) cmp else b.timestamp.compareTo(a.timestamp)
+            }
+            "REFERENCE_DESC" -> scopedInvoices.sortedWith { a, b ->
+                val cmp = ReferenceNumberUtils.compareNatural(a.referenceNumber, b.referenceNumber, ascending = false)
+                if (cmp != 0) cmp else b.timestamp.compareTo(a.timestamp)
+            }
+            "HIGHEST" -> scopedInvoices.sortedByDescending { it.totalAmount }
+            "OLDEST" -> scopedInvoices.sortedBy { it.timestamp }
+            else -> scopedInvoices.sortedByDescending { it.timestamp }
+        }
+
+        val salesInvs = sortedInvoices.filter { it.type == InvoiceType.SALE }
+        val purchaseInvs = sortedInvoices.filter { it.type == InvoiceType.PURCHASE }
         val salesTotal = salesInvs.sumOf { it.totalAmount }
         val purchasesTotal = purchaseInvs.sumOf { it.totalAmount }
-        val paidTotal = scopedInvoices.sumOf { it.paidAmount }
-        val remainingTotal = scopedInvoices.sumOf { it.remainingAmount }
-        val discountsTotal = scopedInvoices.sumOf { it.discount }
+        val paidTotal = sortedInvoices.sumOf { it.paidAmount }
+        val remainingTotal = sortedInvoices.sumOf { it.remainingAmount }
+        val discountsTotal = sortedInvoices.sumOf { it.discount }
         val estimatedProfit = salesInvs.sumOf { it.estimatedProfit }
 
-        val scopedInvIds = scopedInvoices.map { it.id }.toSet()
-        val invTypeMap = scopedInvoices.associate { it.id to it.type }
+        val scopedInvIds = sortedInvoices.map { it.id }.toSet()
+        val invTypeMap = sortedInvoices.associate { it.id to it.type }
         val scopedLines = allLines.filter { it.invoiceId in scopedInvIds }
 
         val totalTradeVolume = (salesTotal + purchasesTotal).coerceAtLeast(1.0)
@@ -529,11 +668,12 @@ internal object InventoryAndTradeReportBuilder {
             .entries
             .sortedByDescending { e -> e.value.sumOf { it.lineTotal } }
 
+        val unitWord = if (isEnglish) "units" else "وحدة"
         val breakdown = groupedByProduct.take(6).map { (prodName, pLines) ->
             val sumVal = pLines.sumOf { it.lineTotal }
             val sumQty = pLines.sumOf { it.quantity }
             ChatReportBreakdownItem(
-                label = "$prodName (${fmt.format(sumQty)} وحدة)",
+                label = "$prodName (${fmt.format(sumQty)} $unitWord)",
                 amountFormatted = "${fmt.format(sumVal)} $currencySymbol",
                 amountValue = sumVal,
                 count = pLines.size,
@@ -548,26 +688,28 @@ internal object InventoryAndTradeReportBuilder {
                 label = prodName,
                 primaryValue = sVal,
                 secondaryValue = pVal,
-                category = "حجم الفواتير"
+                category = if (isEnglish) "Invoice Volume" else "حجم الفواتير"
             )
         }
 
-        val rows = scopedInvoices.take(MAX_STORED_TABLE_ROWS).mapIndexed { idx, inv ->
+        val rows = sortedInvoices.take(MAX_STORED_TABLE_ROWS).mapIndexed { idx, inv ->
             val invLines = linesByInv[inv.id].orEmpty()
-            val itemsSummary = invLines.joinToString("، ") { "${fmt.format(it.quantity)} ${it.productName}" }.ifBlank { "-" }
+            val sep = if (isEnglish) ", " else "، "
+            val itemsSummary = invLines.joinToString(sep) { "${fmt.format(it.quantity)} ${it.productName}" }.ifBlank { "-" }
             ChatReportTableRow(
                 cells = listOf(
                     "${idx + 1}",
                     inv.invoiceNumber,
+                    inv.referenceNumber.ifBlank { "-" },
                     dateTimeFmt.format(Date(inv.timestamp)),
-                    inv.type.titleAr,
-                    inv.partyName ?: "نقدي",
+                    inv.type.displayTitle(isEnglish),
+                    inv.partyName ?: if (isEnglish) "Cash" else "نقدي",
                     inv.warehouseName,
                     itemsSummary,
                     "${fmt.format(inv.totalAmount)} $currencySymbol",
                     "${fmt.format(inv.paidAmount)} $currencySymbol",
                     "${fmt.format(inv.remainingAmount)} $currencySymbol",
-                    inv.paymentStatus.titleAr
+                    inv.paymentStatus.displayTitle(isEnglish)
                 ),
                 transactionId = inv.transactionId,
                 tone = when {
@@ -578,53 +720,113 @@ internal object InventoryAndTradeReportBuilder {
             )
         }
 
+        val refCount = sortedInvoices.count { it.referenceNumber.isNotBlank() }
         val highlights = mutableListOf<String>()
-        highlights.add("المحصل/المدفوع فعلياً: ${fmt.format(paidTotal)} $currencySymbol | المتبقي الآجل: ${fmt.format(remainingTotal)} $currencySymbol")
-        if (discountsTotal > 0.01) highlights.add("إجمالي الخصومات الممنوحة/المكتسبة: ${fmt.format(discountsTotal)} $currencySymbol")
-        if (salesInvs.isNotEmpty()) highlights.add("مجمل ربح فواتير المبيعات: ${fmt.format(estimatedProfit)} $currencySymbol")
-        if (scopedInvoices.isEmpty()) highlights.add("ℹ️ لا توجد فواتير مطابقة للفلاتر المحددة في هذه الفترة.")
+        highlights.add(
+            if (isEnglish) "Collected/Paid: ${fmt.format(paidTotal)} $currencySymbol | Credit Remaining: ${fmt.format(remainingTotal)} $currencySymbol"
+            else "المحصل/المدفوع فعلياً: ${fmt.format(paidTotal)} $currencySymbol | المتبقي الآجل: ${fmt.format(remainingTotal)} $currencySymbol"
+        )
+        if (refCount > 0 || refFilter != null || refOnly) {
+            highlights.add(
+                if (isEnglish) "Paper-referenced invoices: $refCount of ${sortedInvoices.size}"
+                else "الفواتير الموثقة برقم مرجع ورقي: $refCount من أصل ${sortedInvoices.size}"
+            )
+        }
+        if (discountsTotal > 0.01) {
+            highlights.add(
+                if (isEnglish) "Total Discounts: ${fmt.format(discountsTotal)} $currencySymbol"
+                else "إجمالي الخصومات الممنوحة/المكتسبة: ${fmt.format(discountsTotal)} $currencySymbol"
+            )
+        }
+        if (salesInvs.isNotEmpty()) {
+            highlights.add(
+                if (isEnglish) "Sales Gross Profit: ${fmt.format(estimatedProfit)} $currencySymbol"
+                else "مجمل ربح فواتير المبيعات: ${fmt.format(estimatedProfit)} $currencySymbol"
+            )
+        }
+        if (sortedInvoices.isEmpty()) {
+            highlights.add(
+                if (isEnglish) "ℹ️ No invoices match the selected filters in this period."
+                else "ℹ️ لا توجد فواتير مطابقة للفلاتر المحددة في هذه الفترة."
+            )
+        }
 
         val title = when {
-            wantsSalesOnly -> "تقرير فواتير المبيعات التفصيلي"
-            wantsPurchasesOnly -> "تقرير فواتير المشتريات التفصيلي"
-            else -> "تقرير المبيعات والمشتريات التفصيلي"
+            wantsSalesOnly -> if (isEnglish) "Detailed Sales Invoices Report" else "تقرير فواتير المبيعات التفصيلي"
+            wantsPurchasesOnly -> if (isEnglish) "Detailed Purchase Invoices Report" else "تقرير فواتير المشتريات التفصيلي"
+            else -> if (isEnglish) "Detailed Sales & Purchases Report" else "تقرير المبيعات والمشتريات التفصيلي"
         } + (matchedParty?.let { " — [${it.name}]" } ?: "") + (matchedWh?.let { " — [${it.name}]" } ?: "")
 
-        val dateLabel = dateRange.label ?: "كافة الفترات"
-        val columns = listOf("#", "رقم الفاتورة", "التاريخ", "النوع", "الطرف", "المخزن", "الأصناف", "الإجمالي", "المدفوع", "المتبقي", "الحالة")
-        val totalsRow = listOf(
-            "الإجمالي",
-            "${scopedInvoices.size} فاتورة",
-            "-",
-            "${salesInvs.size} بيع / ${purchaseInvs.size} شراء",
-            "-",
-            "-",
-            "${scopedLines.size} بند",
-            "${fmt.format(salesTotal + purchasesTotal)} $currencySymbol",
-            "${fmt.format(paidTotal)} $currencySymbol",
-            "${fmt.format(remainingTotal)} $currencySymbol",
-            "ربح: ${fmt.format(estimatedProfit)}"
-        )
+        val dateLabel = dateRange.label ?: if (isEnglish) "All Periods" else "كافة الفترات"
+        val columns = if (isEnglish) {
+            listOf("#", "Invoice #", "Ref #", "Date", "Type", "Party", "Warehouse", "Items", "Total", "Paid", "Remaining", "Status")
+        } else {
+            listOf("#", "رقم الفاتورة", "المرجع", "التاريخ", "النوع", "الطرف", "المخزن", "الأصناف", "الإجمالي", "المدفوع", "المتبقي", "الحالة")
+        }
+        val totalsRow = if (isEnglish) {
+            listOf(
+                "Total",
+                "${sortedInvoices.size} inv",
+                "$refCount ref",
+                "-",
+                "${salesInvs.size}S / ${purchaseInvs.size}P",
+                "-",
+                "-",
+                "${scopedLines.size} lines",
+                "${fmt.format(salesTotal + purchasesTotal)} $currencySymbol",
+                "${fmt.format(paidTotal)} $currencySymbol",
+                "${fmt.format(remainingTotal)} $currencySymbol",
+                "Profit: ${fmt.format(estimatedProfit)}"
+            )
+        } else {
+            listOf(
+                "الإجمالي",
+                "${sortedInvoices.size} فاتورة",
+                "$refCount مرجع",
+                "-",
+                "${salesInvs.size} بيع / ${purchaseInvs.size} شراء",
+                "-",
+                "-",
+                "${scopedLines.size} بند",
+                "${fmt.format(salesTotal + purchasesTotal)} $currencySymbol",
+                "${fmt.format(paidTotal)} $currencySymbol",
+                "${fmt.format(remainingTotal)} $currencySymbol",
+                "ربح: ${fmt.format(estimatedProfit)}"
+            )
+        }
 
         val payload = ChatReportPayload(
             kind = ChatReportKind.SALES_PURCHASES_DETAILED,
             title = title,
-            subtitle = "${salesInvs.size} مبيعات • ${purchaseInvs.size} مشتريات • ${scopedLines.size} بند أصناف",
+            subtitle = if (isEnglish) {
+                "${salesInvs.size} sales • ${purchaseInvs.size} purchases • ${scopedLines.size} lines"
+            } else {
+                "${salesInvs.size} مبيعات • ${purchaseInvs.size} مشتريات • ${scopedLines.size} بند أصناف"
+            },
             dateRangeLabel = dateLabel,
             currencySymbol = currencySymbol,
-            kpis = listOf(
-                ChatReportKpi("إجمالي المبيعات", "${fmt.format(salesTotal)} $currencySymbol", "${salesInvs.size} فاتورة", ReportMetricTone.INCOME),
-                ChatReportKpi("إجمالي المشتريات", "${fmt.format(purchasesTotal)} $currencySymbol", "${purchaseInvs.size} فاتورة", ReportMetricTone.INFO),
-                ChatReportKpi("المدفوع والمحصل", "${fmt.format(paidTotal)} $currencySymbol", "متبقي: ${fmt.format(remainingTotal)}", if (remainingTotal > 0.01) ReportMetricTone.WARNING else ReportMetricTone.PRIMARY),
-                ChatReportKpi("مجمل ربح المبيعات", "${fmt.format(estimatedProfit)} $currencySymbol", "خصومات: ${fmt.format(discountsTotal)}", ReportMetricTone.PRIMARY)
-            ),
+            kpis = if (isEnglish) {
+                listOf(
+                    ChatReportKpi("Total Sales", "${fmt.format(salesTotal)} $currencySymbol", "${salesInvs.size} invoices", ReportMetricTone.INCOME),
+                    ChatReportKpi("Total Purchases", "${fmt.format(purchasesTotal)} $currencySymbol", "${purchaseInvs.size} invoices", ReportMetricTone.INFO),
+                    ChatReportKpi("Paid & Collected", "${fmt.format(paidTotal)} $currencySymbol", "Remaining: ${fmt.format(remainingTotal)}", if (remainingTotal > 0.01) ReportMetricTone.WARNING else ReportMetricTone.PRIMARY),
+                    ChatReportKpi("Sales Gross Profit", "${fmt.format(estimatedProfit)} $currencySymbol", "Discounts: ${fmt.format(discountsTotal)}", ReportMetricTone.PRIMARY)
+                )
+            } else {
+                listOf(
+                    ChatReportKpi("إجمالي المبيعات", "${fmt.format(salesTotal)} $currencySymbol", "${salesInvs.size} فاتورة", ReportMetricTone.INCOME),
+                    ChatReportKpi("إجمالي المشتريات", "${fmt.format(purchasesTotal)} $currencySymbol", "${purchaseInvs.size} فاتورة", ReportMetricTone.INFO),
+                    ChatReportKpi("المدفوع والمحصل", "${fmt.format(paidTotal)} $currencySymbol", "متبقي: ${fmt.format(remainingTotal)}", if (remainingTotal > 0.01) ReportMetricTone.WARNING else ReportMetricTone.PRIMARY),
+                    ChatReportKpi("مجمل ربح المبيعات", "${fmt.format(estimatedProfit)} $currencySymbol", "خصومات: ${fmt.format(discountsTotal)}", ReportMetricTone.PRIMARY)
+                )
+            },
             highlights = highlights,
-            breakdownTitle = "تداول الأصناف في الفواتير",
+            breakdownTitle = if (isEnglish) "Product Volume in Invoices" else "تداول الأصناف في الفواتير",
             breakdown = breakdown,
             columns = columns,
             rows = rows,
             totalsRow = totalsRow,
-            totalRowCount = scopedInvoices.size,
+            totalRowCount = sortedInvoices.size,
             partyId = matchedParty?.id,
             partyName = matchedParty?.name,
             warehouseName = matchedWh?.name,
@@ -634,19 +836,29 @@ internal object InventoryAndTradeReportBuilder {
             totalIn = salesTotal,
             totalOut = purchasesTotal,
             netBalance = salesTotal - purchasesTotal,
-            visualSeriesTitle = "المبيعات مقابل المشتريات حسب الصنف",
-            visualPrimaryLabel = "المبيعات",
-            visualSecondaryLabel = "المشتريات",
+            visualSeriesTitle = if (isEnglish) "Sales vs Purchases by Product" else "المبيعات مقابل المشتريات حسب الصنف",
+            visualPrimaryLabel = if (isEnglish) "Sales" else "المبيعات",
+            visualSecondaryLabel = if (isEnglish) "Purchases" else "المشتريات",
             visualUnitLabel = currencySymbol,
-            visualSeries = visualSeries
+            visualSeries = visualSeries,
+            referenceFilter = refFilter,
+            hasReferenceOnly = refOnly,
+            sortBy = sortBy
         )
 
         val reply = buildString {
             append("🛍️ **$title ($dateLabel):**\n")
-            append("🟢 إجمالي المبيعات (${salesInvs.size} فاتورة): **${fmt.format(salesTotal)} $currencySymbol**\n")
-            append("🔵 إجمالي المشتريات (${purchaseInvs.size} فاتورة): **${fmt.format(purchasesTotal)} $currencySymbol**\n")
-            append("💳 المدفوع: **${fmt.format(paidTotal)} $currencySymbol** | الآجل المتبقي: **${fmt.format(remainingTotal)} $currencySymbol**\n")
-            if (salesInvs.isNotEmpty()) append("💹 مجمل ربح المبيعات: **${fmt.format(estimatedProfit)} $currencySymbol**")
+            if (isEnglish) {
+                append("🟢 Total Sales (${salesInvs.size} invoices): **${fmt.format(salesTotal)} $currencySymbol**\n")
+                append("🔵 Total Purchases (${purchaseInvs.size} invoices): **${fmt.format(purchasesTotal)} $currencySymbol**\n")
+                append("💳 Paid: **${fmt.format(paidTotal)} $currencySymbol** | Credit Remaining: **${fmt.format(remainingTotal)} $currencySymbol**\n")
+                if (salesInvs.isNotEmpty()) append("💹 Sales Gross Profit: **${fmt.format(estimatedProfit)} $currencySymbol**")
+            } else {
+                append("🟢 إجمالي المبيعات (${salesInvs.size} فاتورة): **${fmt.format(salesTotal)} $currencySymbol**\n")
+                append("🔵 إجمالي المشتريات (${purchaseInvs.size} فاتورة): **${fmt.format(purchasesTotal)} $currencySymbol**\n")
+                append("💳 المدفوع: **${fmt.format(paidTotal)} $currencySymbol** | الآجل المتبقي: **${fmt.format(remainingTotal)} $currencySymbol**\n")
+                if (salesInvs.isNotEmpty()) append("💹 مجمل ربح المبيعات: **${fmt.format(estimatedProfit)} $currencySymbol**")
+            }
         }
 
         return ChatReportExecutionResult(
@@ -663,10 +875,15 @@ internal object InventoryAndTradeReportBuilder {
         invoiceLines: List<InvoiceLineItem>,
         prodMap: Map<Long, Product>,
         partyMap: Map<Long, Party>,
-        whMap: Map<Long, Warehouse>
+        whMap: Map<Long, Warehouse>,
+        isEnglish: Boolean = false
     ): List<ProductPartyTradeLine> {
         val result = mutableListOf<ProductPartyTradeLine>()
         val coveredInvoiceIds = mutableSetOf<Long>()
+        val cashCustomer = if (isEnglish) "Cash Customer" else "عميل نقدي"
+        val cashSupplier = if (isEnglish) "Cash Supplier" else "مورد نقدي"
+        val defaultWh = if (isEnglish) "Main Warehouse" else "المخزن الرئيسي"
+        val defaultUnit = if (isEnglish) "pcs" else "حبة"
 
         for (mv in movements) {
             val isTradeType = mv.type in listOf(
@@ -684,9 +901,9 @@ internal object InventoryAndTradeReportBuilder {
             val role = party?.type ?: if (isSupplierFlow) PartyType.SUPPLIER else PartyType.CUSTOMER
             val pName = mv.partyName?.takeIf { it.isNotBlank() }
                 ?: party?.name
-                ?: if (role == PartyType.SUPPLIER) "مورد نقدي" else "عميل نقدي"
-            val unit = prodMap[mv.productId]?.unit ?: "حبة"
-            val whName = mv.warehouseName.ifBlank { whMap[mv.warehouseId]?.name ?: "المخزن الرئيسي" }
+                ?: if (role == PartyType.SUPPLIER) cashSupplier else cashCustomer
+            val unit = prodMap[mv.productId]?.unit ?: defaultUnit
+            val whName = mv.warehouseName.ifBlank { whMap[mv.warehouseId]?.name ?: defaultWh }
 
             result.add(
                 ProductPartyTradeLine(
@@ -697,7 +914,7 @@ internal object InventoryAndTradeReportBuilder {
                     partyId = mv.partyId,
                     partyName = pName,
                     partyRole = role,
-                    movementLabel = mv.type.titleAr,
+                    movementLabel = mv.type.displayTitle(isEnglish),
                     isInboundFromSupplier = isSupplierFlow,
                     isReturn = isRet,
                     quantity = mv.quantity,
@@ -719,7 +936,7 @@ internal object InventoryAndTradeReportBuilder {
             val role = party?.type ?: if (isSupplierFlow) PartyType.SUPPLIER else PartyType.CUSTOMER
             val pName = inv.partyName?.takeIf { it.isNotBlank() }
                 ?: party?.name
-                ?: if (role == PartyType.SUPPLIER) "مورد نقدي" else "عميل نقدي"
+                ?: if (role == PartyType.SUPPLIER) cashSupplier else cashCustomer
 
             for (line in linesByInv[inv.id].orEmpty()) {
                 result.add(
@@ -731,7 +948,7 @@ internal object InventoryAndTradeReportBuilder {
                         partyId = inv.partyId,
                         partyName = pName,
                         partyRole = role,
-                        movementLabel = inv.type.titleAr,
+                        movementLabel = inv.type.displayTitle(isEnglish),
                         isInboundFromSupplier = isSupplierFlow,
                         isReturn = isRet,
                         quantity = line.quantity,

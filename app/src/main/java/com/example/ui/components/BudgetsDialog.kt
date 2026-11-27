@@ -59,6 +59,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.ExpenseCategory
 import com.example.data.model.TransactionType
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.theme.MoneyExpenseRed
 import com.example.ui.theme.MoneyIncomeGreen
 import com.example.ui.theme.PrimaryGreen
@@ -71,11 +73,13 @@ fun BudgetsDialog(
     viewModel: AccountingViewModel,
     onDismiss: () -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     val categories by viewModel.expenseCategories.collectAsStateWithLifecycle()
     val transactions by viewModel.transactions.collectAsStateWithLifecycle()
     val defaultCurrency by viewModel.defaultCurrency.collectAsStateWithLifecycle()
 
-    val currencySymbol = defaultCurrency?.symbol?.ifBlank { "ر.س" } ?: "ر.س"
+    val currencySymbol = defaultCurrency?.symbol?.ifBlank { AppStrings.tr(isEnglish, "ر.س", "SAR") }
+        ?: AppStrings.tr(isEnglish, "ر.س", "SAR")
     val numberFormat = remember { DecimalFormat("#,##0.##") }
 
     // Start of current calendar month timestamp
@@ -136,19 +140,19 @@ fun BudgetsDialog(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "الميزانيات والحدود الشهرية",
+                            text = AppStrings.tr(isEnglish, "الميزانيات والحدود الشهرية", "Monthly Budgets & Limits"),
                             fontWeight = FontWeight.Bold,
                             fontSize = 17.sp
                         )
                         Text(
-                            text = "متابعة الإنفاق والسيطرة على المصروفات",
+                            text = AppStrings.tr(isEnglish, "متابعة الإنفاق والسيطرة على المصروفات", "Track spending and control expenses"),
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.outline
                         )
                     }
                 }
-                IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
-                    Icon(Icons.Default.Close, contentDescription = "إغلاق")
+                IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Default.Close, contentDescription = AppStrings.tr(isEnglish, "إغلاق", "Close"))
                 }
             }
         },
@@ -173,7 +177,7 @@ fun BudgetsDialog(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "ملخص الميزانية الشهرية العامة",
+                                text = AppStrings.tr(isEnglish, "ملخص الميزانية الشهرية العامة", "Overall Monthly Budget Summary"),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp,
                                 color = PrimaryGreen
@@ -184,7 +188,11 @@ fun BudgetsDialog(
                                 shape = RoundedCornerShape(8.dp)
                             ) {
                                 Text(
-                                    text = "${categoriesWithBudget.size} بند محدد",
+                                    text = AppStrings.tr(
+                                        isEnglish,
+                                        "${categoriesWithBudget.size} بند محدد",
+                                        "${categoriesWithBudget.size} budgeted"
+                                    ),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = PrimaryGreen,
@@ -200,9 +208,14 @@ fun BudgetsDialog(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column {
-                                Text("إجمالي الميزانية المحددة", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
                                 Text(
-                                    text = if (totalBudget > 0) "${numberFormat.format(totalBudget)} $currencySymbol" else "غير محددة",
+                                    AppStrings.tr(isEnglish, "إجمالي الميزانية المحددة", "Total Budget"),
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.outline
+                                )
+                                Text(
+                                    text = if (totalBudget > 0) "${numberFormat.format(totalBudget)} $currencySymbol"
+                                    else AppStrings.tr(isEnglish, "غير محددة", "Not set"),
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface
@@ -210,7 +223,11 @@ fun BudgetsDialog(
                             }
 
                             Column(horizontalAlignment = Alignment.End) {
-                                Text("المصروف هذا الشهر", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
+                                Text(
+                                    AppStrings.tr(isEnglish, "المصروف هذا الشهر", "Spent This Month"),
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.outline
+                                )
                                 Text(
                                     text = "${numberFormat.format(totalAllSpentThisMonth)} $currencySymbol",
                                     fontSize = 15.sp,
@@ -237,7 +254,7 @@ fun BudgetsDialog(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "نسبة الاستهلاك: $overallPercent%",
+                                    text = AppStrings.tr(isEnglish, "نسبة الاستهلاك: $overallPercent%", "Usage: $overallPercent%"),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = progressColor
@@ -245,8 +262,19 @@ fun BudgetsDialog(
 
                                 val remaining = totalBudget - totalSpentOnBudgeted
                                 Text(
-                                    text = if (remaining >= 0) "المتبقي: ${numberFormat.format(remaining)} $currencySymbol"
-                                    else "🚨 تجاوزت بـ ${numberFormat.format(-remaining)} $currencySymbol",
+                                    text = if (remaining >= 0) {
+                                        AppStrings.tr(
+                                            isEnglish,
+                                            "المتبقي: ${numberFormat.format(remaining)} $currencySymbol",
+                                            "Remaining: ${numberFormat.format(remaining)} $currencySymbol"
+                                        )
+                                    } else {
+                                        AppStrings.tr(
+                                            isEnglish,
+                                            "🚨 تجاوزت بـ ${numberFormat.format(-remaining)} $currencySymbol",
+                                            "🚨 Over by ${numberFormat.format(-remaining)} $currencySymbol"
+                                        )
+                                    },
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (remaining >= 0) MoneyIncomeGreen else MoneyExpenseRed
@@ -270,7 +298,7 @@ fun BudgetsDialog(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 Text(
-                    text = "بنود المصروفات والميزانيات المحددة:",
+                    text = AppStrings.tr(isEnglish, "بنود المصروفات والميزانيات المحددة:", "Expense Categories & Budgets:"),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
@@ -281,7 +309,7 @@ fun BudgetsDialog(
                 // List of Expense Categories with budget status
                 if (categories.isEmpty()) {
                     Text(
-                        text = "لا توجد بنود مصروفات مضافة بعد.",
+                        text = AppStrings.tr(isEnglish, "لا توجد بنود مصروفات مضافة بعد.", "No expense categories added yet."),
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.outline,
                         modifier = Modifier.padding(16.dp)
@@ -348,8 +376,15 @@ fun BudgetsDialog(
                                                 fontSize = 13.sp
                                             )
                                             Text(
-                                                text = if (hasBudget) "الميزانية: ${numberFormat.format(budget)} $currencySymbol | التنبيه عند $alertPercent%"
-                                                else "بدون ميزانية محددة",
+                                                text = if (hasBudget) {
+                                                    AppStrings.tr(
+                                                        isEnglish,
+                                                        "الميزانية: ${numberFormat.format(budget)} $currencySymbol | التنبيه عند $alertPercent%",
+                                                        "Budget: ${numberFormat.format(budget)} $currencySymbol | Alert at $alertPercent%"
+                                                    )
+                                                } else {
+                                                    AppStrings.tr(isEnglish, "بدون ميزانية محددة", "No budget set")
+                                                },
                                                 fontSize = 11.sp,
                                                 color = MaterialTheme.colorScheme.outline
                                             )
@@ -358,11 +393,11 @@ fun BudgetsDialog(
 
                                     IconButton(
                                         onClick = { editingCategory = category },
-                                        modifier = Modifier.size(32.dp)
+                                        modifier = Modifier.size(36.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Edit,
-                                            contentDescription = "تعديل الميزانية",
+                                            contentDescription = AppStrings.tr(isEnglish, "تعديل الميزانية", "Edit budget"),
                                             tint = PrimaryGreen,
                                             modifier = Modifier.size(18.dp)
                                         )
@@ -377,7 +412,11 @@ fun BudgetsDialog(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "المصروف هذا الشهر: ${numberFormat.format(spent)} $currencySymbol",
+                                        text = AppStrings.tr(
+                                            isEnglish,
+                                            "المصروف هذا الشهر: ${numberFormat.format(spent)} $currencySymbol",
+                                            "Spent this month: ${numberFormat.format(spent)} $currencySymbol"
+                                        ),
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface
@@ -390,9 +429,9 @@ fun BudgetsDialog(
                                         ) {
                                             Text(
                                                 text = when {
-                                                    spentPercent > 100 -> "🚨 تجاوزت ($spentPercent%)"
-                                                    spentPercent >= alertPercent -> "⚠️ تنبيه قارب ($spentPercent%)"
-                                                    else -> "🟢 ضمن الحد ($spentPercent%)"
+                                                    spentPercent > 100 -> AppStrings.tr(isEnglish, "🚨 تجاوزت ($spentPercent%)", "🚨 Exceeded ($spentPercent%)")
+                                                    spentPercent >= alertPercent -> AppStrings.tr(isEnglish, "⚠️ تنبيه قارب ($spentPercent%)", "⚠️ Near Limit ($spentPercent%)")
+                                                    else -> AppStrings.tr(isEnglish, "🟢 ضمن الحد ($spentPercent%)", "🟢 On Track ($spentPercent%)")
                                                 },
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold,
@@ -427,7 +466,7 @@ fun BudgetsDialog(
                 onClick = onDismiss,
                 colors = ButtonDefaults.buttonColors(containerColor = PrimaryGreen)
             ) {
-                Text("إغلاق", color = Color.White)
+                Text(AppStrings.tr(isEnglish, "إغلاق", "Close"), color = Color.White)
             }
         }
     )
@@ -453,6 +492,7 @@ private fun SetCategoryBudgetDialog(
     onDismiss: () -> Unit,
     onSave: (Double, Int) -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     var budgetText by remember { mutableStateOf(if (category.monthlyBudget > 0) category.monthlyBudget.toString() else "") }
     var selectedThreshold by remember { mutableStateOf(category.alertThresholdPercent) }
 
@@ -460,7 +500,7 @@ private fun SetCategoryBudgetDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "تعيين ميزانية شهرية: ${category.name}",
+                text = AppStrings.tr(isEnglish, "تعيين ميزانية شهرية: ${category.name}", "Set Monthly Budget: ${category.name}"),
                 fontWeight = FontWeight.Bold,
                 fontSize = 16.sp
             )
@@ -468,7 +508,11 @@ private fun SetCategoryBudgetDialog(
         text = {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "حدد الحد الأقصى للمصروف المتوقع شهرياً لهذا البند ليقوم النظام بتنبيهك تلقائياً.",
+                    text = AppStrings.tr(
+                        isEnglish,
+                        "حدد الحد الأقصى للمصروف المتوقع شهرياً لهذا البند ليقوم النظام بتنبيهك تلقائياً.",
+                        "Set the maximum monthly spending limit for this category to receive automatic alerts."
+                    ),
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.outline
                 )
@@ -478,8 +522,8 @@ private fun SetCategoryBudgetDialog(
                 OutlinedTextField(
                     value = budgetText,
                     onValueChange = { budgetText = it },
-                    label = { Text("الميزانية الشهرية المستهدفة ($currencySymbol)", fontSize = 12.sp) },
-                    placeholder = { Text("مثال: 2500") },
+                    label = { Text(AppStrings.tr(isEnglish, "الميزانية الشهرية المستهدفة ($currencySymbol)", "Target Monthly Budget ($currencySymbol)"), fontSize = 12.sp) },
+                    placeholder = { Text(AppStrings.tr(isEnglish, "مثال: 2500", "e.g., 2500")) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("budget_amount_input"),
@@ -490,7 +534,7 @@ private fun SetCategoryBudgetDialog(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 Text(
-                    text = "🔔 حد إرسال التنبيه المبكر عند استهلاك:",
+                    text = AppStrings.tr(isEnglish, "🔔 حد إرسال التنبيه المبكر عند استهلاك:", "🔔 Early alert threshold at:"),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
@@ -524,18 +568,18 @@ private fun SetCategoryBudgetDialog(
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = PrimaryGreen)
             ) {
-                Text("حفظ الميزانية", color = Color.White)
+                Text(AppStrings.tr(isEnglish, "حفظ الميزانية", "Save Budget"), color = Color.White)
             }
         },
         dismissButton = {
             Row {
                 if (category.monthlyBudget > 0) {
                     TextButton(onClick = { onSave(0.0, 80) }) {
-                        Text("إزالة الحد", color = MoneyExpenseRed)
+                        Text(AppStrings.tr(isEnglish, "إزالة الحد", "Remove Limit"), color = MoneyExpenseRed)
                     }
                 }
                 TextButton(onClick = onDismiss) {
-                    Text("إلغاء")
+                    Text(AppStrings.tr(isEnglish, "إلغاء", "Cancel"))
                 }
             }
         }

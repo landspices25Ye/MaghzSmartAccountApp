@@ -48,6 +48,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.Party
 import com.example.data.model.PartyType
 import com.example.data.model.TransactionType
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.components.AddPartyDialog
 import com.example.ui.components.AddTransactionDialog
 import com.example.ui.components.EditPartyDialog
@@ -68,9 +70,10 @@ fun PartiesScreen(
     viewModel: AccountingViewModel,
     onOpenStatement: (Party) -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     val parties by viewModel.parties.collectAsStateWithLifecycle()
     val defaultCurrency by viewModel.defaultCurrency.collectAsStateWithLifecycle()
-    val currencySymbol = defaultCurrency?.symbol?.ifBlank { "ر.س" } ?: "ر.س"
+    val currencySymbol = defaultCurrency?.symbol?.ifBlank { AppStrings.tr(isEnglish, "ر.س", "SAR") } ?: AppStrings.tr(isEnglish, "ر.س", "SAR")
 
     var selectedTabIndex by remember { mutableIntStateOf(0) } // 0: Customers, 1: Suppliers
     var searchQuery by remember { mutableStateOf("") }
@@ -117,7 +120,7 @@ fun PartiesScreen(
             ) {
                 Icon(
                     imageVector = Icons.Default.Add,
-                    contentDescription = if (currentType == PartyType.CUSTOMER) "إضافة عميل" else "إضافة مورد"
+                    contentDescription = if (currentType == PartyType.CUSTOMER) AppStrings.tr(isEnglish, "إضافة عميل", "Add Customer") else AppStrings.tr(isEnglish, "إضافة مورد", "Add Supplier")
                 )
             }
         }
@@ -130,13 +133,13 @@ fun PartiesScreen(
             ModernSegmentedTabBar(
                 tabs = listOf(
                     SegmentedTabItem(
-                        title = "العملاء",
+                        title = AppStrings.tr(isEnglish, "العملاء", "Customers"),
                         icon = Icons.Default.Person,
                         badgeCount = customersCount,
                         testTag = "parties_tab_customers"
                     ),
                     SegmentedTabItem(
-                        title = "الموردين",
+                        title = AppStrings.tr(isEnglish, "الموردين", "Suppliers"),
                         icon = Icons.Default.Store,
                         badgeCount = suppliersCount,
                         testTag = "parties_tab_suppliers"
@@ -155,7 +158,7 @@ fun PartiesScreen(
                 ModernSearchFilterBar(
                     query = searchQuery,
                     onQueryChange = { searchQuery = it },
-                    placeholder = "بحث بالاسم أو رقم الهاتف...",
+                    placeholder = AppStrings.tr(isEnglish, "بحث بالاسم أو رقم الهاتف...", "Search by name or phone..."),
                     searchTestTag = "parties_search_input",
                     showFilterButton = true,
                     activeFilterCount = if (balanceFilter != "ALL") 1 else 0,
@@ -178,21 +181,21 @@ fun PartiesScreen(
                                 FilterChip(
                                     selected = balanceFilter == "ALL",
                                     onClick = { balanceFilter = "ALL" },
-                                    label = { Text("الكل", fontSize = 11.sp) }
+                                    label = { Text(AppStrings.tr(isEnglish, "الكل", "All"), fontSize = 11.sp) }
                                 )
                             }
                             item {
                                 FilterChip(
                                     selected = balanceFilter == "NON_ZERO",
                                     onClick = { balanceFilter = if (balanceFilter == "NON_ZERO") "ALL" else "NON_ZERO" },
-                                    label = { Text("لديهم رصيد", fontSize = 11.sp) }
+                                    label = { Text(AppStrings.tr(isEnglish, "لديهم رصيد", "With Balance"), fontSize = 11.sp) }
                                 )
                             }
                             item {
                                 FilterChip(
                                     selected = balanceFilter == "SETTLED",
                                     onClick = { balanceFilter = if (balanceFilter == "SETTLED") "ALL" else "SETTLED" },
-                                    label = { Text("خالص (0)", fontSize = 11.sp) }
+                                    label = { Text(AppStrings.tr(isEnglish, "خالص (0)", "Settled (0)"), fontSize = 11.sp) }
                                 )
                             }
                         }
@@ -226,7 +229,7 @@ fun PartiesScreen(
                             ) {
                                 Column {
                                     Text(
-                                        text = if (currentType == PartyType.CUSTOMER) "إجمالي ديون العملاء المستحقة لنا" else "إجمالي التزامات الموردين المستحقة علينا",
+                                        text = if (currentType == PartyType.CUSTOMER) AppStrings.tr(isEnglish, "إجمالي ديون العملاء المستحقة لنا", "Total Customer Receivables") else AppStrings.tr(isEnglish, "إجمالي التزامات الموردين المستحقة علينا", "Total Supplier Payables"),
                                         fontSize = 12.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -244,7 +247,7 @@ fun PartiesScreen(
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                                 ) {
                                     Text(
-                                        text = "${filteredParties.size} جهة",
+                                        text = "${filteredParties.size} ${AppStrings.tr(isEnglish, "جهة", "parties")}",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurface,
@@ -279,13 +282,19 @@ fun PartiesScreen(
                                         modifier = Modifier.size(52.dp)
                                     )
                                     Text(
-                                        text = if (searchQuery.isNotBlank() || balanceFilter != "ALL") "لم يتم العثور على نتائج مطابقة" else if (currentType == PartyType.CUSTOMER) "لا يوجد عملاء مضافين بعد" else "لا يوجد موردين مضافين بعد",
+                                        text = if (searchQuery.isNotBlank() || balanceFilter != "ALL") {
+                                            AppStrings.tr(isEnglish, "لم يتم العثور على نتائج مطابقة", "No matching results found")
+                                        } else if (currentType == PartyType.CUSTOMER) {
+                                            AppStrings.tr(isEnglish, "لا يوجد عملاء مضافين بعد", "No customers added yet")
+                                        } else {
+                                            AppStrings.tr(isEnglish, "لا يوجد موردين مضافين بعد", "No suppliers added yet")
+                                        },
                                         style = MaterialTheme.typography.bodyLarge,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = "اضغط على زر (+) في الأسفل لإضافة طرف جديد",
+                                        text = AppStrings.tr(isEnglish, "اضغط على زر (+) في الأسفل لإضافة طرف جديد", "Tap (+) below to add a new party"),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                                     )

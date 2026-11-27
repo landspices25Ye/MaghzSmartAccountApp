@@ -53,6 +53,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.InvoiceType
 import com.example.data.model.InvoiceWithLines
 import com.example.data.model.PaymentStatus
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
+import com.example.localization.displayTitle
 import com.example.ui.components.commerce.CreateInvoiceDialog
 import com.example.ui.components.commerce.InvoiceDetailsDialog
 import com.example.ui.components.common.ModernSearchFilterBar
@@ -76,6 +79,7 @@ fun SalesPurchasesScreen(
     initialTab: Int = 0,
     modifier: Modifier = Modifier
 ) {
+    val isEnglish = LocalIsEnglish.current
     val salesInvoices by viewModel.salesInvoices.collectAsStateWithLifecycle()
     val purchaseInvoices by viewModel.purchaseInvoices.collectAsStateWithLifecycle()
     val totalSalesRevenue by viewModel.totalSalesRevenue.collectAsStateWithLifecycle()
@@ -88,7 +92,7 @@ fun SalesPurchasesScreen(
     val parties by viewModel.parties.collectAsStateWithLifecycle()
     val cashBoxes by viewModel.cashBoxes.collectAsStateWithLifecycle()
     val defaultCurrency by viewModel.defaultCurrency.collectAsStateWithLifecycle()
-    val currencySymbol = defaultCurrency?.symbol?.ifBlank { "ر.س" } ?: "ر.س"
+    val currencySymbol = defaultCurrency?.symbol?.ifBlank { AppStrings.tr(isEnglish, "ر.س", "SAR") } ?: AppStrings.tr(isEnglish, "ر.س", "SAR")
 
     var selectedTab by remember { mutableIntStateOf(initialTab.coerceIn(0, 1)) }
     LaunchedEffect(initialTab) {
@@ -102,7 +106,9 @@ fun SalesPurchasesScreen(
     var selectedInvoiceForDetails by remember { mutableStateOf<InvoiceWithLines?>(null) }
 
     val decimalFormat = remember { DecimalFormat("#,##0.##") }
-    val dateFormat = remember { SimpleDateFormat("dd MMM yyyy • hh:mm a", Locale("ar")) }
+    val dateFormat = remember(isEnglish) {
+        SimpleDateFormat("dd MMM yyyy • hh:mm a", if (isEnglish) Locale.ENGLISH else Locale.forLanguageTag("ar"))
+    }
 
     val activeInvoices = if (selectedTab == 0) salesInvoices else purchaseInvoices
     val filteredInvoices = remember(activeInvoices, searchQuery, paymentFilter) {
@@ -111,6 +117,7 @@ fun SalesPurchasesScreen(
             val matchesPayment = paymentFilter == null || inv.paymentStatus == paymentFilter
             val matchesSearch = searchQuery.isBlank() ||
                 inv.invoiceNumber.contains(searchQuery, ignoreCase = true) ||
+                inv.referenceNumber.contains(searchQuery, ignoreCase = true) ||
                 (inv.partyName?.contains(searchQuery, ignoreCase = true) == true) ||
                 inv.warehouseName.contains(searchQuery, ignoreCase = true) ||
                 item.lines.any { it.productName.contains(searchQuery, ignoreCase = true) }
@@ -138,10 +145,10 @@ fun SalesPurchasesScreen(
                     modifier = Modifier.padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = "فاتورة جديدة")
+                    Icon(Icons.Default.Add, contentDescription = AppStrings.tr(isEnglish, "فاتورة جديدة", "New Invoice"))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (selectedTab == 0) "فاتورة بيع" else "فاتورة شراء",
+                        text = if (selectedTab == 0) AppStrings.tr(isEnglish, "فاتورة بيع", "Sales Invoice") else AppStrings.tr(isEnglish, "فاتورة شراء", "Purchase Invoice"),
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -156,13 +163,13 @@ fun SalesPurchasesScreen(
             ModernSegmentedTabBar(
                 tabs = listOf(
                     SegmentedTabItem(
-                        title = "فواتير المبيعات",
+                        title = AppStrings.tr(isEnglish, "فواتير المبيعات", "Sales Invoices"),
                         icon = Icons.Default.Receipt,
                         badgeCount = salesInvoices.size,
                         testTag = "sales_tab_btn"
                     ),
                     SegmentedTabItem(
-                        title = "فواتير المشتريات",
+                        title = AppStrings.tr(isEnglish, "فواتير المشتريات", "Purchase Invoices"),
                         icon = Icons.Default.LocalShipping,
                         badgeCount = purchaseInvoices.size,
                         testTag = "purchases_tab_btn"
@@ -181,7 +188,7 @@ fun SalesPurchasesScreen(
                 ModernSearchFilterBar(
                     query = searchQuery,
                     onQueryChange = { searchQuery = it },
-                    placeholder = "ابحث برقم الفاتورة، العميل/المورد، الصنف، المخزن...",
+                    placeholder = AppStrings.tr(isEnglish, "ابحث برقم الفاتورة، رقم المرجع، العميل/المورد، الصنف...", "Search invoice #, paper ref #, customer/supplier, item..."),
                     searchTestTag = "invoices_search_input",
                     showFilterButton = true,
                     activeFilterCount = if (paymentFilter != null) 1 else 0,
@@ -204,7 +211,7 @@ fun SalesPurchasesScreen(
                                 FilterChip(
                                     selected = paymentFilter == null,
                                     onClick = { paymentFilter = null },
-                                    label = { Text("الكل (${activeInvoices.size})", fontSize = 11.sp) }
+                                    label = { Text("${AppStrings.tr(isEnglish, "الكل", "All")} (${activeInvoices.size})", fontSize = 11.sp) }
                                 )
                             }
                             PaymentStatus.entries.forEach { status ->
@@ -212,7 +219,7 @@ fun SalesPurchasesScreen(
                                     FilterChip(
                                         selected = paymentFilter == status,
                                         onClick = { paymentFilter = if (paymentFilter == status) null else status },
-                                        label = { Text(status.titleAr, fontSize = 11.sp) }
+                                        label = { Text(status.displayTitle(isEnglish), fontSize = 11.sp) }
                                     )
                                 }
                             }
@@ -234,16 +241,16 @@ fun SalesPurchasesScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             CommerceKpiTile(
-                                title = "إجمالي المبيعات",
+                                title = AppStrings.tr(isEnglish, "إجمالي المبيعات", "Total Sales"),
                                 value = "${decimalFormat.format(totalSalesRevenue)} $currencySymbol",
-                                sub = "الربح: ${decimalFormat.format(totalSalesGrossProfit)} $currencySymbol",
+                                sub = "${AppStrings.tr(isEnglish, "الربح:", "Profit:")} ${decimalFormat.format(totalSalesGrossProfit)} $currencySymbol",
                                 color = MoneyIncomeGreen,
                                 modifier = Modifier.weight(1f)
                             )
                             CommerceKpiTile(
-                                title = "إجمالي المشتريات",
+                                title = AppStrings.tr(isEnglish, "إجمالي المشتريات", "Total Purchases"),
                                 value = "${decimalFormat.format(totalPurchasesAmount)} $currencySymbol",
-                                sub = "متبقي آجل: ${decimalFormat.format(pendingCreditAmount)} $currencySymbol",
+                                sub = "${AppStrings.tr(isEnglish, "متبقي آجل:", "Credit Due:")} ${decimalFormat.format(pendingCreditAmount)} $currencySymbol",
                                 color = InfoCyan,
                                 modifier = Modifier.weight(1f)
                             )
@@ -274,12 +281,12 @@ fun SalesPurchasesScreen(
                                     )
                                     Spacer(modifier = Modifier.height(10.dp))
                                     Text(
-                                        text = if (selectedTab == 0) "لا توجد فواتير مبيعات مسجلة بعد" else "لا توجد فواتير مشتريات مسجلة بعد",
+                                        text = if (selectedTab == 0) AppStrings.tr(isEnglish, "لا توجد فواتير مبيعات مسجلة بعد", "No sales invoices recorded yet") else AppStrings.tr(isEnglish, "لا توجد فواتير مشتريات مسجلة بعد", "No purchase invoices recorded yet"),
                                         fontWeight = FontWeight.Bold
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = "أصدر فاتورة جديدة بالضغط على الزر أدناه أو عبر المحاسب الذكي",
+                                        text = AppStrings.tr(isEnglish, "أصدر فاتورة جديدة بالضغط على الزر أدناه أو عبر المحاسب الذكي", "Create a new invoice below or via the Smart AI Accountant"),
                                         fontSize = 12.sp,
                                         color = MaterialTheme.colorScheme.outline
                                     )
@@ -291,7 +298,7 @@ fun SalesPurchasesScreen(
                                     ) {
                                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text(if (selectedTab == 0) "إصدار أول فاتورة بيع" else "تسجيل أول فاتورة شراء")
+                                        Text(if (selectedTab == 0) AppStrings.tr(isEnglish, "إصدار أول فاتورة بيع", "Create First Sales Invoice") else AppStrings.tr(isEnglish, "تسجيل أول فاتورة شراء", "Record First Purchase Invoice"))
                                     }
                                 }
                             }
@@ -303,6 +310,7 @@ fun SalesPurchasesScreen(
                                 dateStr = dateFormat.format(Date(item.invoice.timestamp)),
                                 currencySymbol = currencySymbol,
                                 decimalFormat = decimalFormat,
+                                isEnglish = isEnglish,
                                 onClick = { selectedInvoiceForDetails = item }
                             )
                         }
@@ -322,11 +330,11 @@ fun SalesPurchasesScreen(
             cashBoxes = cashBoxes,
             currencySymbol = currencySymbol,
             onDismiss = { createDialogType = null },
-            onConfirm = { lines, warehouseId, partyId, cashBoxId, discount, paidAmount, isCash, note ->
+            onConfirm = { lines, warehouseId, partyId, cashBoxId, discount, paidAmount, isCash, note, ref ->
                 if (type == InvoiceType.SALE) {
-                    viewModel.createSaleInvoice(lines, warehouseId, partyId, cashBoxId, discount, paidAmount, isCash, note)
+                    viewModel.createSaleInvoice(lines, warehouseId, partyId, cashBoxId, discount, paidAmount, isCash, note, referenceNumber = ref)
                 } else {
-                    viewModel.createPurchaseInvoice(lines, warehouseId, partyId, cashBoxId, discount, paidAmount, isCash, note)
+                    viewModel.createPurchaseInvoice(lines, warehouseId, partyId, cashBoxId, discount, paidAmount, isCash, note, referenceNumber = ref)
                 }
                 createDialogType = null
             }
@@ -372,6 +380,7 @@ private fun InvoiceCardItem(
     dateStr: String,
     currencySymbol: String,
     decimalFormat: DecimalFormat,
+    isEnglish: Boolean,
     onClick: () -> Unit
 ) {
     val inv = item.invoice
@@ -405,7 +414,11 @@ private fun InvoiceCardItem(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
                     Surface(
                         color = accent.copy(alpha = 0.12f),
                         shape = RoundedCornerShape(8.dp)
@@ -418,9 +431,23 @@ private fun InvoiceCardItem(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
+                    if (inv.referenceNumber.isNotBlank()) {
+                        Surface(
+                            color = MoneyDebtBlue.copy(alpha = 0.12f),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.testTag("invoice_ref_badge_${inv.id}")
+                        ) {
+                            Text(
+                                text = AppStrings.tr(isEnglish, "المرجع: ${inv.referenceNumber}", "Ref: ${inv.referenceNumber}"),
+                                color = MoneyDebtBlue,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
                     Text(
-                        text = inv.partyName ?: if (isSale) "عميل نقدي" else "مورد عام",
+                        text = inv.partyName ?: if (isSale) AppStrings.tr(isEnglish, "عميل نقدي", "Cash Customer") else AppStrings.tr(isEnglish, "مورد عام", "General Supplier"),
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp
                     )
@@ -431,7 +458,7 @@ private fun InvoiceCardItem(
                     shape = RoundedCornerShape(8.dp)
                 ) {
                     Text(
-                        text = inv.paymentStatus.titleAr,
+                        text = inv.paymentStatus.displayTitle(isEnglish),
                         color = payBadgeColor,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
@@ -441,7 +468,7 @@ private fun InvoiceCardItem(
             }
 
             val itemsSummary = if (item.lines.isEmpty()) {
-                inv.note.ifBlank { inv.type.titleAr }
+                inv.note.ifBlank { inv.type.displayTitle(isEnglish) }
             } else {
                 item.lines.joinToString(" • ") { "${it.productName} (${decimalFormat.format(it.quantity)})" }
             }
@@ -476,14 +503,14 @@ private fun InvoiceCardItem(
                     )
                     if (isSale && inv.totalCostOfGoods > 0.0) {
                         Text(
-                            text = "ربح: +${decimalFormat.format(inv.estimatedProfit)} $currencySymbol",
+                            text = "${AppStrings.tr(isEnglish, "ربح:", "Profit:")} +${decimalFormat.format(inv.estimatedProfit)} $currencySymbol",
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             color = PrimaryGreen
                         )
                     } else if (inv.remainingAmount > 0.0) {
                         Text(
-                            text = "متبقي: ${decimalFormat.format(inv.remainingAmount)} $currencySymbol",
+                            text = "${AppStrings.tr(isEnglish, "متبقي:", "Due:")} ${decimalFormat.format(inv.remainingAmount)} $currencySymbol",
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             color = MoneyDebtBlue

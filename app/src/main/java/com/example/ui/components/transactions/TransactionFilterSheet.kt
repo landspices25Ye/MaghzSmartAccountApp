@@ -19,6 +19,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -31,6 +33,7 @@ fun TransactionFilterSheet(
     onReset: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState()
@@ -42,13 +45,17 @@ fun TransactionFilterSheet(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text(
-                text = "تصفية متقدمة لنتائج البحث",
+                text = AppStrings.tr(isEnglish, "تصفية متقدمة لنتائج البحث", "Advanced Search Filters"),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
 
             // Amount Range
-            Text("نطاق المبلغ ($currencySymbol):", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                text = AppStrings.tr(isEnglish, "نطاق المبلغ ($currencySymbol):", "Amount Range ($currencySymbol):"),
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.bodyMedium
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -56,14 +63,14 @@ fun TransactionFilterSheet(
                 OutlinedTextField(
                     value = minAmount?.toString() ?: "",
                     onValueChange = { onMinAmountChanged(it.toDoubleOrNull()) },
-                    label = { Text("الحد الأدنى") },
+                    label = { Text(AppStrings.tr(isEnglish, "الحد الأدنى", "Min Amount")) },
                     modifier = Modifier.weight(1f),
                     singleLine = true
                 )
                 OutlinedTextField(
                     value = maxAmount?.toString() ?: "",
                     onValueChange = { onMaxAmountChanged(it.toDoubleOrNull()) },
-                    label = { Text("الحد الأقصى") },
+                    label = { Text(AppStrings.tr(isEnglish, "الحد الأقصى", "Max Amount")) },
                     modifier = Modifier.weight(1f),
                     singleLine = true
                 )
@@ -115,7 +122,7 @@ fun TransactionFilterSheet(
                     onClick = onDismiss,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("تطبيق التصفية")
+                    Text(AppStrings.tr(isEnglish, "تطبيق التصفية", "Apply Filter"))
                 }
                 OutlinedButton(
                     onClick = {
@@ -124,7 +131,7 @@ fun TransactionFilterSheet(
                     },
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("إلغاء التصفية")
+                    Text(AppStrings.tr(isEnglish, "إلغاء التصفية", "Reset Filter"))
                 }
             }
         }

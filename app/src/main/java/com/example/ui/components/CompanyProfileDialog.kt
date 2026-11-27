@@ -1,10 +1,10 @@
 package com.example.ui.components
 
-import android.content.Context
+import android.app.Activity
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -82,6 +82,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.CompanyProfile
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.theme.MoneyExpenseRed
 import com.example.ui.theme.PrimaryGreen
 import com.example.ui.viewmodel.AccountingViewModel
@@ -96,6 +98,7 @@ fun CompanyProfileDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val isEnglish = LocalIsEnglish.current
     val scope = rememberCoroutineScope()
     val savedProfile by viewModel.companyProfile.collectAsStateWithLifecycle()
 
@@ -121,9 +124,17 @@ fun CompanyProfileDialog(
             isProcessingLogo = false
             if (savedPath != null) {
                 logoPath = savedPath
-                Toast.makeText(context, "تم تحديث شعار الشركة بنجاح", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    context,
+                    AppStrings.tr(isEnglish, "تم تحديث شعار الشركة بنجاح", "Company logo updated successfully"),
+                    Toast.LENGTH_SHORT
+                ).show()
             } else {
-                Toast.makeText(context, "تعذر قراءة الصورة المختارة، جرب صورة أخرى أو استخدم الشعار الجاهز", Toast.LENGTH_LONG).show()
+                Toast.makeText(
+                    context,
+                    AppStrings.tr(isEnglish, "تعذر قراءة الصورة المختارة، جرب صورة أخرى أو استخدم الشعار الجاهز", "Could not read selected image, try another or use the quick studio"),
+                    Toast.LENGTH_LONG
+                ).show()
             }
         }
     }
@@ -140,48 +151,32 @@ fun CompanyProfileDialog(
         contract = ActivityResultContracts.GetContent(),
         onResult = ::handlePickedImageUri
     )
+    val galleryPickLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            handlePickedImageUri(result.data?.data)
+        }
+    }
 
-    fun launchSafeImagePicker() {
+    fun launchDeviceImagePicker() {
         val pickRequest = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-        val pickVisualIntent = runCatching {
-            ActivityResultContracts.PickVisualMedia().createIntent(context, pickRequest)
-        }.getOrNull()
+        if (runCatching { photoPickerLauncher.launch(pickRequest) }.isSuccess) return
 
-        if (pickVisualIntent != null && canHandlePickerIntent(context, pickVisualIntent)) {
-            val launched = runCatching {
-                photoPickerLauncher.launch(pickRequest)
-            }.isSuccess
-            if (launched) return
-        }
+        if (runCatching { openDocumentLauncher.launch(arrayOf("image/*")) }.isSuccess) return
 
-        val openDocIntent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
+        if (runCatching { getContentLauncher.launch("image/*") }.isSuccess) return
+
+        val galleryIntent = Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI).apply {
             type = "image/*"
         }
-        if (canHandlePickerIntent(context, openDocIntent)) {
-            val launched = runCatching {
-                openDocumentLauncher.launch(arrayOf("image/*"))
-            }.isSuccess
-            if (launched) return
-        }
-
-        val getContentIntent = Intent(Intent.ACTION_GET_CONTENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = "image/*"
-        }
-        if (canHandlePickerIntent(context, getContentIntent)) {
-            val launched = runCatching {
-                getContentLauncher.launch("image/*")
-            }.isSuccess
-            if (launched) return
-        }
+        if (runCatching { galleryPickLauncher.launch(galleryIntent) }.isSuccess) return
 
         Toast.makeText(
             context,
-            "لا يتوفر معرض صور على هذا الجهاز، يمكنك تصميم شعار جاهز فوراً",
+            AppStrings.tr(isEnglish, "لا يتوفر تطبيق معرض صور أو مستعرض ملفات على هذا الجهاز", "No gallery or file picker app available on this device"),
             Toast.LENGTH_LONG
         ).show()
-        showQuickLogoStudio = true
     }
 
     val logoBitmap = remember(logoPath) {
@@ -219,12 +214,12 @@ fun CompanyProfileDialog(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "بيانات الشركة والشعار",
+                            text = AppStrings.tr(isEnglish, "بيانات الشركة والشعار", "Company Profile & Logo"),
                             fontWeight = FontWeight.Bold,
                             fontSize = 16.sp
                         )
                         Text(
-                            text = "تظهر في ترويسة تقارير PDF و Excel",
+                            text = AppStrings.tr(isEnglish, "تظهر في ترويسة تقارير PDF و Excel", "Shown in PDF & Excel report headers"),
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -236,7 +231,7 @@ fun CompanyProfileDialog(
                         .size(48.dp)
                         .testTag("close_company_profile_button")
                 ) {
-                    Icon(Icons.Default.Close, contentDescription = "إغلاق")
+                    Icon(Icons.Default.Close, contentDescription = AppStrings.tr(isEnglish, "إغلاق", "Close"))
                 }
             }
         },
@@ -259,7 +254,7 @@ fun CompanyProfileDialog(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "معاينة ترويسة التقرير الرسمية",
+                            text = AppStrings.tr(isEnglish, "معاينة ترويسة التقرير الرسمية", "Official Report Header Preview"),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             color = PrimaryGreen
@@ -289,7 +284,7 @@ fun CompanyProfileDialog(
                                         if (logoBitmap != null) {
                                             Image(
                                                 bitmap = logoBitmap,
-                                                contentDescription = "شعار الشركة",
+                                                contentDescription = AppStrings.tr(isEnglish, "شعار الشركة", "Company logo"),
                                                 modifier = Modifier
                                                     .fillMaxSize()
                                                     .padding(3.dp),
@@ -308,7 +303,9 @@ fun CompanyProfileDialog(
                                 }
                                 Column {
                                     Text(
-                                        text = companyName.ifBlank { "محاسبي الذكي (اسم الشركة)" },
+                                        text = companyName.ifBlank {
+                                            AppStrings.tr(isEnglish, "محاسبي الذكي (اسم الشركة)", "Smart Accountant (Company Name)")
+                                        },
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.sp,
                                         color = PrimaryGreen,
@@ -326,7 +323,9 @@ fun CompanyProfileDialog(
                                     }
                                     val metaParts = listOfNotNull(
                                         phone.takeIf { it.isNotBlank() },
-                                        taxNumber.takeIf { it.isNotBlank() }?.let { "ضريبي: $it" }
+                                        taxNumber.takeIf { it.isNotBlank() }?.let {
+                                            AppStrings.tr(isEnglish, "ضريبي: $it", "Tax ID: $it")
+                                        }
                                     )
                                     if (metaParts.isNotEmpty()) {
                                         Text(
@@ -353,7 +352,7 @@ fun CompanyProfileDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedButton(
-                            onClick = { launchSafeImagePicker() },
+                            onClick = { launchDeviceImagePicker() },
                             enabled = !isProcessingLogo,
                             modifier = Modifier
                                 .weight(1f)
@@ -377,7 +376,11 @@ fun CompanyProfileDialog(
                             }
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = if (logoBitmap != null) "تغيير الشعار" else "اختيار شعار الشركة",
+                                text = if (logoBitmap != null) {
+                                    AppStrings.tr(isEnglish, "تغيير صورة الشعار", "Change Logo Image")
+                                } else {
+                                    AppStrings.tr(isEnglish, "اختيار صورة من الجهاز", "Choose Image from Device")
+                                },
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -388,7 +391,11 @@ fun CompanyProfileDialog(
                                 onClick = {
                                     viewModel.removeCompanyLogo()
                                     logoPath = ""
-                                    Toast.makeText(context, "تمت إزالة الشعار", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(
+                                        context,
+                                        AppStrings.tr(isEnglish, "تمت إزالة الشعار", "Logo removed"),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
                                 },
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
@@ -398,7 +405,7 @@ fun CompanyProfileDialog(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.DeleteOutline,
-                                    contentDescription = "حذف الشعار",
+                                    contentDescription = AppStrings.tr(isEnglish, "حذف الشعار", "Remove logo"),
                                     tint = MoneyExpenseRed,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -423,7 +430,7 @@ fun CompanyProfileDialog(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "تصميم شعار سريع بأحرف الشركة",
+                            text = AppStrings.tr(isEnglish, "تصميم شعار سريع بأحرف الشركة", "Quick Initials Logo Studio"),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium
                         )
@@ -436,7 +443,7 @@ fun CompanyProfileDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "إظهار الشعار في التقارير المطبوعة",
+                        text = AppStrings.tr(isEnglish, "إظهار الشعار في التقارير المطبوعة", "Show logo in printed reports"),
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Medium
                     )
@@ -452,8 +459,8 @@ fun CompanyProfileDialog(
                 OutlinedTextField(
                     value = companyName,
                     onValueChange = { companyName = it },
-                    label = { Text("اسم الشركة أو المؤسسة") },
-                    placeholder = { Text("مثال: شركة النخبة للتجارة العامة") },
+                    label = { Text(AppStrings.tr(isEnglish, "اسم الشركة أو المؤسسة", "Company or Business Name")) },
+                    placeholder = { Text(AppStrings.tr(isEnglish, "مثال: شركة النخبة للتجارة العامة", "e.g. Elite Trading Co.")) },
                     leadingIcon = { Icon(Icons.Default.Business, contentDescription = null) },
                     singleLine = true,
                     modifier = Modifier
@@ -464,8 +471,8 @@ fun CompanyProfileDialog(
                 OutlinedTextField(
                     value = tagline,
                     onValueChange = { tagline = it },
-                    label = { Text("النشاط التجاري / الوصف المختصر") },
-                    placeholder = { Text("مثال: تجارة الأجهزة الإلكترونية والتوريدات") },
+                    label = { Text(AppStrings.tr(isEnglish, "النشاط التجاري / الوصف المختصر", "Business Activity / Tagline")) },
+                    placeholder = { Text(AppStrings.tr(isEnglish, "مثال: تجارة الأجهزة الإلكترونية والتوريدات", "e.g. Electronics & Supplies")) },
                     leadingIcon = { Icon(Icons.Default.Storefront, contentDescription = null) },
                     singleLine = true,
                     modifier = Modifier
@@ -476,8 +483,8 @@ fun CompanyProfileDialog(
                 OutlinedTextField(
                     value = phone,
                     onValueChange = { phone = it },
-                    label = { Text("رقم الهاتف / الجوال") },
-                    placeholder = { Text("مثال: 0501234567") },
+                    label = { Text(AppStrings.tr(isEnglish, "رقم الهاتف / الجوال", "Phone / Mobile Number")) },
+                    placeholder = { Text(AppStrings.tr(isEnglish, "مثال: 0501234567", "e.g. +966501234567")) },
                     leadingIcon = { Icon(Icons.Default.Phone, contentDescription = null) },
                     singleLine = true,
                     modifier = Modifier
@@ -488,7 +495,7 @@ fun CompanyProfileDialog(
                 OutlinedTextField(
                     value = email,
                     onValueChange = { email = it },
-                    label = { Text("البريد الإلكتروني / الموقع") },
+                    label = { Text(AppStrings.tr(isEnglish, "البريد الإلكتروني / الموقع", "Email / Website")) },
                     placeholder = { Text("info@company.com") },
                     leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) },
                     singleLine = true,
@@ -500,8 +507,8 @@ fun CompanyProfileDialog(
                 OutlinedTextField(
                     value = address,
                     onValueChange = { address = it },
-                    label = { Text("العنوان / المدينة") },
-                    placeholder = { Text("مثال: الرياض - حي العليا - شارع التخصصي") },
+                    label = { Text(AppStrings.tr(isEnglish, "العنوان / المدينة", "Address / City")) },
+                    placeholder = { Text(AppStrings.tr(isEnglish, "مثال: الرياض - حي العليا - شارع التخصصي", "e.g. Riyadh - Olaya District")) },
                     leadingIcon = { Icon(Icons.Default.LocationOn, contentDescription = null) },
                     singleLine = true,
                     modifier = Modifier
@@ -512,8 +519,8 @@ fun CompanyProfileDialog(
                 OutlinedTextField(
                     value = taxNumber,
                     onValueChange = { taxNumber = it },
-                    label = { Text("الرقم الضريبي / السجل التجاري") },
-                    placeholder = { Text("مثال: 300123456700003") },
+                    label = { Text(AppStrings.tr(isEnglish, "الرقم الضريبي / السجل التجاري", "Tax ID / CR Number")) },
+                    placeholder = { Text(AppStrings.tr(isEnglish, "مثال: 300123456700003", "e.g. 300123456700003")) },
                     leadingIcon = { Icon(Icons.Default.Receipt, contentDescription = null) },
                     singleLine = true,
                     modifier = Modifier
@@ -524,8 +531,8 @@ fun CompanyProfileDialog(
                 OutlinedTextField(
                     value = footerNote,
                     onValueChange = { footerNote = it },
-                    label = { Text("ملاحظة تذييل التقارير والسندات") },
-                    placeholder = { Text("مثال: شكراً لتعاملكم معنا • تطبق الشروط والأحكام") },
+                    label = { Text(AppStrings.tr(isEnglish, "ملاحظة تذييل التقارير والسندات", "Reports & Vouchers Footer Note")) },
+                    placeholder = { Text(AppStrings.tr(isEnglish, "مثال: شكراً لتعاملكم معنا • تطبق الشروط والأحكام", "e.g. Thank you for your business")) },
                     leadingIcon = { Icon(Icons.AutoMirrored.Filled.Notes, contentDescription = null) },
                     maxLines = 2,
                     modifier = Modifier
@@ -550,7 +557,11 @@ fun CompanyProfileDialog(
                             showLogoInReports = showLogoInReports
                         )
                     )
-                    Toast.makeText(context, "تم حفظ بيانات الشركة وتطبيقها على جميع التقارير", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        context,
+                        AppStrings.tr(isEnglish, "تم حفظ بيانات الشركة وتطبيقها على جميع التقارير", "Company profile saved and applied to all reports"),
+                        Toast.LENGTH_SHORT
+                    ).show()
                     onDismiss()
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = PrimaryGreen),
@@ -558,7 +569,7 @@ fun CompanyProfileDialog(
                     .heightIn(min = 48.dp)
                     .testTag("save_company_profile_button")
             ) {
-                Text("حفظ وتطبيق", color = Color.White, fontWeight = FontWeight.Bold)
+                Text(AppStrings.tr(isEnglish, "حفظ وتطبيق", "Save & Apply"), color = Color.White, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
@@ -566,7 +577,7 @@ fun CompanyProfileDialog(
                 onClick = onDismiss,
                 modifier = Modifier.heightIn(min = 48.dp)
             ) {
-                Text("إلغاء")
+                Text(AppStrings.tr(isEnglish, "إلغاء", "Cancel"))
             }
         }
     )
@@ -581,7 +592,7 @@ fun CompanyProfileDialog(
                     isProcessingLogo = true
                     val generatedPath = withContext(Dispatchers.IO) {
                         viewModel.generateCompanyLogo(
-                            companyName = companyName.ifBlank { "محاسبي الذكي" },
+                            companyName = companyName.ifBlank { AppStrings.tr(isEnglish, "محاسبي الذكي", "Smart Accountant") },
                             primaryColorArgb = colorArgb,
                             styleIndex = styleIndex
                         )
@@ -589,9 +600,17 @@ fun CompanyProfileDialog(
                     isProcessingLogo = false
                     if (generatedPath != null) {
                         logoPath = generatedPath
-                        Toast.makeText(context, "تم إنشاء وتطبيق شعار الشركة بنجاح", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            context,
+                            AppStrings.tr(isEnglish, "تم إنشاء وتطبيق شعار الشركة بنجاح", "Company logo generated and applied"),
+                            Toast.LENGTH_SHORT
+                        ).show()
                     } else {
-                        Toast.makeText(context, "تعذر إنشاء الشعار", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            context,
+                            AppStrings.tr(isEnglish, "تعذر إنشاء الشعار", "Failed to generate logo"),
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }
                 }
             }
@@ -605,6 +624,7 @@ private fun QuickLogoStudioDialog(
     onDismiss: () -> Unit,
     onApply: (colorArgb: Int, styleIndex: Int) -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     val palette = listOf(
         PrimaryGreen,
         Color(0xFF1565C0),
@@ -613,7 +633,11 @@ private fun QuickLogoStudioDialog(
         Color(0xFFC62828),
         Color(0xFF37474F)
     )
-    val styles = listOf("مربع ناعم", "دائري", "رسمي")
+    val styles = if (isEnglish) {
+        listOf("Rounded", "Circle", "Formal")
+    } else {
+        listOf("مربع ناعم", "دائري", "رسمي")
+    }
     var selectedColorIndex by remember { mutableIntStateOf(0) }
     var selectedStyleIndex by remember { mutableIntStateOf(0) }
     val selectedColor = palette[selectedColorIndex]
@@ -622,15 +646,15 @@ private fun QuickLogoStudioDialog(
         2 -> RoundedCornerShape(8.dp)
         else -> RoundedCornerShape(18.dp)
     }
-    val initials = remember(companyName) {
+    val initials = remember(companyName, isEnglish) {
         val words = companyName.trim()
             .split(Regex("\\s+"))
-            .filter { it.isNotBlank() && it !in setOf("شركة", "مؤسسة", "مكتب", "متجر", "ال") }
+            .filter { it.isNotBlank() && it !in setOf("شركة", "مؤسسة", "مكتب", "متجر", "ال", "Co", "LLC", "Inc") }
         when {
             words.size >= 2 -> "${words[0].first()}${words[1].first()}"
             words.size == 1 -> words[0].take(2)
             companyName.trim().isNotEmpty() -> companyName.trim().take(2)
-            else -> "م ذ"
+            else -> if (isEnglish) "SA" else "م ذ"
         }
     }
 
@@ -638,7 +662,7 @@ private fun QuickLogoStudioDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "تصميم شعار سريع للشركة",
+                text = AppStrings.tr(isEnglish, "تصميم شعار سريع للشركة", "Quick Company Logo Studio"),
                 fontWeight = FontWeight.Bold,
                 fontSize = 16.sp
             )
@@ -670,7 +694,7 @@ private fun QuickLogoStudioDialog(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "لون الشعار",
+                        text = AppStrings.tr(isEnglish, "لون الشعار", "Logo Color"),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -699,7 +723,7 @@ private fun QuickLogoStudioDialog(
                                 if (isSelected) {
                                     Icon(
                                         imageVector = Icons.Default.Check,
-                                        contentDescription = "مختار",
+                                        contentDescription = AppStrings.tr(isEnglish, "مختار", "Selected"),
                                         tint = Color.White,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -714,7 +738,7 @@ private fun QuickLogoStudioDialog(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "شكل الإطار",
+                        text = AppStrings.tr(isEnglish, "شكل الإطار", "Frame Shape"),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -746,7 +770,7 @@ private fun QuickLogoStudioDialog(
                     .heightIn(min = 48.dp)
                     .testTag("apply_quick_logo_button")
             ) {
-                Text("تطبيق الشعار", color = Color.White, fontWeight = FontWeight.Bold)
+                Text(AppStrings.tr(isEnglish, "تطبيق الشعار", "Apply Logo"), color = Color.White, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
@@ -754,14 +778,8 @@ private fun QuickLogoStudioDialog(
                 onClick = onDismiss,
                 modifier = Modifier.heightIn(min = 48.dp)
             ) {
-                Text("إلغاء")
+                Text(AppStrings.tr(isEnglish, "إلغاء", "Cancel"))
             }
         }
     )
-}
-
-private fun canHandlePickerIntent(context: Context, intent: Intent): Boolean {
-    return runCatching {
-        context.packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY).isNotEmpty()
-    }.getOrDefault(false)
 }

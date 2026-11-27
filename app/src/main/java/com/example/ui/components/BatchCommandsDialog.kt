@@ -67,6 +67,8 @@ import androidx.compose.ui.platform.LocalContext
 import com.example.domain.BatchCommandItem
 import com.example.domain.BatchCommandStatus
 import com.example.domain.BatchCommandsEngine
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.components.batch.BatchItemInspectorCard
 import com.example.ui.components.batch.BatchPreviewFilter
 import com.example.ui.components.batch.BatchPreviewSummaryHeader
@@ -92,8 +94,10 @@ fun BatchCommandsDialog(
     val batchSummary by viewModel.batchSummary.collectAsStateWithLifecycle()
     val conflictAlert by viewModel.conflictAlertDialog.collectAsStateWithLifecycle()
     val conflictToast by viewModel.conflictToastMessage.collectAsStateWithLifecycle()
+    val isEnglish = LocalIsEnglish.current
     val defaultCurrency by viewModel.defaultCurrency.collectAsStateWithLifecycle()
-    val currencySymbol = defaultCurrency?.symbol?.ifBlank { "ر.س" } ?: "ر.س"
+    val currencySymbol = defaultCurrency?.symbol?.ifBlank { AppStrings.tr(isEnglish, "ر.س", "SAR") }
+        ?: AppStrings.tr(isEnglish, "ر.س", "SAR")
 
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
@@ -106,14 +110,23 @@ fun BatchCommandsDialog(
         }
     }
 
-    var rawInputText by remember {
+    var rawInputText by remember(isEnglish) {
         mutableStateOf(
-            """
-            في المخزن الرئيسي بالآجل:
-            اشتريت 10 قهوة عربية مختصة بسعر 50 من المورد شركة البن
-            بعت 4 قهوة عربية مختصة للعميل خالد بسعر 85
-            صرفت 85 ريال بنزين للسيارة من الصندوق الرئيسي
-            """.trimIndent()
+            if (isEnglish) {
+                """
+                In Main Warehouse on credit:
+                Purchased 10 Arabic Specialty Coffee at 50 from supplier Coffee Co
+                Sold 4 Arabic Specialty Coffee to customer Khaled at 85
+                Spent 85 SAR fuel expense from Main Cash Box
+                """.trimIndent()
+            } else {
+                """
+                في المخزن الرئيسي بالآجل:
+                اشتريت 10 قهوة عربية مختصة بسعر 50 من المورد شركة البن
+                بعت 4 قهوة عربية مختصة للعميل خالد بسعر 85
+                صرفت 85 ريال بنزين للسيارة من الصندوق الرئيسي
+                """.trimIndent()
+            }
         )
     }
 
@@ -176,14 +189,18 @@ fun BatchCommandsDialog(
                             }
                         }
                         Spacer(modifier = Modifier.width(10.dp))
-                        Column {
+                        Column(modifier = Modifier.weight(1f, fill = false)) {
                             Text(
-                                text = "معالج الدفعات الذكي والسياقي",
+                                text = AppStrings.tr(isEnglish, "معالج الدفعات الذكي والسياقي", "Smart Contextual Batch Processor"),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "تقسيم ذكي للحزم الكبيرة، كشف نواقص المخزون، وعزل وتصحيح الأسطر",
+                                text = AppStrings.tr(
+                                    isEnglish,
+                                    "تقسيم ذكي للحزم الكبيرة، كشف نواقص المخزون، وعزل وتصحيح الأسطر",
+                                    "Smart splitting, stock shortfall checks, and inline review & repair"
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.outline
                             )
@@ -199,7 +216,7 @@ fun BatchCommandsDialog(
                         },
                         enabled = !isExecuting && !isAnalyzing
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = "إغلاق")
+                        Icon(Icons.Default.Close, contentDescription = AppStrings.tr(isEnglish, "إغلاق", "Close"))
                     }
                 }
 
@@ -214,18 +231,18 @@ fun BatchCommandsDialog(
                     Tab(
                         selected = selectedTabIndex == 0,
                         onClick = { if (!isExecuting) selectedTabIndex = 0 },
-                        text = { Text("1. الإدخال", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                        text = { Text(AppStrings.tr(isEnglish, "1. الإدخال", "1. Input"), fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                     )
                     Tab(
                         selected = selectedTabIndex == 1,
                         onClick = { selectedTabIndex = 1 },
-                        text = { Text("2. المعاينة (${batchItems.size})", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                        text = { Text(AppStrings.tr(isEnglish, "2. المعاينة (${batchItems.size})", "2. Preview (${batchItems.size})"), fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                     )
                     Tab(
                         selected = selectedTabIndex == 2,
                         onClick = { selectedTabIndex = 2 },
                         enabled = batchSummary != null,
-                        text = { Text("3. التقرير", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                        text = { Text(AppStrings.tr(isEnglish, "3. التقرير", "3. Report"), fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                     )
                 }
 
@@ -334,6 +351,7 @@ private fun BatchInputTab(
     onPresetSelected: (com.example.domain.BatchPresetTemplate) -> Unit,
     onAnalyzeClick: () -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     val lineCount = remember(rawInputText) {
         BatchCommandsEngine.splitBatchText(rawInputText).size
     }
@@ -351,7 +369,7 @@ private fun BatchInputTab(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "قوالب أوامر وتوجيهات سريعة:",
+                    text = AppStrings.tr(isEnglish, "قوالب أوامر وتوجيهات سريعة:", "Quick Command Templates & Directives:"),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -361,7 +379,11 @@ private fun BatchInputTab(
                     shape = RoundedCornerShape(8.dp)
                 ) {
                     Text(
-                        text = if (lineCount >= 12) "$lineCount سطر • تقسيم ذكي مؤمّن" else "$lineCount سطر",
+                        text = if (lineCount >= 12) {
+                            AppStrings.tr(isEnglish, "$lineCount سطر • تقسيم ذكي مؤمّن", "$lineCount lines • Smart Split Ready")
+                        } else {
+                            AppStrings.tr(isEnglish, "$lineCount سطر", "$lineCount lines")
+                        },
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         color = if (lineCount >= 12) PrimaryGreen else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -400,12 +422,23 @@ private fun BatchInputTab(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                val quickDirectives = listOf(
-                    "في المخزن الرئيسي:" to "في مخزن ...",
-                    "اجعل جميع العمليات من صندوق العهدة:" to "تحديد صندوق",
-                    "للعميل خالد بالآجل:" to "عميل + آجل",
-                    "اقسم المبالغ مناصفة بين محمد وعلي" to "تقسيم مناصفة"
-                )
+                val quickDirectives = remember(isEnglish) {
+                    if (isEnglish) {
+                        listOf(
+                            "In Main Warehouse:" to "Warehouse ...",
+                            "Use Petty Cash Box for all:" to "Set Cash Box",
+                            "For customer Khaled on credit:" to "Customer + Credit",
+                            "Split amounts 50/50 between Mohammed and Ali" to "Split 50/50"
+                        )
+                    } else {
+                        listOf(
+                            "في المخزن الرئيسي:" to "في مخزن ...",
+                            "اجعل جميع العمليات من صندوق العهدة:" to "تحديد صندوق",
+                            "للعميل خالد بالآجل:" to "عميل + آجل",
+                            "اقسم المبالغ مناصفة بين محمد وعلي" to "تقسيم مناصفة"
+                        )
+                    }
+                }
                 quickDirectives.forEach { (directiveText, chipLabel) ->
                     AssistChip(
                         onClick = {
@@ -430,7 +463,14 @@ private fun BatchInputTab(
                     .testTag("batch_commands_input_field"),
                 placeholder = {
                     Text(
-                        "مثال للدفعات الكبيرة والسياقية:\nفي مخزن جدة للعميل خالد بالآجل:\nبعت 5 قهوة عربية بسعر 85\nبعت 3 هيل فاخر بسعر 60\nواخصم له 50 ريال...",
+                        AppStrings.tr(
+                            isEnglish,
+                            "Example batch with context:\nIn Jeddah Warehouse for Khaled on credit:\nSold 5 Arabic Coffee at 85\nSold 3 Cardamom at 60\nRef 104...",
+                            "مثال للدفعات الكبيرة والسياقية:\nفي مخزن جدة للعميل خالد بالآجل:\nبعت 5 قهوة عربية بسعر 85\nبعت 3 هيل فاخر بسعر 60\nواخصم له 50 ريال..."
+                        ).let {
+                            if (isEnglish) "Example batch with context:\nIn Jeddah Warehouse for Khaled on credit:\nSold 5 Arabic Coffee at 85\nSold 3 Cardamom at 60\nRef 104..."
+                            else "مثال للدفعات الكبيرة والسياقية:\nفي مخزن جدة للعميل خالد بالآجل:\nبعت 5 قهوة عربية بسعر 85\nبعت 3 هيل فاخر بسعر 60\nواخصم له 50 ريال..."
+                        },
                         color = MaterialTheme.colorScheme.outline
                     )
                 },
@@ -452,13 +492,17 @@ private fun BatchInputTab(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = analysisProgress ?: "جاري التحليل الذكي وتوريث السياق...",
+                                text = analysisProgress ?: AppStrings.tr(isEnglish, "جاري التحليل الذكي وتوريث السياق...", "Analyzing & inheriting context..."),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = PrimaryGreen
                             )
                             Text(
-                                text = "التحقق من تغطية كافة الأسطر وفحص المخزون والأرصدة قبل الاعتماد",
+                                text = AppStrings.tr(
+                                    isEnglish,
+                                    "التحقق من تغطية كافة الأسطر وفحص المخزون والأرصدة قبل الاعتماد",
+                                    "Checking line coverage, stock levels, and balances before confirmation"
+                                ),
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -482,11 +526,11 @@ private fun BatchInputTab(
             if (isAnalyzing) {
                 CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("جاري المعالجة الذكية...", fontWeight = FontWeight.Bold)
+                Text(AppStrings.tr(isEnglish, "جاري المعالجة الذكية...", "Processing..."), fontWeight = FontWeight.Bold)
             } else {
                 Icon(Icons.Default.PlaylistAddCheck, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("تحليل وفحص الحزمة ثم المعاينة 🧠🔍", fontWeight = FontWeight.Bold)
+                Text(AppStrings.tr(isEnglish, "تحليل وفحص الحزمة ثم المعاينة 🧠🔍", "Analyze, Verify & Preview 🧠🔍"), fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -517,6 +561,7 @@ private fun BatchPreviewTab(
     onOpenConflictDetails: () -> Unit = {},
     onApplyQuickAutoFix: () -> Unit = {}
 ) {
+    val isEnglish = LocalIsEnglish.current
     val selectedCount = items.count { it.isSelected }
     val failedSelectedCount = items.count { it.isSelected && it.status == BatchCommandStatus.FAILED }
     val pendingSelectedCount = items.count { it.isSelected && it.status == BatchCommandStatus.PENDING }
@@ -570,7 +615,7 @@ private fun BatchPreviewTab(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "جاري تنفيذ وترحيل العمليات بالوكيل المحاسبي...",
+                                text = AppStrings.tr(isEnglish, "جاري تنفيذ وترحيل العمليات بالوكيل المحاسبي...", "Executing and posting batch commands..."),
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Bold,
                                 color = PrimaryGreen
@@ -631,7 +676,7 @@ private fun BatchPreviewTab(
                 shape = RoundedCornerShape(12.dp),
                 enabled = !isExecuting
             ) {
-                Text("تعديل النص", fontSize = 12.sp)
+                Text(AppStrings.tr(isEnglish, "تعديل النص", "Edit Text"), fontSize = 12.sp)
             }
 
             if (criticalSelectedCount > 0) {
@@ -647,7 +692,11 @@ private fun BatchPreviewTab(
                         contentPadding = PaddingValues(horizontal = 8.dp)
                     ) {
                         Text(
-                            text = "تنفيذ السليمة ($validExecutableCount) وإرجاع الباقي",
+                            text = AppStrings.tr(
+                                isEnglish,
+                                "تنفيذ السليمة ($validExecutableCount) وإرجاع الباقي",
+                                "Run Valid ($validExecutableCount) & Hold Rest"
+                            ),
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.sp,
                             maxLines = 1
@@ -665,7 +714,8 @@ private fun BatchPreviewTab(
                     contentPadding = PaddingValues(horizontal = 8.dp)
                 ) {
                     Text(
-                        text = if (validExecutableCount > 0) "تجاوز الكل" else "تجاوز وتنفيذ الكل ($selectedCount)",
+                        text = if (validExecutableCount > 0) AppStrings.tr(isEnglish, "تجاوز الكل", "Bypass All")
+                        else AppStrings.tr(isEnglish, "تجاوز وتنفيذ الكل ($selectedCount)", "Bypass & Run All ($selectedCount)"),
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.sp,
                         color = Color(0xFFB45309)
@@ -686,7 +736,8 @@ private fun BatchPreviewTab(
                     Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (failedSelectedCount > 0) "تنفيذ / إعادة محاولة ($retryTotalCount)" else "تنفيذ المعدّل ($pendingSelectedCount)",
+                        text = if (failedSelectedCount > 0) AppStrings.tr(isEnglish, "تنفيذ / إعادة محاولة ($retryTotalCount)", "Run / Retry ($retryTotalCount)")
+                        else AppStrings.tr(isEnglish, "تنفيذ المعدّل ($pendingSelectedCount)", "Run Edited ($pendingSelectedCount)"),
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -700,7 +751,7 @@ private fun BatchPreviewTab(
                     shape = RoundedCornerShape(12.dp),
                     enabled = false
                 ) {
-                    Text("تم تنفيذ الحزمة بالكامل ✓", fontWeight = FontWeight.Bold)
+                    Text(AppStrings.tr(isEnglish, "تم تنفيذ الحزمة بالكامل ✓", "All Batch Items Executed ✓"), fontWeight = FontWeight.Bold)
                 }
             } else {
                 Button(
@@ -715,11 +766,11 @@ private fun BatchPreviewTab(
                     if (isExecuting) {
                         CircularProgressIndicator(color = Color.White, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("جاري التنفيذ...")
+                        Text(AppStrings.tr(isEnglish, "جاري التنفيذ...", "Executing..."))
                     } else {
                         Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("اعتماد وتنفيذ ($selectedCount) ⚡", fontWeight = FontWeight.Bold)
+                        Text(AppStrings.tr(isEnglish, "اعتماد وتنفيذ ($selectedCount) ⚡", "Confirm & Execute ($selectedCount) ⚡"), fontWeight = FontWeight.Bold)
                     }
                 }
             }

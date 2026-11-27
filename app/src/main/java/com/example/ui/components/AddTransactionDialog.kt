@@ -36,7 +36,11 @@ import com.example.data.model.CashBox
 import com.example.data.model.ExpenseCategory
 import com.example.data.model.Party
 import com.example.data.model.PartyType
+import com.example.data.model.ReferenceNumberUtils
 import com.example.data.model.TransactionType
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
+import com.example.localization.displayTitle
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -57,13 +61,20 @@ fun AddTransactionDialog(
         description: String,
         targetCashBoxId: Long?,
         category: String,
-        currency: String
+        currency: String,
+        referenceNumber: String
     ) -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     var selectedType by remember { mutableStateOf(initialType) }
     var amountText by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
-    var selectedCategory by remember { mutableStateOf(categories.firstOrNull()?.name ?: "نثرية ومصروفات عامة") }
+    var referenceNumber by remember { mutableStateOf("") }
+    var selectedCategory by remember {
+        mutableStateOf(
+            categories.firstOrNull()?.name ?: AppStrings.tr(isEnglish, "نثرية ومصروفات عامة", "General Expenses")
+        )
+    }
     var selectedCurrency by remember { mutableStateOf(defaultCurrencySymbol) }
 
     var selectedBoxId by remember {
@@ -101,7 +112,7 @@ fun AddTransactionDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "تسجيل عملية مالية جديدة",
+                text = AppStrings.tr(isEnglish, "تسجيل عملية مالية جديدة", "New Financial Transaction"),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
@@ -114,7 +125,7 @@ fun AddTransactionDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // Type chips
-                Text("نوع العملية:", style = MaterialTheme.typography.labelLarge)
+                Text(AppStrings.tr(isEnglish, "نوع العملية:", "Transaction Type:"), style = MaterialTheme.typography.labelLarge)
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -123,13 +134,13 @@ fun AddTransactionDialog(
                         FilterChip(
                             selected = selectedType == TransactionType.CUSTOMER_RECEIPT,
                             onClick = { selectedType = TransactionType.CUSTOMER_RECEIPT },
-                            label = { Text("قبض من عميل") },
+                            label = { Text(AppStrings.tr(isEnglish, "قبض من عميل", "Customer Receipt")) },
                             modifier = Modifier.weight(1f)
                         )
                         FilterChip(
                             selected = selectedType == TransactionType.SUPPLIER_PAYMENT,
                             onClick = { selectedType = TransactionType.SUPPLIER_PAYMENT },
-                            label = { Text("دفع لمورد") },
+                            label = { Text(AppStrings.tr(isEnglish, "دفع لمورد", "Supplier Payment")) },
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -140,13 +151,13 @@ fun AddTransactionDialog(
                         FilterChip(
                             selected = selectedType == TransactionType.CUSTOMER_NEW_DEBIT,
                             onClick = { selectedType = TransactionType.CUSTOMER_NEW_DEBIT },
-                            label = { Text("دين على عميل") },
+                            label = { Text(AppStrings.tr(isEnglish, "دين على عميل", "Customer Debit")) },
                             modifier = Modifier.weight(1f)
                         )
                         FilterChip(
                             selected = selectedType == TransactionType.SUPPLIER_NEW_CREDIT,
                             onClick = { selectedType = TransactionType.SUPPLIER_NEW_CREDIT },
-                            label = { Text("دين من مورد") },
+                            label = { Text(AppStrings.tr(isEnglish, "دين من مورد", "Supplier Credit")) },
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -157,13 +168,13 @@ fun AddTransactionDialog(
                         FilterChip(
                             selected = selectedType == TransactionType.EXPENSE,
                             onClick = { selectedType = TransactionType.EXPENSE },
-                            label = { Text("مصروف") },
+                            label = { Text(AppStrings.tr(isEnglish, "مصروف", "Expense")) },
                             modifier = Modifier.weight(1f)
                         )
                         FilterChip(
                             selected = selectedType == TransactionType.INCOME,
                             onClick = { selectedType = TransactionType.INCOME },
-                            label = { Text("إيراد نقدي") },
+                            label = { Text(AppStrings.tr(isEnglish, "إيراد نقدي", "Cash Income")) },
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -177,7 +188,7 @@ fun AddTransactionDialog(
                     OutlinedTextField(
                         value = amountText,
                         onValueChange = { amountText = it },
-                        label = { Text("المبلغ") },
+                        label = { Text(AppStrings.tr(isEnglish, "المبلغ", "Amount")) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier
                             .weight(1f)
@@ -195,7 +206,7 @@ fun AddTransactionDialog(
                             value = selectedCurrency,
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("العملة") },
+                            label = { Text(AppStrings.tr(isEnglish, "العملة", "Currency")) },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = currencyExpanded) },
                             modifier = Modifier
                                 .menuAnchor(MenuAnchorType.PrimaryNotEditable, true)
@@ -240,7 +251,7 @@ fun AddTransactionDialog(
                             value = selectedCategory,
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("بند المصروف (تصنيف المصروف)") },
+                            label = { Text(AppStrings.tr(isEnglish, "بند المصروف (تصنيف المصروف)", "Expense Category")) },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryExpanded) },
                             modifier = Modifier
                                 .menuAnchor(MenuAnchorType.PrimaryNotEditable, true)
@@ -271,8 +282,13 @@ fun AddTransactionDialog(
                         TransactionType.SUPPLIER_NEW_CREDIT
                     )
                 ) {
-                    val partyLabel = if (selectedType in listOf(TransactionType.CUSTOMER_RECEIPT, TransactionType.CUSTOMER_NEW_DEBIT)) "العميل (المدين)" else "المورد (الدائن)"
-                    val currentPartyName = relevantParties.firstOrNull { it.id == selectedPartyId }?.name ?: "اختر الطرف..."
+                    val partyLabel = if (selectedType in listOf(TransactionType.CUSTOMER_RECEIPT, TransactionType.CUSTOMER_NEW_DEBIT)) {
+                        AppStrings.tr(isEnglish, "العميل (المدين)", "Customer (Debtor)")
+                    } else {
+                        AppStrings.tr(isEnglish, "المورد (الدائن)", "Supplier (Creditor)")
+                    }
+                    val currentPartyName = relevantParties.firstOrNull { it.id == selectedPartyId }?.name
+                        ?: AppStrings.tr(isEnglish, "اختر الطرف...", "Select party...")
 
                     ExposedDropdownMenuBox(
                         expanded = partyExpanded,
@@ -308,7 +324,9 @@ fun AddTransactionDialog(
                 // Cash Box selection (Defaults to default cash box)
                 if (selectedType != TransactionType.CUSTOMER_NEW_DEBIT && selectedType != TransactionType.SUPPLIER_NEW_CREDIT) {
                     val currentBox = cashBoxes.firstOrNull { it.id == selectedBoxId } ?: cashBoxes.firstOrNull { it.isDefault } ?: cashBoxes.firstOrNull()
-                    val currentBoxName = currentBox?.let { "${it.name}${if (it.isDefault) " (افتراضي)" else ""}" } ?: "الصندوق الرئيسي"
+                    val defaultTag = AppStrings.tr(isEnglish, " (افتراضي)", " (Default)")
+                    val currentBoxName = currentBox?.let { "${it.name}${if (it.isDefault) defaultTag else ""}" }
+                        ?: AppStrings.tr(isEnglish, "الصندوق الرئيسي", "Main Cash Box")
                     ExposedDropdownMenuBox(
                         expanded = boxExpanded,
                         onExpandedChange = { boxExpanded = !boxExpanded }
@@ -317,7 +335,7 @@ fun AddTransactionDialog(
                             value = currentBoxName,
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("الصندوق / الخزينة") },
+                            label = { Text(AppStrings.tr(isEnglish, "الصندوق / الخزينة", "Cash Box / Treasury")) },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = boxExpanded) },
                             modifier = Modifier
                                 .menuAnchor(MenuAnchorType.PrimaryNotEditable, true)
@@ -328,8 +346,9 @@ fun AddTransactionDialog(
                             onDismissRequest = { boxExpanded = false }
                         ) {
                             cashBoxes.forEach { box ->
+                                val starDef = AppStrings.tr(isEnglish, " ★ افتراضي", " ★ Default")
                                 DropdownMenuItem(
-                                    text = { Text("${box.name} (${box.balance} $selectedCurrency)${if (box.isDefault) " ★ افتراضي" else ""}") },
+                                    text = { Text("${box.name} (${box.balance} $selectedCurrency)${if (box.isDefault) starDef else ""}") },
                                     onClick = {
                                         selectedBoxId = box.id
                                         boxExpanded = false
@@ -340,13 +359,34 @@ fun AddTransactionDialog(
                     }
                 }
 
+                // Paper Reference Number
+                OutlinedTextField(
+                    value = referenceNumber,
+                    onValueChange = { referenceNumber = it },
+                    label = { Text(AppStrings.referenceLabel(isEnglish)) },
+                    placeholder = { Text(AppStrings.referencePlaceholder(isEnglish)) },
+                    supportingText = { Text(AppStrings.referenceHelper(isEnglish), fontSize = 10.sp) },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("reference_number_input")
+                )
+
                 // Description
                 OutlinedTextField(
                     value = description,
                     onValueChange = { description = it },
-                    label = { Text("البيان / ملاحظات") },
+                    label = { Text(AppStrings.tr(isEnglish, "البيان / ملاحظات", "Description / Notes")) },
                     modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("مثال: دفعة عن فاتورة رقم 12 أو بنزين سيارة") }
+                    placeholder = {
+                        Text(
+                            AppStrings.tr(
+                                isEnglish,
+                                "مثال: دفعة عن فاتورة رقم 12 أو بنزين سيارة",
+                                "e.g., Payment for Invoice #12 or fuel expense"
+                            )
+                        )
+                    }
                 )
             }
         },
@@ -361,22 +401,23 @@ fun AddTransactionDialog(
                             amount,
                             selectedBoxId,
                             selectedPartyId,
-                            description,
+                            description.ifBlank { selectedType.displayTitle(isEnglish) },
                             targetBoxId,
                             categoryParam,
-                            selectedCurrency
+                            selectedCurrency,
+                            ReferenceNumberUtils.normalizeReference(referenceNumber)
                         )
                     }
                 },
                 enabled = (amountText.toDoubleOrNull() ?: 0.0) > 0,
                 modifier = Modifier.testTag("confirm_transaction_btn")
             ) {
-                Text("حفظ العملية")
+                Text(AppStrings.tr(isEnglish, "حفظ العملية", "Save Transaction"))
             }
         },
         dismissButton = {
             OutlinedButton(onClick = onDismiss) {
-                Text("إلغاء")
+                Text(AppStrings.tr(isEnglish, "إلغاء", "Cancel"))
             }
         }
     )
@@ -404,7 +445,7 @@ fun AddTransactionDialog(
         initialType = initialType,
         initialPartyId = initialPartyId,
         onDismiss = onDismiss,
-        onConfirm = { type, amount, cashBoxId, partyId, description, targetCashBoxId, category, currency ->
+        onConfirm = { type, amount, cashBoxId, partyId, description, targetCashBoxId, category, currency, referenceNumber ->
             viewModel.recordDirectTransaction(
                 type = type,
                 amount = amount,
@@ -413,7 +454,8 @@ fun AddTransactionDialog(
                 description = description,
                 targetCashBoxId = targetCashBoxId,
                 category = category,
-                currency = currency
+                currency = currency,
+                referenceNumber = referenceNumber
             )
             onDismiss()
         }

@@ -36,6 +36,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.theme.MoneyExpenseRed
 import com.example.ui.theme.MoneyGold
 import com.example.ui.theme.MoneyIncomeGreen
@@ -47,6 +49,7 @@ fun FinancialHealthCard(
     financialHealth: FinancialHealth,
     modifier: Modifier = Modifier
 ) {
+    val isEnglish = LocalIsEnglish.current
     val animatedProgress by animateFloatAsState(
         targetValue = financialHealth.score / 100f,
         animationSpec = tween(durationMillis = 800),
@@ -97,13 +100,13 @@ fun FinancialHealthCard(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "مؤشر السلامة المالية",
+                            text = AppStrings.tr(isEnglish, "مؤشر السلامة المالية", "Financial Health Score"),
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "تقييم السيولة والقدرة على الوفاء بالديون",
+                            text = AppStrings.tr(isEnglish, "تقييم السيولة والقدرة على الوفاء بالديون", "Liquidity & debt coverage rating"),
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -139,8 +142,8 @@ fun FinancialHealthCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(text = "0% (مخاطر عالية)", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(text = "100% (أمان تام)", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(text = AppStrings.tr(isEnglish, "0% (مخاطر عالية)", "0% (High Risk)"), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(text = AppStrings.tr(isEnglish, "100% (أمان تام)", "100% (Very Safe)"), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 

@@ -32,6 +32,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.theme.MoneyDebtBlue
 import com.example.ui.theme.MoneyGold
 import com.example.ui.theme.PrimaryGreen
@@ -45,6 +47,7 @@ fun FinancialInsightsCard(
     currencySymbol: String,
     modifier: Modifier = Modifier
 ) {
+    val isEnglish = LocalIsEnglish.current
     val formatter = remember { DecimalFormat("#,##0.##") }
 
     Card(
@@ -86,13 +89,13 @@ fun FinancialInsightsCard(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "معدل الحرق والمدى الزمني للنقد",
+                            text = AppStrings.tr(isEnglish, "معدل الحرق والمدى الزمني للنقد", "Cash Runway & Burn Rate"),
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Cash Runway & Daily Burn Rate",
+                            text = AppStrings.tr(isEnglish, "متوسط الإنفاق اليومي وكفاية السيولة", "Daily expense pace & liquidity runway"),
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -104,7 +107,11 @@ fun FinancialInsightsCard(
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Text(
-                        text = if (cashRunway.runwayDays >= 900) "سيولة وافرة" else "${cashRunway.runwayDays} يوم أمان",
+                        text = if (cashRunway.runwayDays >= 900) {
+                            AppStrings.tr(isEnglish, "سيولة وافرة", "Ample Cash")
+                        } else {
+                            AppStrings.tr(isEnglish, "${cashRunway.runwayDays} يوم أمان", "${cashRunway.runwayDays} safe days")
+                        },
                         color = MoneyGold,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp,
@@ -126,7 +133,7 @@ fun FinancialInsightsCard(
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text(
-                            text = "المصروف اليومي التقديري",
+                            text = AppStrings.tr(isEnglish, "المصروف اليومي التقديري", "Estimated Daily Expense"),
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -148,7 +155,7 @@ fun FinancialInsightsCard(
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text(
-                            text = "إجمالي مصروف آخر شهر",
+                            text = AppStrings.tr(isEnglish, "إجمالي مصروف آخر شهر", "Last 30 Days Expense"),
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

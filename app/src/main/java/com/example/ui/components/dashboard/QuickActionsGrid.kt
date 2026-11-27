@@ -42,6 +42,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.TransactionType
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.theme.MoneyDebtBlue
 import com.example.ui.theme.MoneyExpenseRed
 import com.example.ui.theme.MoneyGold
@@ -61,12 +63,13 @@ fun QuickActionsGrid(
     onBatchCommandsClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val isEnglish = LocalIsEnglish.current
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
-            text = "إجراءات سريعة فورية",
+            text = AppStrings.tr(isEnglish, "إجراءات سريعة فورية", "Quick Actions"),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface
@@ -77,7 +80,7 @@ fun QuickActionsGrid(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             ActionTile(
-                title = "فاتورة مبيعات",
+                title = AppStrings.tr(isEnglish, "فاتورة مبيعات", "Sale Invoice"),
                 icon = Icons.Default.Receipt,
                 color = MoneyIncomeGreen,
                 onClick = onSaleInvoiceClick,
@@ -86,7 +89,7 @@ fun QuickActionsGrid(
             )
 
             ActionTile(
-                title = "فاتورة مشتريات",
+                title = AppStrings.tr(isEnglish, "فاتورة مشتريات", "Purchase Inv."),
                 icon = Icons.Default.LocalShipping,
                 color = Color(0xFF0284C7),
                 onClick = onPurchaseInvoiceClick,
@@ -95,7 +98,7 @@ fun QuickActionsGrid(
             )
 
             ActionTile(
-                title = "تحويل مخزني",
+                title = AppStrings.tr(isEnglish, "تحويل مخزني", "Stock Transfer"),
                 icon = Icons.Default.CompareArrows,
                 color = PrimaryGreen,
                 onClick = onWarehouseTransferClick,
@@ -109,7 +112,7 @@ fun QuickActionsGrid(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             ActionTile(
-                title = "قبض عميل",
+                title = AppStrings.tr(isEnglish, "قبض عميل", "Receipt"),
                 icon = Icons.AutoMirrored.Filled.TrendingUp,
                 color = MoneyIncomeGreen,
                 onClick = { onActionClick(TransactionType.CUSTOMER_RECEIPT) },
@@ -118,7 +121,7 @@ fun QuickActionsGrid(
             )
 
             ActionTile(
-                title = "دفع مورد",
+                title = AppStrings.tr(isEnglish, "دفع مورد", "Payment"),
                 icon = Icons.AutoMirrored.Filled.TrendingDown,
                 color = MoneyExpenseRed,
                 onClick = { onActionClick(TransactionType.SUPPLIER_PAYMENT) },
@@ -127,7 +130,7 @@ fun QuickActionsGrid(
             )
 
             ActionTile(
-                title = "تسجيل مصروف",
+                title = AppStrings.tr(isEnglish, "تسجيل مصروف", "Expense"),
                 icon = Icons.Default.Payments,
                 color = Color(0xFFE11D48),
                 onClick = { onActionClick(TransactionType.EXPENSE) },
@@ -141,7 +144,7 @@ fun QuickActionsGrid(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             ActionTile(
-                title = "دين عميل",
+                title = AppStrings.tr(isEnglish, "دين عميل", "Customer Debt"),
                 icon = Icons.AutoMirrored.Filled.TrendingUp,
                 color = MoneyDebtBlue,
                 onClick = { onActionClick(TransactionType.CUSTOMER_NEW_DEBIT) },
@@ -150,7 +153,7 @@ fun QuickActionsGrid(
             )
 
             ActionTile(
-                title = "تحويل صناديق",
+                title = AppStrings.tr(isEnglish, "تحويل صناديق", "Cash Transfer"),
                 icon = Icons.Default.SwapHoriz,
                 color = MoneyGold,
                 onClick = onTransferClick,
@@ -159,7 +162,7 @@ fun QuickActionsGrid(
             )
 
             ActionTile(
-                title = "تسجيل صوتي",
+                title = AppStrings.tr(isEnglish, "تسجيل صوتي", "Voice Entry"),
                 icon = Icons.Default.Mic,
                 color = PrimaryGreen,
                 onClick = onVoiceClick,
@@ -173,7 +176,7 @@ fun QuickActionsGrid(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             ActionTile(
-                title = "تسوية وجرد صندوق",
+                title = AppStrings.tr(isEnglish, "تسوية وجرد صندوق", "Reconcile Box"),
                 icon = Icons.Default.AccountBalanceWallet,
                 color = Color(0xFF0D9488),
                 onClick = onReconcileClick,
@@ -182,7 +185,7 @@ fun QuickActionsGrid(
             )
 
             ActionTile(
-                title = "تدقيق مالي ذكي",
+                title = AppStrings.tr(isEnglish, "تدقيق مالي ذكي", "Smart Audit"),
                 icon = Icons.Default.AutoAwesome,
                 color = Color(0xFF6366F1),
                 onClick = onAuditClick,
@@ -191,7 +194,7 @@ fun QuickActionsGrid(
             )
 
             ActionTile(
-                title = "حزمة أوامر ⚡",
+                title = AppStrings.tr(isEnglish, "حزمة أوامر ⚡", "Batch Entry ⚡"),
                 icon = Icons.Default.PlaylistAddCheck,
                 color = Color(0xFFF59E0B),
                 onClick = onBatchCommandsClick,

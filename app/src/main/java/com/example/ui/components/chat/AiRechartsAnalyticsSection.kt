@@ -60,6 +60,8 @@ import com.example.data.model.CashBox
 import com.example.data.model.Party
 import com.example.data.model.PartyType
 import com.example.data.model.TransactionRecord
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.components.RechartsCashBoxesAnalyticsWebView
 import com.example.ui.components.RechartsChartMode
 import com.example.ui.components.RechartsComparisonAnalyticsWebView
@@ -84,6 +86,7 @@ fun AiChatRechartsInlineSection(
     chartHeight: Dp = 245.dp,
     modifier: Modifier = Modifier
 ) {
+    val isEnglish = LocalIsEnglish.current
     val hasCashBoxes = payload.cashBoxAnalytics.isNotEmpty()
     val hasDebts = payload.debtAnalytics.isNotEmpty() || payload.totalReceivables > 0.0 || payload.totalPayables > 0.0
     val hasVisualSeries = payload.visualSeries.isNotEmpty()
@@ -140,7 +143,7 @@ fun AiChatRechartsInlineSection(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "التحليلات المرئية (Recharts)",
+                        text = AppStrings.tr(isEnglish, "التحليلات المرئية (Recharts)", "Visual Analytics"),
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = PrimaryGreen,
@@ -155,7 +158,11 @@ fun AiChatRechartsInlineSection(
                 ) {
                     Icon(
                         imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                        contentDescription = if (expanded) "إخفاء الرسم البياني" else "عرض الرسم البياني",
+                        contentDescription = if (expanded) {
+                            AppStrings.tr(isEnglish, "إخفاء الرسم البياني", "Hide Chart")
+                        } else {
+                            AppStrings.tr(isEnglish, "عرض الرسم البياني", "Show Chart")
+                        },
                         tint = PrimaryGreen
                     )
                 }
@@ -174,7 +181,7 @@ fun AiChatRechartsInlineSection(
                                 FilterChip(
                                     selected = selectedDomain == AnalyticsDomainTab.CASH_BOXES,
                                     onClick = { selectedDomain = AnalyticsDomainTab.CASH_BOXES },
-                                    label = { Text("الصناديق", fontSize = 10.sp) },
+                                    label = { Text(AppStrings.tr(isEnglish, "الصناديق", "Cash Boxes"), fontSize = 10.sp) },
                                     leadingIcon = {
                                         Icon(Icons.Default.AccountBalance, contentDescription = null, modifier = Modifier.size(14.dp))
                                     },
@@ -189,7 +196,7 @@ fun AiChatRechartsInlineSection(
                                 FilterChip(
                                     selected = selectedDomain == AnalyticsDomainTab.DEBTS,
                                     onClick = { selectedDomain = AnalyticsDomainTab.DEBTS },
-                                    label = { Text("الديون", fontSize = 10.sp) },
+                                    label = { Text(AppStrings.tr(isEnglish, "الديون", "Debts"), fontSize = 10.sp) },
                                     leadingIcon = {
                                         Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = null, modifier = Modifier.size(14.dp))
                                     },
@@ -204,7 +211,7 @@ fun AiChatRechartsInlineSection(
                                 FilterChip(
                                     selected = selectedDomain == AnalyticsDomainTab.VISUAL_SERIES,
                                     onClick = { selectedDomain = AnalyticsDomainTab.VISUAL_SERIES },
-                                    label = { Text("الأصناف/الأداء", fontSize = 10.sp) },
+                                    label = { Text(AppStrings.tr(isEnglish, "الأصناف/الأداء", "Breakdown"), fontSize = 10.sp) },
                                     leadingIcon = {
                                         Icon(Icons.Default.Insights, contentDescription = null, modifier = Modifier.size(14.dp))
                                     },
@@ -222,7 +229,7 @@ fun AiChatRechartsInlineSection(
                         FilterChip(
                             selected = chartMode == RechartsChartMode.BAR,
                             onClick = { chartMode = RechartsChartMode.BAR },
-                            label = { Text("أعمدة", fontSize = 10.sp) },
+                            label = { Text(AppStrings.tr(isEnglish, "أعمدة", "Bar"), fontSize = 10.sp) },
                             leadingIcon = {
                                 Icon(Icons.Default.BarChart, contentDescription = null, modifier = Modifier.size(14.dp))
                             },
@@ -231,7 +238,7 @@ fun AiChatRechartsInlineSection(
                         FilterChip(
                             selected = chartMode == RechartsChartMode.DONUT,
                             onClick = { chartMode = RechartsChartMode.DONUT },
-                            label = { Text("دائري", fontSize = 10.sp) },
+                            label = { Text(AppStrings.tr(isEnglish, "دائري", "Donut"), fontSize = 10.sp) },
                             leadingIcon = {
                                 Icon(Icons.Default.PieChart, contentDescription = null, modifier = Modifier.size(14.dp))
                             },
@@ -285,15 +292,16 @@ fun AiChatVisualAnalyticsDialog(
     onRequestReportPrompt: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     val fmt = remember { DecimalFormat("#,##0.##") }
     var selectedDomain by remember { mutableStateOf(AnalyticsDomainTab.CASH_BOXES) }
     var chartMode by remember { mutableStateOf(RechartsChartMode.BAR) }
 
-    val cashBoxPoints = remember(cashBoxes, transactions) {
+    val cashBoxPoints = remember(cashBoxes, transactions, isEnglish) {
         ChatReportEngine.buildCashBoxAnalyticsPoints(cashBoxes, transactions)
     }
-    val debtPoints = remember(parties, transactions) {
-        ChatReportEngine.buildDebtAnalyticsPoints(parties, transactions, limit = 12)
+    val debtPoints = remember(parties, transactions, isEnglish) {
+        ChatReportEngine.buildDebtAnalyticsPoints(parties, transactions, limit = 12, isEnglish = isEnglish)
     }
 
     val totalCash = remember(cashBoxes) { cashBoxes.sumOf { it.balance } }
@@ -335,7 +343,7 @@ fun AiChatVisualAnalyticsDialog(
                             Spacer(modifier = Modifier.width(8.dp))
                             Column {
                                 Text(
-                                    text = "تحليلات الصناديق والديون (Recharts)",
+                                    text = AppStrings.tr(isEnglish, "تحليلات الصناديق والديون (Recharts)", "Cash Boxes & Debts Analytics"),
                                     color = Color.White,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 15.sp,
@@ -343,7 +351,7 @@ fun AiChatVisualAnalyticsDialog(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "رؤية تفاعلية فورية للسيولة والذمم من بياناتك الفعلية",
+                                    text = AppStrings.tr(isEnglish, "رؤية تفاعلية فورية للسيولة والذمم من بياناتك الفعلية", "Live interactive view of liquidity & receivables from your ledger"),
                                     color = Color.White.copy(alpha = 0.88f),
                                     fontSize = 11.sp
                                 )
@@ -358,7 +366,7 @@ fun AiChatVisualAnalyticsDialog(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
-                                contentDescription = "إغلاق التحليلات",
+                                contentDescription = AppStrings.tr(isEnglish, "إغلاق التحليلات", "Close Analytics"),
                                 tint = Color.White
                             )
                         }
@@ -376,7 +384,7 @@ fun AiChatVisualAnalyticsDialog(
                         Button(
                             onClick = {
                                 onDismiss()
-                                onRequestReportPrompt("تقرير الصناديق والسيولة النقدية")
+                                onRequestReportPrompt(AppStrings.tr(isEnglish, "تقرير الصناديق والسيولة النقدية", "Cash Boxes & Liquidity Report"))
                             },
                             modifier = Modifier
                                 .weight(1f)
@@ -387,13 +395,13 @@ fun AiChatVisualAnalyticsDialog(
                         ) {
                             Icon(Icons.Default.AccountBalance, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("تقرير الصناديق", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(AppStrings.tr(isEnglish, "تقرير الصناديق", "Cash Boxes Report"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
 
                         OutlinedButton(
                             onClick = {
                                 onDismiss()
-                                onRequestReportPrompt("تقرير الديون والأرصدة")
+                                onRequestReportPrompt(AppStrings.tr(isEnglish, "تقرير الديون والأرصدة", "Receivables & Payables Report"))
                             },
                             modifier = Modifier
                                 .weight(1f)
@@ -403,7 +411,7 @@ fun AiChatVisualAnalyticsDialog(
                         ) {
                             Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = null, modifier = Modifier.size(16.dp), tint = SecondaryTeal)
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("تقرير الديون", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(AppStrings.tr(isEnglish, "تقرير الديون", "Debts Report"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -425,16 +433,16 @@ fun AiChatVisualAnalyticsDialog(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             AnalyticsKpiBox(
-                                label = "سيولة الصناديق",
+                                label = AppStrings.tr(isEnglish, "سيولة الصناديق", "Cash Liquidity"),
                                 value = "${fmt.format(totalCash)} $currencySymbol",
-                                subtitle = "${cashBoxes.size} صندوق",
+                                subtitle = AppStrings.tr(isEnglish, "${cashBoxes.size} صندوق", "${cashBoxes.size} boxes"),
                                 accent = PrimaryGreen,
                                 modifier = Modifier.weight(1f)
                             )
                             AnalyticsKpiBox(
-                                label = "صافي المركز المالي",
+                                label = AppStrings.tr(isEnglish, "صافي المركز المالي", "Net Financial Position"),
                                 value = "${fmt.format(netPosition)} $currencySymbol",
-                                subtitle = "نقدية + لنا - علينا",
+                                subtitle = AppStrings.tr(isEnglish, "نقدية + لنا - علينا", "Cash + Recv - Pay"),
                                 accent = if (netPosition >= 0) MoneyIncomeGreen else MoneyExpenseRed,
                                 modifier = Modifier.weight(1f)
                             )
@@ -444,16 +452,24 @@ fun AiChatVisualAnalyticsDialog(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             AnalyticsKpiBox(
-                                label = "لنا عند العملاء",
+                                label = AppStrings.tr(isEnglish, "لنا عند العملاء", "Customer Receivables"),
                                 value = "${fmt.format(totalReceivables)} $currencySymbol",
-                                subtitle = "${parties.count { it.type == PartyType.CUSTOMER && it.balance > 0 }} عملاء",
+                                subtitle = AppStrings.tr(
+                                    isEnglish,
+                                    "${parties.count { it.type == PartyType.CUSTOMER && it.balance > 0 }} عملاء",
+                                    "${parties.count { it.type == PartyType.CUSTOMER && it.balance > 0 }} customers"
+                                ),
                                 accent = MoneyIncomeGreen,
                                 modifier = Modifier.weight(1f)
                             )
                             AnalyticsKpiBox(
-                                label = "علينا للموردين",
+                                label = AppStrings.tr(isEnglish, "علينا للموردين", "Supplier Payables"),
                                 value = "${fmt.format(totalPayables)} $currencySymbol",
-                                subtitle = "${parties.count { it.type == PartyType.SUPPLIER && it.balance > 0 }} موردين",
+                                subtitle = AppStrings.tr(
+                                    isEnglish,
+                                    "${parties.count { it.type == PartyType.SUPPLIER && it.balance > 0 }} موردين",
+                                    "${parties.count { it.type == PartyType.SUPPLIER && it.balance > 0 }} suppliers"
+                                ),
                                 accent = MoneyExpenseRed,
                                 modifier = Modifier.weight(1f)
                             )
@@ -471,7 +487,7 @@ fun AiChatVisualAnalyticsDialog(
                             FilterChip(
                                 selected = selectedDomain == AnalyticsDomainTab.CASH_BOXES,
                                 onClick = { selectedDomain = AnalyticsDomainTab.CASH_BOXES },
-                                label = { Text("الصناديق والسيولة (${cashBoxPoints.size})", fontSize = 12.sp, fontWeight = FontWeight.Bold) },
+                                label = { Text(AppStrings.tr(isEnglish, "الصناديق والسيولة (${cashBoxPoints.size})", "Cash Boxes (${cashBoxPoints.size})"), fontSize = 12.sp, fontWeight = FontWeight.Bold) },
                                 leadingIcon = { Icon(Icons.Default.AccountBalance, contentDescription = null, modifier = Modifier.size(16.dp)) },
                                 modifier = Modifier
                                     .weight(1f)
@@ -481,7 +497,7 @@ fun AiChatVisualAnalyticsDialog(
                             FilterChip(
                                 selected = selectedDomain == AnalyticsDomainTab.DEBTS,
                                 onClick = { selectedDomain = AnalyticsDomainTab.DEBTS },
-                                label = { Text("الديون والذمم (${debtPoints.size})", fontSize = 12.sp, fontWeight = FontWeight.Bold) },
+                                label = { Text(AppStrings.tr(isEnglish, "الديون والذمم (${debtPoints.size})", "Debts (${debtPoints.size})"), fontSize = 12.sp, fontWeight = FontWeight.Bold) },
                                 leadingIcon = { Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = null, modifier = Modifier.size(16.dp)) },
                                 modifier = Modifier
                                     .weight(1f)
@@ -497,14 +513,14 @@ fun AiChatVisualAnalyticsDialog(
                             FilterChip(
                                 selected = chartMode == RechartsChartMode.BAR,
                                 onClick = { chartMode = RechartsChartMode.BAR },
-                                label = { Text("مخطط أعمدة مقارنة", fontSize = 11.sp) },
+                                label = { Text(AppStrings.tr(isEnglish, "مخطط أعمدة مقارنة", "Bar Comparison"), fontSize = 11.sp) },
                                 leadingIcon = { Icon(Icons.Default.BarChart, contentDescription = null, modifier = Modifier.size(15.dp)) },
                                 modifier = Modifier.heightIn(min = 48.dp).testTag("analytics_mode_bar")
                             )
                             FilterChip(
                                 selected = chartMode == RechartsChartMode.DONUT,
                                 onClick = { chartMode = RechartsChartMode.DONUT },
-                                label = { Text("توزيع نسبي دائري", fontSize = 11.sp) },
+                                label = { Text(AppStrings.tr(isEnglish, "توزيع نسبي دائري", "Donut Breakdown"), fontSize = 11.sp) },
                                 leadingIcon = { Icon(Icons.Default.PieChart, contentDescription = null, modifier = Modifier.size(15.dp)) },
                                 modifier = Modifier.heightIn(min = 48.dp).testTag("analytics_mode_donut")
                             )
@@ -537,7 +553,7 @@ fun AiChatVisualAnalyticsDialog(
                 if (selectedDomain == AnalyticsDomainTab.CASH_BOXES) {
                     item {
                         Text(
-                            text = "تفاصيل أرصدة وتدفقات الصناديق",
+                            text = AppStrings.tr(isEnglish, "تفاصيل أرصدة وتدفقات الصناديق", "Cash Box Balances & Flows"),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             color = PrimaryGreen
@@ -558,12 +574,16 @@ fun AiChatVisualAnalyticsDialog(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = cb.name + if (cb.isDefault) " (رئيسي)" else "",
+                                        text = cb.name + if (cb.isDefault) AppStrings.tr(isEnglish, " (رئيسي)", " (Default)") else "",
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.sp
                                     )
                                     Text(
-                                        text = "وارد: +${fmt.format(cb.inflow)} • صادر: -${fmt.format(cb.outflow)}",
+                                        text = AppStrings.tr(
+                                            isEnglish,
+                                            "وارد: +${fmt.format(cb.inflow)} • صادر: -${fmt.format(cb.outflow)}",
+                                            "In: +${fmt.format(cb.inflow)} • Out: -${fmt.format(cb.outflow)}"
+                                        ),
                                         fontSize = 11.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -580,7 +600,7 @@ fun AiChatVisualAnalyticsDialog(
                 } else {
                     item {
                         Text(
-                            text = "أبرز الذمم والأرصدة المفتوحة",
+                            text = AppStrings.tr(isEnglish, "أبرز الذمم والأرصدة المفتوحة", "Top Open Receivables & Payables"),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             color = MoneyDebtBlue
@@ -589,7 +609,7 @@ fun AiChatVisualAnalyticsDialog(
                     if (debtPoints.isEmpty()) {
                         item {
                             Text(
-                                text = "لا توجد ديون أو التزامات مفتوحة حالياً.",
+                                text = AppStrings.tr(isEnglish, "لا توجد ديون أو التزامات مفتوحة حالياً.", "No open receivables or payables."),
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -616,7 +636,7 @@ fun AiChatVisualAnalyticsDialog(
                                             fontSize = 13.sp
                                         )
                                         Text(
-                                            text = if (d.isReceivable) "لنا عند الطرف" else "التزام علينا للطرف",
+                                            text = if (d.isReceivable) AppStrings.tr(isEnglish, "لنا عند الطرف", "Owes Us") else AppStrings.tr(isEnglish, "التزام علينا للطرف", "We Owe"),
                                             fontSize = 11.sp,
                                             color = toneColor
                                         )

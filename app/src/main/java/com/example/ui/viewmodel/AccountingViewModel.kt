@@ -22,6 +22,7 @@ import com.example.data.model.TransactionType
 import com.example.data.model.Warehouse
 import com.example.data.model.WarehouseStock
 import com.example.data.repository.AccountingRepository
+import com.example.localization.displayTitle
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -163,6 +164,8 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
     val aiPreferences: com.example.ai.AiPreferencesManager
     val themePreferences: com.example.ui.theme.ThemePreferences
     val themeMode: StateFlow<com.example.ui.theme.AppThemeMode>
+    val languagePreferences: com.example.localization.LanguagePreferences
+    val appLanguage: StateFlow<com.example.localization.AppLanguage>
     val companyProfilePreferences: com.example.data.local.CompanyProfilePreferences
     val companyProfile: StateFlow<com.example.data.local.CompanyProfile>
     private val geminiService: com.example.ai.GeminiAccountingService
@@ -269,6 +272,8 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         aiPreferences = com.example.ai.AiPreferencesManager.getInstance(application)
         themePreferences = com.example.ui.theme.ThemePreferences(application)
         themeMode = themePreferences.themeMode
+        languagePreferences = com.example.localization.LanguagePreferences(application)
+        appLanguage = languagePreferences.language
         companyProfilePreferences = com.example.data.local.CompanyProfilePreferences(application)
         companyProfile = companyProfilePreferences.profileFlow
         geminiService = com.example.ai.GeminiAccountingService(aiPreferences)
@@ -410,12 +415,19 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
         @OptIn(ExperimentalCoroutinesApi::class)
-        chatMessages = _activeChatSessionId.flatMapLatest { sid ->
+        chatMessages = combine(_activeChatSessionId, appLanguage) { sid, lang ->
+            sid to com.example.localization.LanguagePreferences.isEnglishActive(lang, application)
+        }.flatMapLatest { (sid, isEn) ->
+            val welcomeText = if (isEn) {
+                AccountingRepository.DEFAULT_CHAT_WELCOME_MESSAGE_EN
+            } else {
+                AccountingRepository.DEFAULT_CHAT_WELCOME_MESSAGE
+            }
             if (sid.isBlank()) {
                 flowOf(
                     listOf(
                         ChatMessage(
-                            text = AccountingRepository.DEFAULT_CHAT_WELCOME_MESSAGE,
+                            text = welcomeText,
                             isUser = false
                         )
                     )
@@ -425,7 +437,7 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                     if (list.isEmpty()) {
                         listOf(
                             ChatMessage(
-                                text = AccountingRepository.DEFAULT_CHAT_WELCOME_MESSAGE,
+                                text = welcomeText,
                                 isUser = false
                             )
                         )
@@ -514,7 +526,21 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), FinancialSummary())
 
-    val financialHealth: StateFlow<FinancialHealth> = combine(summary, transactions) { summ, txList ->
+    private fun isEnglish(): Boolean =
+        com.example.localization.LanguagePreferences.isEnglishActive(appLanguage.value, getApplication())
+
+    fun setAppLanguage(lang: com.example.localization.AppLanguage) {
+        languagePreferences.setLanguage(lang)
+        val isEn = com.example.localization.LanguagePreferences.isEnglishActive(lang, getApplication())
+        _operationFeedback.value = if (isEn) {
+            "Language updated: ${lang.labelEn}"
+        } else {
+            "تم تغيير لغة التطبيق إلى: ${lang.labelAr}"
+        }
+    }
+
+    val financialHealth: StateFlow<FinancialHealth> = combine(summary, transactions, appLanguage) { summ, _, lang ->
+        val isEn = com.example.localization.LanguagePreferences.isEnglishActive(lang, getApplication())
         val assets = summ.totalCash + summ.owedToMe
         val liabilities = summ.owedByMe
         val total = assets + liabilities
@@ -529,23 +555,24 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         }
 
         val status = when {
-            score >= 90 -> "ممتاز جداً"
-            score >= 75 -> "جيد ومستقر"
-            score >= 60 -> "متوسط ومقبول"
-            else -> "يحتاج عناية ومتابعة"
+            score >= 90 -> if (isEn) "Excellent" else "ممتاز جداً"
+            score >= 75 -> if (isEn) "Good & Stable" else "جيد ومستقر"
+            score >= 60 -> if (isEn) "Moderate" else "متوسط ومقبول"
+            else -> if (isEn) "Needs Attention" else "يحتاج عناية ومتابعة"
         }
 
         val message = when {
-            score >= 90 -> "سيولة قوية وديون الموردين مغطاة بالكامل وفائض مالي صحي."
-            score >= 75 -> "المركز المالي آمن، يوصى بالاستمرار في تحصيل مستحقات العملاء بانتظام."
-            score >= 60 -> "الالتزامات قريبة من السيولة المتاحة، تجنب المصروفات غير الضرورية."
-            else -> "تنبيه: ديون الموردين تفوق السيولة المتوفرة. يجب تسريع التحصيل وإدارة النقد."
+            score >= 90 -> if (isEn) "Strong cash liquidity; supplier payables are fully covered with healthy surplus." else "سيولة قوية وديون الموردين مغطاة بالكامل وفائض مالي صحي."
+            score >= 75 -> if (isEn) "Safe financial position. Continue collecting customer receivables regularly." else "المركز المالي آمن، يوصى بالاستمرار في تحصيل مستحقات العملاء بانتظام."
+            score >= 60 -> if (isEn) "Liabilities are close to available cash; avoid non-essential expenses." else "الالتزامات قريبة من السيولة المتاحة، تجنب المصروفات غير الضرورية."
+            else -> if (isEn) "Alert: Supplier payables exceed available cash. Accelerate collections." else "تنبيه: ديون الموردين تفوق السيولة المتوفرة. يجب تسريع التحصيل وإدارة النقد."
         }
 
         FinancialHealth(score = score, status = status, message = message, assetsRatio = ratio)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), FinancialHealth())
 
-    val cashRunway: StateFlow<CashRunway> = combine(summary, transactions) { summ, txList ->
+    val cashRunway: StateFlow<CashRunway> = combine(summary, transactions, appLanguage) { summ, txList, lang ->
+        val isEn = com.example.localization.LanguagePreferences.isEnglishActive(lang, getApplication())
         val thirtyDaysAgo = System.currentTimeMillis() - (30L * 24 * 60 * 60 * 1000)
         val recentExpenses = txList.filter { it.type == TransactionType.EXPENSE && it.timestamp >= thirtyDaysAgo }
         val totalExpenseLast30Days = recentExpenses.sumOf { it.amount }
@@ -558,10 +585,10 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         }
 
         val statusText = when {
-            days >= 90 -> "أمان مالي مرتفع (أكثر من 3 أشهر)"
-            days in 30..89 -> "تغطية مقبولة (1 - 3 أشهر)"
-            days in 1..29 -> "تغطية حرجة (أقل من شهر)"
-            else -> "لا توجد مصروفات مسجلة مؤخراً"
+            days >= 90 -> if (isEn) "High Financial Safety (3+ months)" else "أمان مالي مرتفع (أكثر من 3 أشهر)"
+            days in 30..89 -> if (isEn) "Acceptable Coverage (1 - 3 months)" else "تغطية مقبولة (1 - 3 أشهر)"
+            days in 1..29 -> if (isEn) "Critical Coverage (under 1 month)" else "تغطية حرجة (أقل من شهر)"
+            else -> if (isEn) "No recent expenses recorded" else "لا توجد مصروفات مسجلة مؤخراً"
         }
 
         CashRunway(
@@ -572,27 +599,41 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CashRunway())
 
-    val smartFinancialTip: StateFlow<String> = combine(summary, financialHealth, cashRunway) { summ, health, runway ->
+    val smartFinancialTip: StateFlow<String> = combine(summary, financialHealth, cashRunway, appLanguage) { summ, health, runway, lang ->
+        val isEn = com.example.localization.LanguagePreferences.isEnglishActive(lang, getApplication())
         when {
             summ.owedByMe > summ.totalCash && summ.owedByMe > 0 ->
-                "⚠️ تنبيه تدفق نقدي: إجمالي ما عليك للموردين يفوق النقدية الحالية. بادر بتحصيل ديون العملاء البالغة (${DecimalFormat("#,##0").format(summ.owedToMe)} ${summ.currencySymbol}) لسداد الموردين بأمان."
+                if (isEn) "⚠️ Cash Flow Alert: Supplier payables exceed current cash. Collect customer receivables (${DecimalFormat("#,##0").format(summ.owedToMe)} ${summ.currencySymbol}) to settle safely."
+                else "⚠️ تنبيه تدفق نقدي: إجمالي ما عليك للموردين يفوق النقدية الحالية. بادر بتحصيل ديون العملاء البالغة (${DecimalFormat("#,##0").format(summ.owedToMe)} ${summ.currencySymbol}) لسداد الموردين بأمان."
             summ.owedToMe > summ.totalCash * 1.5 && summ.owedToMe > 0 ->
-                "💡 نصيحة نمو: لديك مبالغ مستحقة كبيرة عند العملاء. جدول تذكيرات لطيفة لتحصيلها وتعزيز السيولة في الصناديق."
+                if (isEn) "💡 Growth Tip: Significant customer receivables are pending. Schedule friendly reminders to boost cash liquidity."
+                else "💡 نصيحة نمو: لديك مبالغ مستحقة كبيرة عند العملاء. جدول تذكيرات لطيفة لتحصيلها وتعزيز السيولة في الصناديق."
             runway.runwayDays in 1..25 ->
-                "⏳ تنبيه أمان: السيولة المتوفرة تغطي النفقات لحوالي ${runway.runwayDays} يوماً فقط بناءً على معدل صرفك اليومي."
+                if (isEn) "⏳ Safety Alert: Available cash covers expenses for ~${runway.runwayDays} days based on your daily spend rate."
+                else "⏳ تنبيه أمان: السيولة المتوفرة تغطي النفقات لحوالي ${runway.runwayDays} يوماً فقط بناءً على معدل صرفك اليومي."
             health.score >= 90 ->
-                "🌟 أداء ممتاز: نقدك يغطي التزاماتك بالكامل. يمكنك تخصيص جزء من الفائض للاستثمار أو التوسع التجاري."
+                if (isEn) "🌟 Great Performance: Cash fully covers liabilities. Consider allocating surplus toward inventory or growth."
+                else "🌟 أداء ممتاز: نقدك يغطي التزاماتك بالكامل. يمكنك تخصيص جزء من الفائض للاستثمار أو التوسع التجاري."
             else ->
-                "✅ نصيحة مالية: حافظ على تسجيل كل عملية فور حدوثها بالصوت أو النص لضمان دقة كشوفات الحساب وصافي الثروة."
+                if (isEn) "✅ Financial Tip: Record every transaction promptly by voice or text to keep statements and net worth accurate."
+                else "✅ نصيحة مالية: حافظ على تسجيل كل عملية فور حدوثها بالصوت أو النص لضمان دقة كشوفات الحساب وصافي الثروة."
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "سجل عملياتك بانتظام للحصول على تحليلات دقيقة")
 
     fun getWhatsAppReminderMessage(party: Party, currencySymbol: String): String {
         val amountStr = java.text.DecimalFormat("#,##0.##").format(party.balance)
-        return if (party.type == PartyType.CUSTOMER) {
-            "السلام عليكم ورحمة الله أخي الكريم ${party.name}،\nنود تذكيركم برصيد الحساب المستحق وقدره $amountStr $currencySymbol.\nشاكرين ومقدرين حسن تعاونكم الدائم معنا."
+        return if (isEnglish()) {
+            if (party.type == PartyType.CUSTOMER) {
+                "Hello ${party.name},\nThis is a friendly reminder regarding your outstanding account balance of $amountStr $currencySymbol.\nThank you for your continued business."
+            } else {
+                "Hello ${party.name},\nRegarding our account with you, our records show a payable balance of $amountStr $currencySymbol.\nPlease confirm and coordinate the next payment. Best regards."
+            }
         } else {
-            "السلام عليكم ورحمة الله أخي الكريم ${party.name}،\nبخصوص حسابنا لديكم، مسجل لدينا رصيد مستحق لكم قدره $amountStr $currencySymbol.\nنرجو التكرم بمطابقة الرصيد وترتيب دفعة السداد القادمة. مع خالص التقدير."
+            if (party.type == PartyType.CUSTOMER) {
+                "السلام عليكم ورحمة الله أخي الكريم ${party.name}،\nنود تذكيركم برصيد الحساب المستحق وقدره $amountStr $currencySymbol.\nشاكرين ومقدرين حسن تعاونكم الدائم معنا."
+            } else {
+                "السلام عليكم ورحمة الله أخي الكريم ${party.name}،\nبخصوص حسابنا لديكم، مسجل لدينا رصيد مستحق لكم قدره $amountStr $currencySymbol.\nنرجو التكرم بمطابقة الرصيد وترتيب دفعة السداد القادمة. مع خالص التقدير."
+            }
         }
     }
 
@@ -647,6 +688,7 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         )
         repository.saveAiChatMessage(userEntity)
 
+        val enMode = isEnglish()
         val result = assistant.processUserSpeechOrText(
             input = spokenText,
             repository = repository,
@@ -658,7 +700,8 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
             conversationHistory = historyTurns,
             existingProducts = products.value,
             existingWarehouses = warehouses.value,
-            existingWarehouseStocks = warehouseStocks.value
+            existingWarehouseStocks = warehouseStocks.value,
+            isEnglish = enMode
         )
 
         val aiEntity = AiChatMessageEntity(
@@ -684,13 +727,17 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         if (result.executedTransaction != null || (result.isSuccess && result.actionType in listOf("WAREHOUSE_TRANSFER", "ADJUST_STOCK", "SALE_INVOICE", "PURCHASE_INVOICE", "MANAGE_ENTITY", "BATCH_SUMMARY", "BATCH_EXECUTION"))) {
             refreshFinancialStatements()
             if (result.executedTransaction != null) {
-                _operationFeedback.value = "تم تسجيل العملية صوتياً وتحديث الأرصدة والمخزون"
+                _operationFeedback.value = if (enMode) {
+                    "Transaction recorded by voice; balances and inventory updated"
+                } else {
+                    "تم تسجيل العملية صوتياً وتحديث الأرصدة والمخزون"
+                }
             } else {
                 val successBatchCount = result.batchItems.count { it.status == com.example.domain.BatchCommandStatus.SUCCESS }
                 _operationFeedback.value = if (successBatchCount > 0) {
-                    "⚡ تم تنفيذ $successBatchCount عملية عبر المساعد الصوتي"
+                    if (enMode) "⚡ Executed $successBatchCount actions via voice" else "⚡ تم تنفيذ $successBatchCount عملية عبر المساعد الصوتي"
                 } else {
-                    "تم تنفيذ الأمر الصوتي بنجاح"
+                    if (enMode) "Voice command executed successfully" else "تم تنفيذ الأمر الصوتي بنجاح"
                 }
             }
             com.example.data.backup.LocalDatabaseBackupManager.checkAndTriggerAutoBackup(getApplication(), repository)
@@ -715,6 +762,7 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                 )
                 repository.saveAiChatMessage(userEntity)
 
+                val enMode = isEnglish()
                 val result = assistant.processUserSpeechOrText(
                     input = trimmed,
                     repository = repository,
@@ -726,7 +774,8 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                     conversationHistory = historyTurns,
                     existingProducts = products.value,
                     existingWarehouses = warehouses.value,
-                    existingWarehouseStocks = warehouseStocks.value
+                    existingWarehouseStocks = warehouseStocks.value,
+                    isEnglish = enMode
                 )
 
                 val aiEntity = AiChatMessageEntity(
@@ -751,15 +800,19 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
 
                 if (result.executedTransaction != null) {
                     refreshFinancialStatements()
-                    _operationFeedback.value = "تم تسجيل العملية صوتياً وتحديث الأرصدة والمخزون"
+                    _operationFeedback.value = if (enMode) {
+                        "Transaction recorded by voice; balances and inventory updated"
+                    } else {
+                        "تم تسجيل العملية صوتياً وتحديث الأرصدة والمخزون"
+                    }
                     com.example.data.backup.LocalDatabaseBackupManager.checkAndTriggerAutoBackup(getApplication(), repository)
                 } else if (result.isSuccess && result.actionType in listOf("MANAGE_ENTITY", "WAREHOUSE_TRANSFER", "ADJUST_STOCK", "SALE_INVOICE", "PURCHASE_INVOICE", "BATCH_SUMMARY", "BATCH_EXECUTION")) {
                     refreshFinancialStatements()
                     val successBatchCount = result.batchItems.count { it.status == com.example.domain.BatchCommandStatus.SUCCESS }
                     _operationFeedback.value = if (successBatchCount > 0) {
-                        "⚡ تم تنفيذ $successBatchCount عملية عبر المساعد الصوتي"
+                        if (enMode) "⚡ Executed $successBatchCount actions via voice" else "⚡ تم تنفيذ $successBatchCount عملية عبر المساعد الصوتي"
                     } else {
-                        "تم تنفيذ الأمر الصوتي بنجاح"
+                        if (enMode) "Voice command executed successfully" else "تم تنفيذ الأمر الصوتي بنجاح"
                     }
                     com.example.data.backup.LocalDatabaseBackupManager.checkAndTriggerAutoBackup(getApplication(), repository)
                 }
@@ -768,7 +821,7 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                 repository.saveAiChatMessage(
                     AiChatMessageEntity(
                         sessionId = sessionId,
-                        text = "عذراً، حدث خطأ أثناء تنفيذ الأمر الصوتي: ${e.localizedMessage}",
+                        text = if (isEnglish()) "Sorry, error processing voice command: ${e.localizedMessage}" else "عذراً، حدث خطأ أثناء تنفيذ الأمر الصوتي: ${e.localizedMessage}",
                         isUser = false,
                         isSuccess = false,
                         actionType = "ERROR"
@@ -803,6 +856,7 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                 )
                 repository.saveAiChatMessage(userEntity)
 
+                val enMode = isEnglish()
                 val result = assistant.processUserSpeechOrText(
                     input = trimmed,
                     repository = repository,
@@ -814,7 +868,8 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                     conversationHistory = historyTurns,
                     existingProducts = products.value,
                     existingWarehouses = warehouses.value,
-                    existingWarehouseStocks = warehouseStocks.value
+                    existingWarehouseStocks = warehouseStocks.value,
+                    isEnglish = enMode
                 )
 
                 val aiEntity = AiChatMessageEntity(
@@ -839,13 +894,21 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
 
                 if (result.executedTransaction != null) {
                     refreshFinancialStatements()
-                    _operationFeedback.value = "تم تسجيل العملية وتحديث الرصيد والمخزون بنجاح"
+                    _operationFeedback.value = if (enMode) {
+                        "Transaction recorded; balances and inventory updated"
+                    } else {
+                        "تم تسجيل العملية وتحديث الرصيد والمخزون بنجاح"
+                    }
                     com.example.data.backup.LocalDatabaseBackupManager.checkAndTriggerAutoBackup(getApplication(), repository)
                 } else if (result.isSuccess && result.actionType in listOf("MANAGE_ENTITY", "WAREHOUSE_TRANSFER", "ADJUST_STOCK", "SALE_INVOICE", "PURCHASE_INVOICE", "BATCH_SUMMARY", "BATCH_EXECUTION")) {
                     refreshFinancialStatements()
                     val successBatchCount = result.batchItems.count { it.status == com.example.domain.BatchCommandStatus.SUCCESS }
                     if (successBatchCount > 0) {
-                        _operationFeedback.value = "⚡ تم تنفيذ $successBatchCount عملية وتحديث الأرصدة والمخزون"
+                        _operationFeedback.value = if (enMode) {
+                            "⚡ Executed $successBatchCount actions; balances & stock updated"
+                        } else {
+                            "⚡ تم تنفيذ $successBatchCount عملية وتحديث الأرصدة والمخزون"
+                        }
                     }
                     com.example.data.backup.LocalDatabaseBackupManager.checkAndTriggerAutoBackup(getApplication(), repository)
                 }
@@ -853,7 +916,7 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                 repository.saveAiChatMessage(
                     AiChatMessageEntity(
                         sessionId = sessionId,
-                        text = "عذراً، حدث خطأ أثناء المعالجة: ${e.localizedMessage}",
+                        text = if (isEnglish()) "Sorry, error processing message: ${e.localizedMessage}" else "عذراً، حدث خطأ أثناء المعالجة: ${e.localizedMessage}",
                         isUser = false,
                         isSuccess = false,
                         actionType = "ERROR"
@@ -985,13 +1048,15 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         description: String,
         targetCashBoxId: Long? = null,
         category: String = "",
-        currency: String = ""
+        currency: String = "",
+        referenceNumber: String = ""
     ) {
         viewModelScope.launch {
             val defBox = defaultCashBox.value
             val effectiveBoxId = cashBoxId ?: defBox?.id
             val defCurr = defaultCurrency.value?.symbol ?: "ر.س"
             val effectiveCurrency = currency.ifBlank { defCurr }
+            val normRef = com.example.data.model.ReferenceNumberUtils.normalizeReference(referenceNumber)
 
             val tx = TransactionRecord(
                 type = type,
@@ -1002,11 +1067,16 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                 category = category,
                 currency = effectiveCurrency,
                 description = description.ifBlank { type.titleAr },
+                referenceNumber = normRef,
                 timestamp = System.currentTimeMillis()
             )
             repository.recordTransaction(tx)
             refreshFinancialStatements()
-            _operationFeedback.value = "تم تسجيل عملية ${type.titleAr} بنجاح"
+            _operationFeedback.value = if (isEnglish()) {
+                "${type.displayTitle(true)} recorded successfully"
+            } else {
+                "تم تسجيل عملية ${type.titleAr} بنجاح"
+            }
             com.example.data.backup.LocalDatabaseBackupManager.checkAndTriggerAutoBackup(getApplication(), repository)
         }
     }
@@ -1560,6 +1630,7 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
             _batchProgress.value = Pair(0, targetCount)
             try {
                 val currSymbol = defaultCurrency.value?.symbol?.ifBlank { "ر.س" } ?: "ر.س"
+                val enMode = isEnglish()
                 val summary = com.example.domain.BatchCommandsEngine.executeBatch(
                     items = items,
                     assistant = assistant,
@@ -1572,6 +1643,7 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                     retryFailedOnly = retryFailedOnly,
                     enforceInternalVerification = true,
                     leaveConflictingUnexecutedForReview = skipConflictingForReview,
+                    isEnglish = enMode,
                     onProgress = { current, total, updatedItem ->
                         _batchProgress.value = Pair(current, total)
                         _batchItems.value = _batchItems.value.map {
@@ -1834,7 +1906,8 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         discount: Double = 0.0,
         paidAmount: Double? = null,
         isCash: Boolean = true,
-        note: String = ""
+        note: String = "",
+        referenceNumber: String = ""
     ) {
         viewModelScope.launch {
             try {
@@ -1846,13 +1919,22 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                     discount = discount,
                     paidAmount = paidAmount,
                     isCash = isCash,
-                    note = note
+                    note = note,
+                    referenceNumber = com.example.data.model.ReferenceNumberUtils.normalizeReference(referenceNumber)
                 )
                 refreshFinancialStatements()
                 com.example.data.backup.LocalDatabaseBackupManager.checkAndTriggerAutoBackup(getApplication(), repository)
-                _operationFeedback.value = "🧾 تم إصدار فاتورة المبيعات رقم ${created.invoice.invoiceNumber} وتحديث المخزون والقيود"
+                _operationFeedback.value = if (isEnglish()) {
+                    "🧾 Sales invoice #${created.invoice.invoiceNumber} created; stock & ledger updated"
+                } else {
+                    "🧾 تم إصدار فاتورة المبيعات رقم ${created.invoice.invoiceNumber} وتحديث المخزون والقيود"
+                }
             } catch (e: Exception) {
-                _operationFeedback.value = "⚠️ تعذر إصدار فاتورة المبيعات: ${e.localizedMessage}"
+                _operationFeedback.value = if (isEnglish()) {
+                    "⚠️ Failed to create sales invoice: ${e.localizedMessage}"
+                } else {
+                    "⚠️ تعذر إصدار فاتورة المبيعات: ${e.localizedMessage}"
+                }
             }
         }
     }
@@ -1865,7 +1947,8 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         discount: Double = 0.0,
         paidAmount: Double? = null,
         isCash: Boolean = true,
-        note: String = ""
+        note: String = "",
+        referenceNumber: String = ""
     ) {
         viewModelScope.launch {
             try {
@@ -1877,13 +1960,22 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                     discount = discount,
                     paidAmount = paidAmount,
                     isCash = isCash,
-                    note = note
+                    note = note,
+                    referenceNumber = com.example.data.model.ReferenceNumberUtils.normalizeReference(referenceNumber)
                 )
                 refreshFinancialStatements()
                 com.example.data.backup.LocalDatabaseBackupManager.checkAndTriggerAutoBackup(getApplication(), repository)
-                _operationFeedback.value = "📦 تم اعتماد فاتورة المشتريات رقم ${created.invoice.invoiceNumber} وتوريد البضاعة للمخزن"
+                _operationFeedback.value = if (isEnglish()) {
+                    "📦 Purchase invoice #${created.invoice.invoiceNumber} posted; stock received"
+                } else {
+                    "📦 تم اعتماد فاتورة المشتريات رقم ${created.invoice.invoiceNumber} وتوريد البضاعة للمخزن"
+                }
             } catch (e: Exception) {
-                _operationFeedback.value = "⚠️ تعذر اعتماد فاتورة المشتريات: ${e.localizedMessage}"
+                _operationFeedback.value = if (isEnglish()) {
+                    "⚠️ Failed to post purchase invoice: ${e.localizedMessage}"
+                } else {
+                    "⚠️ تعذر اعتماد فاتورة المشتريات: ${e.localizedMessage}"
+                }
             }
         }
     }
@@ -1972,7 +2064,8 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         cashBoxId: Long?,
         isCash: Boolean,
         note: String,
-        warehouseId: Long? = null
+        warehouseId: Long? = null,
+        referenceNumber: String = ""
     ) {
         viewModelScope.launch {
             try {
@@ -1984,13 +2077,22 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                     cashBoxId = cashBoxId,
                     isCash = isCash,
                     note = note,
-                    warehouseId = warehouseId
+                    warehouseId = warehouseId,
+                    referenceNumber = com.example.data.model.ReferenceNumberUtils.normalizeReference(referenceNumber)
                 )
                 refreshFinancialStatements()
                 com.example.data.backup.LocalDatabaseBackupManager.checkAndTriggerAutoBackup(getApplication(), repository)
-                _operationFeedback.value = "🛒 تم إصدار فاتورة بيع ${quantity} ${product.unit} من [${product.name}] وتحديث المخزن والخزينة"
+                _operationFeedback.value = if (isEnglish()) {
+                    "🛒 Sold $quantity ${product.unit} of [${product.name}]; stock & cash updated"
+                } else {
+                    "🛒 تم إصدار فاتورة بيع ${quantity} ${product.unit} من [${product.name}] وتحديث المخزن والخزينة"
+                }
             } catch (e: Exception) {
-                _operationFeedback.value = "⚠️ فشل تسجيل المبيعات: ${e.localizedMessage}"
+                _operationFeedback.value = if (isEnglish()) {
+                    "⚠️ Failed to record sale: ${e.localizedMessage}"
+                } else {
+                    "⚠️ فشل تسجيل المبيعات: ${e.localizedMessage}"
+                }
             }
         }
     }
@@ -2003,7 +2105,8 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         cashBoxId: Long?,
         isCash: Boolean,
         note: String,
-        warehouseId: Long? = null
+        warehouseId: Long? = null,
+        referenceNumber: String = ""
     ) {
         viewModelScope.launch {
             try {
@@ -2015,13 +2118,22 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                     cashBoxId = cashBoxId,
                     isCash = isCash,
                     note = note,
-                    warehouseId = warehouseId
+                    warehouseId = warehouseId,
+                    referenceNumber = com.example.data.model.ReferenceNumberUtils.normalizeReference(referenceNumber)
                 )
                 refreshFinancialStatements()
                 com.example.data.backup.LocalDatabaseBackupManager.checkAndTriggerAutoBackup(getApplication(), repository)
-                _operationFeedback.value = "📦 تم توريد وشراء ${quantity} ${product.unit} من [${product.name}] وإعادة احتساب متوسط التكلفة"
+                _operationFeedback.value = if (isEnglish()) {
+                    "📦 Purchased $quantity ${product.unit} of [${product.name}]; average cost updated"
+                } else {
+                    "📦 تم توريد وشراء ${quantity} ${product.unit} من [${product.name}] وإعادة احتساب متوسط التكلفة"
+                }
             } catch (e: Exception) {
-                _operationFeedback.value = "⚠️ فشل تسجيل المشتريات: ${e.localizedMessage}"
+                _operationFeedback.value = if (isEnglish()) {
+                    "⚠️ Failed to record purchase: ${e.localizedMessage}"
+                } else {
+                    "⚠️ فشل تسجيل المشتريات: ${e.localizedMessage}"
+                }
             }
         }
     }

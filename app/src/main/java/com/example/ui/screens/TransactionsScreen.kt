@@ -60,6 +60,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.TransactionType
 import com.example.export.ExcelExportHelper
 import com.example.export.PdfExportHelper
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.search.IntelligentSearchEngine
 import com.example.ui.components.AddTransactionDialog
 import com.example.ui.components.TransactionCardItem
@@ -81,6 +83,7 @@ import java.util.Locale
 fun TransactionsScreen(viewModel: AccountingViewModel) {
     val context = LocalContext.current
     val activity = context as? Activity
+    val isEnglish = LocalIsEnglish.current
 
     val transactions by viewModel.transactions.collectAsStateWithLifecycle()
     val cashBoxes by viewModel.cashBoxes.collectAsStateWithLifecycle()
@@ -88,12 +91,13 @@ fun TransactionsScreen(viewModel: AccountingViewModel) {
     val currencies by viewModel.currencies.collectAsStateWithLifecycle()
     val expenseCategories by viewModel.expenseCategories.collectAsStateWithLifecycle()
     val defaultCurrency by viewModel.defaultCurrency.collectAsStateWithLifecycle()
-    val currencySymbol = defaultCurrency?.symbol?.ifBlank { "ر.س" } ?: "ر.س"
+    val currencySymbol = defaultCurrency?.symbol?.ifBlank { AppStrings.tr(isEnglish, "ر.س", "SAR") } ?: AppStrings.tr(isEnglish, "ر.س", "SAR")
     val journalEntriesWithLines by viewModel.journalEntriesWithLines.collectAsStateWithLifecycle()
 
-    var activeTab by remember { mutableIntStateOf(0) } // 0: الحركات, 1: دفتر اليومية المزدوج
+    var activeTab by remember { mutableIntStateOf(0) } // 0: Transactions, 1: Journal
     var searchQuery by remember { mutableStateOf("") }
-    var selectedCategoryFilter by remember { mutableStateOf("الكل") }
+    var selectedCategoryFilter by remember { mutableStateOf("ALL") }
+    var withReferenceOnly by remember { mutableStateOf(false) }
     var isQuickFiltersExpanded by remember { mutableStateOf(false) }
     var showFilterSheet by remember { mutableStateOf(false) }
     var showAddDialog by remember { mutableStateOf(false) }
@@ -106,12 +110,28 @@ fun TransactionsScreen(viewModel: AccountingViewModel) {
     var filterMaxAmount by remember { mutableStateOf<Double?>(null) }
 
     val currencyFormat = remember { DecimalFormat("#,##0.##") }
-    val timeFormat = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()) }
+    val timeFormat = remember(isEnglish) {
+        SimpleDateFormat("dd MMM yyyy, hh:mm a", if (isEnglish) Locale.ENGLISH else Locale.forLanguageTag("ar"))
+    }
 
-    val activeFilterCount = (if (selectedCategoryFilter != "الكل") 1 else 0) +
+    val activeFilterCount = (if (selectedCategoryFilter != "ALL") 1 else 0) +
+        (if (withReferenceOnly) 1 else 0) +
         (if (filterMinAmount != null || filterMaxAmount != null || filterDatePreset != "ALL") 1 else 0)
 
-    val searchSummary = remember(transactions, parties, cashBoxes, searchQuery, selectedCategoryFilter, filterDatePreset, filterMinAmount, filterMaxAmount) {
+    val categoryOptions = remember(isEnglish) {
+        listOf(
+            "ALL" to AppStrings.tr(isEnglish, "الكل", "All"),
+            "SALES" to AppStrings.tr(isEnglish, "مبيعات", "Sales"),
+            "PURCHASES" to AppStrings.tr(isEnglish, "مشتريات", "Purchases"),
+            "RECEIPTS" to AppStrings.tr(isEnglish, "مقبوضات", "Receipts"),
+            "PAYMENTS" to AppStrings.tr(isEnglish, "مدفوعات", "Payments"),
+            "DEBTS" to AppStrings.tr(isEnglish, "ديون", "Debits/Credits"),
+            "EXPENSES" to AppStrings.tr(isEnglish, "مصروفات", "Expenses"),
+            "TRANSFERS" to AppStrings.tr(isEnglish, "تحويلات", "Transfers")
+        )
+    }
+
+    val searchSummary = remember(transactions, parties, cashBoxes, searchQuery, selectedCategoryFilter, withReferenceOnly, filterDatePreset, filterMinAmount, filterMaxAmount) {
         val initialSummary = IntelligentSearchEngine.executeSearch(
             query = searchQuery,
             transactions = transactions,
@@ -121,19 +141,23 @@ fun TransactionsScreen(viewModel: AccountingViewModel) {
 
         var list = initialSummary.transactions
 
-        if (selectedCategoryFilter != "الكل") {
+        if (selectedCategoryFilter != "ALL") {
             list = list.filter { tx ->
                 when (selectedCategoryFilter) {
-                    "مبيعات" -> tx.type == TransactionType.PRODUCT_SALE
-                    "مشتريات" -> tx.type == TransactionType.PRODUCT_PURCHASE
-                    "مقبوضات" -> tx.type == TransactionType.CUSTOMER_RECEIPT || tx.type == TransactionType.INCOME || tx.type == TransactionType.PRODUCT_SALE
-                    "مدفوعات" -> tx.type == TransactionType.SUPPLIER_PAYMENT || tx.type == TransactionType.EXPENSE || tx.type == TransactionType.PRODUCT_PURCHASE
-                    "ديون" -> tx.type == TransactionType.CUSTOMER_NEW_DEBIT || tx.type == TransactionType.SUPPLIER_NEW_CREDIT
-                    "مصروفات" -> tx.type == TransactionType.EXPENSE
-                    "تحويلات" -> tx.type == TransactionType.TRANSFER
+                    "SALES" -> tx.type == TransactionType.PRODUCT_SALE
+                    "PURCHASES" -> tx.type == TransactionType.PRODUCT_PURCHASE
+                    "RECEIPTS" -> tx.type == TransactionType.CUSTOMER_RECEIPT || tx.type == TransactionType.INCOME || tx.type == TransactionType.PRODUCT_SALE
+                    "PAYMENTS" -> tx.type == TransactionType.SUPPLIER_PAYMENT || tx.type == TransactionType.EXPENSE || tx.type == TransactionType.PRODUCT_PURCHASE
+                    "DEBTS" -> tx.type == TransactionType.CUSTOMER_NEW_DEBIT || tx.type == TransactionType.SUPPLIER_NEW_CREDIT
+                    "EXPENSES" -> tx.type == TransactionType.EXPENSE
+                    "TRANSFERS" -> tx.type == TransactionType.TRANSFER
                     else -> true
                 }
             }
+        }
+
+        if (withReferenceOnly) {
+            list = list.filter { it.referenceNumber.isNotBlank() }
         }
 
         if (filterMinAmount != null) {
@@ -176,7 +200,7 @@ fun TransactionsScreen(viewModel: AccountingViewModel) {
                 contentColor = Color.White,
                 modifier = Modifier.testTag("add_transaction_fab")
             ) {
-                Icon(Icons.Default.Add, contentDescription = "عملية جديدة")
+                Icon(Icons.Default.Add, contentDescription = AppStrings.tr(isEnglish, "عملية جديدة", "New Transaction"))
             }
         }
     ) { padding ->
@@ -188,12 +212,12 @@ fun TransactionsScreen(viewModel: AccountingViewModel) {
             ModernSegmentedTabBar(
                 tabs = listOf(
                     SegmentedTabItem(
-                        title = "الحركات والعمليات",
+                        title = AppStrings.tr(isEnglish, "الحركات والعمليات", "Transactions"),
                         icon = Icons.AutoMirrored.Filled.ReceiptLong,
                         badgeCount = transactions.size
                     ),
                     SegmentedTabItem(
-                        title = "دفتر اليومية المزدوج",
+                        title = AppStrings.tr(isEnglish, "دفتر اليومية المزدوج", "Double-Entry Journal"),
                         icon = Icons.Default.MenuBook
                     )
                 ),
@@ -221,7 +245,7 @@ fun TransactionsScreen(viewModel: AccountingViewModel) {
                     ModernSearchFilterBar(
                         query = searchQuery,
                         onQueryChange = { searchQuery = it },
-                        placeholder = "بحث ذكي (كلمة، تاريخ، مبلغ > 500، شخص)...",
+                        placeholder = AppStrings.tr(isEnglish, "بحث ذكي (كلمة، رقم مرجع، تاريخ، مبلغ > 500، شخص)...", "Smart search (keyword, ref #, date, > 500, party)..."),
                         searchTestTag = "intelligent_search_input",
                         onVoiceClick = { showVoiceDialog = true },
                         showFilterButton = true,
@@ -242,22 +266,17 @@ fun TransactionsScreen(viewModel: AccountingViewModel) {
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    text = "استعلامات ذكية سريعة",
+                                    text = AppStrings.tr(isEnglish, "استعلامات ذكية سريعة", "Quick Smart Queries"),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    val smartQueries = listOf(
-                                        "> 500 $currencySymbol",
-                                        "اليوم",
-                                        "أمس",
-                                        "هذا الأسبوع",
-                                        "هذا الشهر",
-                                        "بنزين",
-                                        "مقبوضات",
-                                        "مصروف"
-                                    )
+                                    val smartQueries = if (isEnglish) {
+                                        listOf("> 500 $currencySymbol", "today", "yesterday", "this week", "this month", "receipts", "expense", "ref:")
+                                    } else {
+                                        listOf("> 500 $currencySymbol", "اليوم", "أمس", "هذا الأسبوع", "هذا الشهر", "مقبوضات", "مصروف", "مرجع")
+                                    }
                                     items(smartQueries) { queryExample ->
                                         AssistChip(
                                             onClick = { searchQuery = queryExample },
@@ -267,18 +286,25 @@ fun TransactionsScreen(viewModel: AccountingViewModel) {
                                 }
 
                                 Text(
-                                    text = "نوع الحركة",
+                                    text = AppStrings.tr(isEnglish, "نوع الحركة", "Transaction Type"),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    val filters = listOf("الكل", "مبيعات", "مشتريات", "مقبوضات", "مدفوعات", "ديون", "مصروفات", "تحويلات")
-                                    items(filters) { filter ->
+                                    items(categoryOptions) { (key, label) ->
                                         FilterChip(
-                                            selected = selectedCategoryFilter == filter,
-                                            onClick = { selectedCategoryFilter = filter },
-                                            label = { Text(filter, fontSize = 11.sp) }
+                                            selected = selectedCategoryFilter == key,
+                                            onClick = { selectedCategoryFilter = key },
+                                            label = { Text(label, fontSize = 11.sp) }
+                                        )
+                                    }
+                                    item {
+                                        FilterChip(
+                                            selected = withReferenceOnly,
+                                            onClick = { withReferenceOnly = !withReferenceOnly },
+                                            label = { Text(AppStrings.tr(isEnglish, "فقط برقم مرجع", "With Paper Ref Only"), fontSize = 11.sp) },
+                                            modifier = Modifier.testTag("transactions_with_ref_filter")
                                         )
                                     }
                                 }
@@ -296,7 +322,11 @@ fun TransactionsScreen(viewModel: AccountingViewModel) {
                                         Icon(Icons.Default.FilterList, contentDescription = null, modifier = Modifier.size(15.dp))
                                         Spacer(modifier = Modifier.width(5.dp))
                                         Text(
-                                            text = if (filterMinAmount != null || filterMaxAmount != null) "نطاق المبلغ (مفعّل)" else "تصفية متقدمة بالمبلغ",
+                                            text = if (filterMinAmount != null || filterMaxAmount != null) {
+                                                AppStrings.tr(isEnglish, "نطاق المبلغ (مفعّل)", "Amount Range (Active)")
+                                            } else {
+                                                AppStrings.tr(isEnglish, "تصفية متقدمة بالمبلغ", "Advanced Amount Filter")
+                                            },
                                             fontSize = 11.5.sp
                                         )
                                     }
@@ -305,7 +335,8 @@ fun TransactionsScreen(viewModel: AccountingViewModel) {
                                         TextButton(
                                             onClick = {
                                                 searchQuery = ""
-                                                selectedCategoryFilter = "الكل"
+                                                selectedCategoryFilter = "ALL"
+                                                withReferenceOnly = false
                                                 filterMinAmount = null
                                                 filterMaxAmount = null
                                                 filterDatePreset = "ALL"
@@ -313,7 +344,7 @@ fun TransactionsScreen(viewModel: AccountingViewModel) {
                                         ) {
                                             Icon(Icons.Default.Clear, contentDescription = null, modifier = Modifier.size(14.dp))
                                             Spacer(modifier = Modifier.width(4.dp))
-                                            Text("مسح الكل", fontSize = 11.5.sp)
+                                            Text(AppStrings.tr(isEnglish, "مسح الكل", "Clear All"), fontSize = 11.5.sp)
                                         }
                                     }
                                 }
@@ -328,7 +359,7 @@ fun TransactionsScreen(viewModel: AccountingViewModel) {
                             shape = RoundedCornerShape(10.dp)
                         ) {
                             Text(
-                                text = "🔍 تحليل البحث: ${searchSummary.matchedCriteriaDescription}",
+                                text = "${AppStrings.tr(isEnglish, "🔍 تحليل البحث:", "🔍 Search criteria:")} ${searchSummary.matchedCriteriaDescription}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 fontWeight = FontWeight.Medium,
@@ -340,6 +371,7 @@ fun TransactionsScreen(viewModel: AccountingViewModel) {
                     }
 
                     // Slim Single-Line Results Metrics & Export Bar
+                    val selectedCategoryLabel = categoryOptions.firstOrNull { it.first == selectedCategoryFilter }?.second ?: selectedCategoryFilter
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                         shape = RoundedCornerShape(12.dp),
@@ -359,7 +391,7 @@ fun TransactionsScreen(viewModel: AccountingViewModel) {
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Text(
-                                    text = "${searchSummary.count} حركة",
+                                    text = "${searchSummary.count} ${AppStrings.tr(isEnglish, "حركة", "entries")}",
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.5.sp
                                 )
@@ -386,26 +418,28 @@ fun TransactionsScreen(viewModel: AccountingViewModel) {
                                     onClick = {
                                         val file = ExcelExportHelper.exportCustomReportToExcel(
                                             context = context,
-                                            reportTitle = if (searchQuery.isNotBlank()) "بحث_$searchQuery" else "العمليات_المالية",
-                                            dateRangeText = "حسب البحث والفلترة",
-                                            accountsText = "كافة الحسابات المطابقة",
-                                            typesText = selectedCategoryFilter,
+                                            reportTitle = if (searchQuery.isNotBlank()) "${AppStrings.tr(isEnglish, "بحث", "Search")}_$searchQuery" else AppStrings.tr(isEnglish, "العمليات_المالية", "Financial_Transactions"),
+                                            dateRangeText = AppStrings.tr(isEnglish, "حسب البحث والفلترة", "By Search & Filter"),
+                                            accountsText = AppStrings.tr(isEnglish, "كافة الحسابات المطابقة", "All Matching Accounts"),
+                                            typesText = selectedCategoryLabel,
                                             transactions = searchSummary.transactions,
                                             parties = partyMap,
                                             cashBoxes = boxMap,
                                             totalInflow = searchSummary.totalInflow,
                                             totalOutflow = searchSummary.totalOutflow,
-                                            netBalance = searchSummary.netBalance
+                                            netBalance = searchSummary.netBalance,
+                                            currencySymbol = currencySymbol,
+                                            isEnglish = isEnglish
                                         )
                                         if (file != null) {
                                             ExcelExportHelper.shareFile(context, file)
                                         } else {
-                                            Toast.makeText(context, "فشل إنشاء ملف إكسل", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, AppStrings.tr(isEnglish, "فشل إنشاء ملف إكسل", "Failed to create Excel file"), Toast.LENGTH_SHORT).show()
                                         }
                                     },
                                     modifier = Modifier.size(34.dp)
                                 ) {
-                                    Icon(Icons.Default.TableChart, contentDescription = "تصدير نتائج البحث إكسل", tint = Color(0xFF107C41), modifier = Modifier.size(19.dp))
+                                    Icon(Icons.Default.TableChart, contentDescription = AppStrings.tr(isEnglish, "تصدير نتائج البحث إكسل", "Export Search Results Excel"), tint = Color(0xFF107C41), modifier = Modifier.size(19.dp))
                                 }
 
                                 IconButton(
@@ -413,22 +447,24 @@ fun TransactionsScreen(viewModel: AccountingViewModel) {
                                         if (activity != null) {
                                             PdfExportHelper.printCustomReport(
                                                 activity = activity,
-                                                reportTitle = if (searchQuery.isNotBlank()) "نتائج البحث: $searchQuery" else "كشف العمليات المالية",
-                                                dateRangeText = "حسب معايير البحث",
-                                                accountsText = "الحسابات المطابقة",
-                                                typesText = selectedCategoryFilter,
+                                                reportTitle = if (searchQuery.isNotBlank()) "${AppStrings.tr(isEnglish, "نتائج البحث:", "Search Results:")} $searchQuery" else AppStrings.tr(isEnglish, "كشف العمليات المالية", "Financial Transactions Ledger"),
+                                                dateRangeText = AppStrings.tr(isEnglish, "حسب معايير البحث", "Per Search Criteria"),
+                                                accountsText = AppStrings.tr(isEnglish, "الحسابات المطابقة", "Matching Accounts"),
+                                                typesText = selectedCategoryLabel,
                                                 transactions = searchSummary.transactions,
                                                 parties = partyMap,
                                                 cashBoxes = boxMap,
                                                 totalInflow = searchSummary.totalInflow,
                                                 totalOutflow = searchSummary.totalOutflow,
-                                                netBalance = searchSummary.netBalance
+                                                netBalance = searchSummary.netBalance,
+                                                currencySymbol = currencySymbol,
+                                                isEnglish = isEnglish
                                             )
                                         }
                                     },
                                     modifier = Modifier.size(34.dp)
                                 ) {
-                                    Icon(Icons.Default.PictureAsPdf, contentDescription = "طباعة نتائج البحث PDF", tint = Color(0xFFD32F2F), modifier = Modifier.size(19.dp))
+                                    Icon(Icons.Default.PictureAsPdf, contentDescription = AppStrings.tr(isEnglish, "طباعة نتائج البحث PDF", "Print Search Results PDF"), tint = Color(0xFFD32F2F), modifier = Modifier.size(19.dp))
                                 }
                             }
                         }
@@ -458,10 +494,10 @@ fun TransactionsScreen(viewModel: AccountingViewModel) {
                                             .padding(24.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
-                                        Text("لا توجد حركات مالية مطابقة للبحث", fontWeight = FontWeight.Bold)
+                                        Text(AppStrings.tr(isEnglish, "لا توجد حركات مالية مطابقة للبحث", "No matching transactions found"), fontWeight = FontWeight.Bold)
                                         Spacer(modifier = Modifier.height(6.dp))
                                         Text(
-                                            "جرّب البحث بكلمة أخرى، أو مسح الفلاتر، أو التحدث بالصوت",
+                                            AppStrings.tr(isEnglish, "جرّب البحث بكلمة أخرى، أو مسح الفلاتر، أو التحدث بالصوت", "Try another keyword, clear filters, or use voice input"),
                                             fontSize = 12.sp,
                                             color = MaterialTheme.colorScheme.outline
                                         )
@@ -470,12 +506,13 @@ fun TransactionsScreen(viewModel: AccountingViewModel) {
                                             OutlinedButton(
                                                 onClick = {
                                                     searchQuery = ""
-                                                    selectedCategoryFilter = "الكل"
+                                                    selectedCategoryFilter = "ALL"
+                                                    withReferenceOnly = false
                                                     filterMinAmount = null
                                                     filterMaxAmount = null
                                                 }
                                             ) {
-                                                Text("إعادة ضبط معايير البحث")
+                                                Text(AppStrings.tr(isEnglish, "إعادة ضبط معايير البحث", "Reset Search Criteria"))
                                             }
                                         }
                                     }
@@ -528,7 +565,7 @@ fun TransactionsScreen(viewModel: AccountingViewModel) {
             currencies = currencies,
             defaultCurrencySymbol = currencySymbol,
             onDismiss = { showAddDialog = false },
-            onConfirm = { type, amount, cashBoxId, partyId, description, targetCashBoxId, cat, curr ->
+            onConfirm = { type, amount, cashBoxId, partyId, description, targetCashBoxId, cat, curr, ref ->
                 viewModel.recordDirectTransaction(
                     type = type,
                     amount = amount,
@@ -537,7 +574,8 @@ fun TransactionsScreen(viewModel: AccountingViewModel) {
                     description = description,
                     targetCashBoxId = targetCashBoxId,
                     category = cat,
-                    currency = curr
+                    currency = curr,
+                    referenceNumber = ref
                 )
                 showAddDialog = false
             }

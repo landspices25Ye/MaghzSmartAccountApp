@@ -40,6 +40,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.theme.MoneyDebtBlue
 import com.example.ui.theme.MoneyExpenseRed
 import com.example.ui.theme.MoneyGold
@@ -64,6 +66,7 @@ fun DashboardSummaryCards(
     onNavigateToWarehouses: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val isEnglish = LocalIsEnglish.current
     val formatter = remember { DecimalFormat("#,##0.##") }
 
     Column(
@@ -105,7 +108,7 @@ fun DashboardSummaryCards(
                         }
                         Spacer(modifier = Modifier.size(10.dp))
                         Text(
-                            text = "صافي الثروة ورأس المال",
+                            text = AppStrings.tr(isEnglish, "صافي الثروة ورأس المال", "Net Worth & Equity"),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
@@ -122,7 +125,11 @@ fun DashboardSummaryCards(
                     )
 
                     Text(
-                        text = "= النقدية المتوفرة + ديون العملاء - ديون الموردين",
+                        text = AppStrings.tr(
+                            isEnglish,
+                            "= النقدية المتوفرة + ديون العملاء - ديون الموردين",
+                            "= Available Cash + Receivables - Payables"
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -133,7 +140,7 @@ fun DashboardSummaryCards(
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Text(
-                        text = if (summary.netWorth >= 0) "إيجابي" else "عجز",
+                        text = if (summary.netWorth >= 0) AppStrings.tr(isEnglish, "إيجابي", "Positive") else AppStrings.tr(isEnglish, "عجز", "Deficit"),
                         color = if (summary.netWorth >= 0) PrimaryGreen else MoneyExpenseRed,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp,
@@ -149,7 +156,7 @@ fun DashboardSummaryCards(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             SummaryItemCard(
-                title = "النقدية بالصناديق",
+                title = AppStrings.tr(isEnglish, "النقدية بالصناديق", "Cash in Boxes"),
                 amount = summary.totalCash,
                 currencySymbol = summary.currencySymbol,
                 icon = Icons.Default.AccountBalanceWallet,
@@ -160,7 +167,7 @@ fun DashboardSummaryCards(
             )
 
             SummaryItemCard(
-                title = "ما لي عند العملاء",
+                title = AppStrings.tr(isEnglish, "ما لي عند العملاء", "Receivables"),
                 amount = summary.owedToMe,
                 currencySymbol = summary.currencySymbol,
                 icon = Icons.AutoMirrored.Filled.TrendingUp,
@@ -177,7 +184,7 @@ fun DashboardSummaryCards(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             SummaryItemCard(
-                title = "ما علي للموردين",
+                title = AppStrings.tr(isEnglish, "ما علي للموردين", "Payables"),
                 amount = summary.owedByMe,
                 currencySymbol = summary.currencySymbol,
                 icon = Icons.AutoMirrored.Filled.TrendingDown,
@@ -190,7 +197,7 @@ fun DashboardSummaryCards(
             // Liquidity Coverage Ratio or Total Assets
             val totalAssets = summary.totalCash + summary.owedToMe
             SummaryItemCard(
-                title = "إجمالي الأصول",
+                title = AppStrings.tr(isEnglish, "إجمالي الأصول", "Total Assets"),
                 amount = totalAssets,
                 currencySymbol = summary.currencySymbol,
                 icon = Icons.Default.Payments,
@@ -207,7 +214,11 @@ fun DashboardSummaryCards(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             SummaryItemCard(
-                title = "إجمالي المبيعات (ربح: ${formatter.format(totalSalesGrossProfit)})",
+                title = AppStrings.tr(
+                    isEnglish,
+                    "إجمالي المبيعات (ربح: ${formatter.format(totalSalesGrossProfit)})",
+                    "Total Sales (Profit: ${formatter.format(totalSalesGrossProfit)})"
+                ),
                 amount = totalSalesRevenue,
                 currencySymbol = summary.currencySymbol,
                 icon = Icons.Default.ShoppingBag,
@@ -218,7 +229,7 @@ fun DashboardSummaryCards(
             )
 
             SummaryItemCard(
-                title = "إجمالي المشتريات",
+                title = AppStrings.tr(isEnglish, "إجمالي المشتريات", "Total Purchases"),
                 amount = totalPurchasesAmount,
                 currencySymbol = summary.currencySymbol,
                 icon = Icons.Default.LocalShipping,
@@ -231,7 +242,11 @@ fun DashboardSummaryCards(
 
         // Warehouses & Stock Valuation Card
         SummaryItemCard(
-            title = "المخازن ($warehousesCount مخزن • $productsCount صنف)",
+            title = AppStrings.tr(
+                isEnglish,
+                "المخازن ($warehousesCount مخزن • $productsCount صنف)",
+                "Warehouses ($warehousesCount sites • $productsCount items)"
+            ),
             amount = totalInventoryCostValue,
             currencySymbol = summary.currencySymbol,
             icon = Icons.Default.Inventory2,
@@ -254,6 +269,7 @@ private fun SummaryItemCard(
     tag: String,
     modifier: Modifier = Modifier
 ) {
+    val isEnglish = LocalIsEnglish.current
     val formatter = remember { DecimalFormat("#,##0.##") }
 
     Card(
@@ -292,7 +308,7 @@ private fun SummaryItemCard(
                 }
 
                 Text(
-                    text = "عرض",
+                    text = AppStrings.tr(isEnglish, "عرض", "View"),
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.SemiBold

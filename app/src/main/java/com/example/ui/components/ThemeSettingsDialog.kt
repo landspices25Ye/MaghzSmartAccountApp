@@ -46,6 +46,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
+import com.example.localization.displayTitle
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.viewmodel.AccountingViewModel
 
@@ -55,6 +58,7 @@ fun ThemeSettingsDialog(
     onDismiss: () -> Unit
 ) {
     val currentThemeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+    val isEnglish = LocalIsEnglish.current
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -73,13 +77,13 @@ fun ThemeSettingsDialog(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "مظهر التطبيق (Theme)",
+                        text = AppStrings.tr(isEnglish, "مظهر التطبيق (Theme)", "App Appearance (Theme)"),
                         fontWeight = FontWeight.Bold,
                         fontSize = 18.sp
                     )
                 }
-                IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
-                    Icon(Icons.Default.Close, contentDescription = "إغلاق")
+                IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Default.Close, contentDescription = AppStrings.tr(isEnglish, "إغلاق", "Close"))
                 }
             }
         },
@@ -89,7 +93,11 @@ fun ThemeSettingsDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "اختر المظهر المفضل لك لاستخدام التطبيق برؤية مريحة في كافة الأوقات:",
+                    text = AppStrings.tr(
+                        isEnglish,
+                        "اختر المظهر المفضل لك لاستخدام التطبيق برؤية مريحة في كافة الأوقات:",
+                        "Choose your preferred visual theme for comfortable reading anytime:"
+                    ),
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -160,16 +168,28 @@ fun ThemeSettingsDialog(
 
                                 Column {
                                     Text(
-                                        text = "${mode.icon} ${mode.title}",
+                                        text = "${mode.icon} ${mode.displayTitle(isEnglish)}",
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                         fontSize = 14.sp,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
                                         text = when (mode) {
-                                            AppThemeMode.SYSTEM -> "يتغير تلقائياً حسب وضع نظام الهاتف"
-                                            AppThemeMode.LIGHT -> "ألوان زمردية زاهية مع خلفيات بيضاء مريحة"
-                                            AppThemeMode.DARK -> "خلفيات داكنة عميقة (OLED) توفر طاقة البطارية"
+                                            AppThemeMode.SYSTEM -> AppStrings.tr(
+                                                isEnglish,
+                                                "يتغير تلقائياً حسب وضع نظام الهاتف",
+                                                "Automatically switches with your device system mode"
+                                            )
+                                            AppThemeMode.LIGHT -> AppStrings.tr(
+                                                isEnglish,
+                                                "ألوان زمردية زاهية مع خلفيات بيضاء مريحة",
+                                                "Crisp emerald tones with bright readable surfaces"
+                                            )
+                                            AppThemeMode.DARK -> AppStrings.tr(
+                                                isEnglish,
+                                                "خلفيات داكنة عميقة (OLED) توفر طاقة البطارية",
+                                                "Deep dark OLED surfaces for low-light comfort"
+                                            )
                                         },
                                         fontSize = 11.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -194,7 +214,7 @@ fun ThemeSettingsDialog(
                 onClick = onDismiss,
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Text("حفظ وإغلاق")
+                Text(AppStrings.tr(isEnglish, "حفظ وإغلاق", "Save & Close"))
             }
         }
     )

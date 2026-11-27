@@ -8,11 +8,13 @@ import com.example.data.model.MemoryCategory
 import com.example.data.model.Party
 import com.example.data.model.PartyType
 import com.example.data.model.Product
+import com.example.data.model.ReferenceNumberUtils
 import com.example.data.model.TransactionRecord
 import com.example.data.model.TransactionType
 import com.example.data.model.Warehouse
 import com.example.data.model.WarehouseStock
 import com.example.data.repository.AccountingRepository
+import com.example.localization.displayTitle
 import java.text.DecimalFormat
 
 data class AssistantResult(
@@ -51,12 +53,17 @@ class AccountingAssistant(
         isSubCommand: Boolean = false,
         existingProducts: List<Product> = emptyList(),
         existingWarehouses: List<Warehouse> = emptyList(),
-        existingWarehouseStocks: List<WarehouseStock> = emptyList()
+        existingWarehouseStocks: List<WarehouseStock> = emptyList(),
+        isEnglish: Boolean = false
     ): AssistantResult {
         val trimmed = input.trim()
         if (trimmed.isBlank()) {
             return AssistantResult(
-                reply = "لم أسمع أو أقرأ أي عملية. يمكنك التحدث أو كتابة المعاملة مثل: 'بعت 5 قهوة لخالد' أو 'استلمت 500 من محمد'.",
+                reply = if (isEnglish) {
+                    "No command received. Try e.g.: 'Sold 5 coffee to Khalid at 85 ref INV-9' or 'Received 500 from Ahmed ref 105'."
+                } else {
+                    "لم أسمع أو أقرأ أي عملية. يمكنك التحدث أو كتابة المعاملة مثل: 'بعت 5 قهوة لخالد' أو 'استلمت 500 من محمد'."
+                },
                 isSuccess = false,
                 actionType = "ERROR"
             )
@@ -80,7 +87,8 @@ class AccountingAssistant(
                     activeMemories = activeMemories,
                     existingProducts = resolvedProducts,
                     existingWarehouses = resolvedWarehouses,
-                    existingWarehouseStocks = resolvedStocks
+                    existingWarehouseStocks = resolvedStocks,
+                    isEnglish = isEnglish
                 )
             }
         }
@@ -133,7 +141,8 @@ class AccountingAssistant(
             productsWithDetails = productsWithDetails,
             warehousesWithDetails = warehousesWithDetails,
             defaultWarehouseName = defaultWarehouse.name,
-            sessionContextSummary = sessionContext.toPromptSummary()
+            sessionContextSummary = sessionContext.toPromptSummary(),
+            isEnglish = isEnglish
         )
 
         if (!isSubCommand && intent != null && intent.action == "MULTI_COMMAND" && intent.subCommands.isNotEmpty()) {
@@ -147,7 +156,8 @@ class AccountingAssistant(
                 activeMemories = activeMemories,
                 existingProducts = resolvedProducts,
                 existingWarehouses = resolvedWarehouses,
-                existingWarehouseStocks = resolvedStocks
+                existingWarehouseStocks = resolvedStocks,
+                isEnglish = isEnglish
             )
         }
 
@@ -195,7 +205,8 @@ class AccountingAssistant(
             activeMemories = activeMemories,
             existingProducts = resolvedProducts,
             existingWarehouses = resolvedWarehouses,
-            existingWarehouseStocks = resolvedStocks
+            existingWarehouseStocks = resolvedStocks,
+            isEnglish = isEnglish
         )
     }
 
@@ -210,7 +221,8 @@ class AccountingAssistant(
         activeMemories: List<AiMemoryFact> = emptyList(),
         existingProducts: List<Product> = emptyList(),
         existingWarehouses: List<Warehouse> = emptyList(),
-        existingWarehouseStocks: List<WarehouseStock> = emptyList()
+        existingWarehouseStocks: List<WarehouseStock> = emptyList(),
+        isEnglish: Boolean = false
     ): AssistantResult {
         val result = executePreResolvedIntentInternal(
             intent = intent,
@@ -223,7 +235,8 @@ class AccountingAssistant(
             activeMemories = activeMemories,
             existingProducts = existingProducts,
             existingWarehouses = existingWarehouses,
-            existingWarehouseStocks = existingWarehouseStocks
+            existingWarehouseStocks = existingWarehouseStocks,
+            isEnglish = isEnglish
         )
         if (result.isSuccess && result.actionType !in listOf("CHAT", "QUESTION", "ERROR")) {
             sessionContext = SessionContextResolver.updateContext(sessionContext, intent, result.partyName)
@@ -242,7 +255,8 @@ class AccountingAssistant(
         activeMemories: List<AiMemoryFact>,
         existingProducts: List<Product>,
         existingWarehouses: List<Warehouse>,
-        existingWarehouseStocks: List<WarehouseStock>
+        existingWarehouseStocks: List<WarehouseStock>,
+        isEnglish: Boolean = false
     ): AssistantResult {
         val trimmed = rawInput.trim()
         val resolvedProducts = existingProducts.ifEmpty { repository.getAllProductsList() }
@@ -333,7 +347,8 @@ class AccountingAssistant(
                 resolvedWarehouses = resolvedWarehouses,
                 resolvedStocks = resolvedStocks,
                 defaultCurrencySymbol = defaultCurrencySymbol,
-                savedMemoryFact = savedMemoryFact
+                savedMemoryFact = savedMemoryFact,
+                isEnglish = isEnglish
             )
         }
 
@@ -371,7 +386,8 @@ class AccountingAssistant(
                     defaultWarehouse = defaultWarehouse,
                     defaultCurrencySymbol = defaultCurrencySymbol,
                     savedMemoryFact = savedMemoryFact,
-                    fmt = currencyFormat
+                    fmt = currencyFormat,
+                    isEnglish = isEnglish
                 )
             }
             "WAREHOUSE_TRANSFER" -> {
@@ -408,7 +424,8 @@ class AccountingAssistant(
                     resolvedWarehouses = resolvedWarehouses,
                     resolvedStocks = resolvedStocks,
                     defaultCurrencySymbol = defaultCurrencySymbol,
-                    savedMemoryFact = savedMemoryFact
+                    savedMemoryFact = savedMemoryFact,
+                    isEnglish = isEnglish
                 )
             }
         }
@@ -690,7 +707,8 @@ class AccountingAssistant(
                         description = intent.description.ifBlank { "تحويل نقدي من ${srcBox.name} إلى ${dstBox.name}" },
                         currency = defaultCurrencySymbol,
                         timestamp = effectiveTimestamp,
-                        isAiGenerated = true
+                        isAiGenerated = true,
+                        referenceNumber = ReferenceNumberUtils.normalizeReference(intent.referenceNumber)
                     )
                     val txId = repository.recordTransaction(tx)
                     return AssistantResult(
@@ -837,7 +855,8 @@ class AccountingAssistant(
                 resolvedWarehouses = resolvedWarehouses,
                 resolvedStocks = resolvedStocks,
                 defaultCurrencySymbol = defaultCurrencySymbol,
-                savedMemoryFact = savedMemoryFact
+                savedMemoryFact = savedMemoryFact,
+                isEnglish = isEnglish
             )
         }
 
@@ -879,6 +898,7 @@ class AccountingAssistant(
             }
 
             val finalCurrency = intent.currency.ifBlank { defaultCurrencySymbol }
+            val normalizedRef = ReferenceNumberUtils.normalizeReference(intent.referenceNumber)
 
             val tx = TransactionRecord(
                 type = intent.transactionType,
@@ -888,9 +908,10 @@ class AccountingAssistant(
                 partyId = matchedParty?.id,
                 category = finalCategory,
                 currency = finalCurrency,
-                description = intent.description.ifBlank { intent.transactionType.titleAr },
+                description = intent.description.ifBlank { intent.transactionType.displayTitle(isEnglish) },
                 timestamp = effectiveTimestamp,
-                isAiGenerated = true
+                isAiGenerated = true,
+                referenceNumber = normalizedRef
             )
 
             val savedTxId = repository.recordTransaction(tx)
@@ -898,17 +919,28 @@ class AccountingAssistant(
             val baseReply = if (intent.replyMessage.isNotBlank()) {
                 intent.replyMessage
             } else {
-                val catInfo = if (finalCategory.isNotBlank()) " في بند [$finalCategory]" else ""
-                "تم تسجيل عملية ${intent.transactionType.titleAr} بمبلغ ${currencyFormat.format(intent.amount)} $finalCurrency$catInfo في (${chosenBox.name}) بنجاح."
+                if (isEnglish) {
+                    val catInfo = if (finalCategory.isNotBlank()) " [$finalCategory]" else ""
+                    "Recorded ${intent.transactionType.displayTitle(true)} of ${currencyFormat.format(intent.amount)} $finalCurrency$catInfo in (${chosenBox.name})."
+                } else {
+                    val catInfo = if (finalCategory.isNotBlank()) " في بند [$finalCategory]" else ""
+                    "تم تسجيل عملية ${intent.transactionType.titleAr} بمبلغ ${currencyFormat.format(intent.amount)} $finalCurrency$catInfo في (${chosenBox.name}) بنجاح."
+                }
             }
+            val refAppend = if (normalizedRef.isNotBlank()) {
+                if (isEnglish) " • Ref #: $normalizedRef" else " • المرجع: $normalizedRef"
+            } else ""
             val dateAppend = if (intent.transactionDateLabel != null && !baseReply.contains(intent.transactionDateLabel)) {
-                " • التاريخ: ${intent.transactionDateLabel}"
+                if (isEnglish) " • Date: ${intent.transactionDateLabel}" else " • التاريخ: ${intent.transactionDateLabel}"
             } else ""
 
-            val memoryAppend = if (savedMemoryFact != null) "\n💡 (تم حفظ معلومة جديدة في الذاكرة: ${savedMemoryFact.fact})" else ""
+            val memoryAppend = if (savedMemoryFact != null) {
+                if (isEnglish) "\n💡 (Saved to memory: ${savedMemoryFact.fact})"
+                else "\n💡 (تم حفظ معلومة جديدة في الذاكرة: ${savedMemoryFact.fact})"
+            } else ""
 
             return AssistantResult(
-                reply = "✅ $baseReply$dateAppend$memoryAppend",
+                reply = "✅ $baseReply$refAppend$dateAppend$memoryAppend",
                 executedTransaction = tx.copy(id = savedTxId),
                 partyName = matchedParty?.name,
                 isSuccess = true,
@@ -918,7 +950,11 @@ class AccountingAssistant(
         }
 
         // 5. General Chat / Help
-        val defaultHelp = "أهلاً بك! أنا محاسبك الذكي المتطور.\nأفهم حديثك المالي بالنص أو الصوت، وأتذكر تفضيلاتك وقواعدك المالية بدقة. جرب مثلاً: 'استلمت 500 من محمد' أو 'تذكر أن خالد شريكي' أو 'كم رصيدي اليوم؟'."
+        val defaultHelp = if (isEnglish) {
+            "Welcome! I am your Smart AI Accountant.\nTry: 'Received 500 from Ahmed ref 105', 'Sold 5 coffee to Khalid at 85 ref INV-9', or 'Show receipt vouchers sorted by reference'."
+        } else {
+            "أهلاً بك! أنا محاسبك الذكي المتطور.\nأفهم حديثك المالي بالنص أو الصوت، وأتذكر تفضيلاتك وقواعدك المالية بدقة. جرب مثلاً: 'استلمت 500 من محمد مرجع 105' أو 'سندات القبض مرتبة حسب رقم المرجع'."
+        }
         val reply = intent.replyMessage.ifBlank { defaultHelp }
 
         return AssistantResult(
@@ -939,7 +975,8 @@ class AccountingAssistant(
         activeMemories: List<AiMemoryFact>,
         existingProducts: List<Product>,
         existingWarehouses: List<Warehouse>,
-        existingWarehouseStocks: List<WarehouseStock> = emptyList()
+        existingWarehouseStocks: List<WarehouseStock> = emptyList(),
+        isEnglish: Boolean = false
     ): AssistantResult {
         val resolvedProducts = existingProducts.ifEmpty { repository.getAllProductsList() }
         val resolvedWarehouses = existingWarehouses.ifEmpty { repository.getAllWarehousesList() }
@@ -1120,7 +1157,8 @@ class AccountingAssistant(
         resolvedWarehouses: List<Warehouse>,
         resolvedStocks: List<WarehouseStock>,
         defaultCurrencySymbol: String,
-        savedMemoryFact: AiMemoryFact?
+        savedMemoryFact: AiMemoryFact?,
+        isEnglish: Boolean = false
     ): AssistantResult {
         val reportRes = ChatReportEngine.executeReport(
             intent = intent,
@@ -1132,7 +1170,8 @@ class AccountingAssistant(
             existingProducts = resolvedProducts,
             existingWarehouses = resolvedWarehouses,
             existingWarehouseStocks = resolvedStocks,
-            defaultCurrencySymbol = defaultCurrencySymbol
+            defaultCurrencySymbol = defaultCurrencySymbol,
+            isEnglish = isEnglish
         )
         return AssistantResult(
             reply = reportRes.replyText,

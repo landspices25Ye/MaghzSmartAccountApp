@@ -64,18 +64,22 @@ import com.example.data.model.InvoiceType
 import com.example.data.model.Party
 import com.example.data.model.PartyType
 import com.example.data.model.Product
+import com.example.data.model.ReferenceNumberUtils
 import com.example.data.model.Warehouse
 import com.example.data.model.WarehouseStock
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
+import com.example.localization.displayTitle
 import com.example.ui.theme.MoneyDebtBlue
 import com.example.ui.theme.MoneyExpenseRed
 import com.example.ui.theme.MoneyIncomeGreen
 import com.example.ui.theme.PrimaryGreen
 import java.text.DecimalFormat
 
-private enum class InvoicePayMode(val titleAr: String) {
-    CASH("نقدي بالكامل"),
-    CREDIT("آجل على الحساب"),
-    PARTIAL("دفع جزئي")
+private enum class InvoicePayMode(val titleAr: String, val titleEn: String) {
+    CASH("نقدي بالكامل", "Full Cash"),
+    CREDIT("آجل على الحساب", "On Credit"),
+    PARTIAL("دفع جزئي", "Partial Payment")
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -97,9 +101,11 @@ fun CreateInvoiceDialog(
         discount: Double,
         paidAmount: Double?,
         isCash: Boolean,
-        note: String
+        note: String,
+        referenceNumber: String
     ) -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     val isSale = invoiceType == InvoiceType.SALE
     val accentColor = if (isSale) MoneyIncomeGreen else Color(0xFF0284C7)
     val decimalFormat = remember { DecimalFormat("#,##0.##") }
@@ -119,6 +125,7 @@ fun CreateInvoiceDialog(
     var payMode by remember { mutableStateOf(InvoicePayMode.CASH) }
     var discountText by remember { mutableStateOf("0") }
     var paidAmountText by remember { mutableStateOf("") }
+    var referenceNumber by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
 
     // Line builder state
@@ -226,7 +233,7 @@ fun CreateInvoiceDialog(
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = if (isSale) Icons.Default.Receipt else Icons.Default.LocalShipping,
-                                    contentDescription = invoiceType.titleAr,
+                                    contentDescription = invoiceType.displayTitle(isEnglish),
                                     tint = accentColor,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -235,19 +242,23 @@ fun CreateInvoiceDialog(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = if (isSale) "إنشاء فاتورة مبيعات جديدة" else "إنشاء فاتورة مشتريات وتوريد",
+                                text = if (isSale) {
+                                    AppStrings.tr(isEnglish, "إنشاء فاتورة مبيعات جديدة", "Create New Sales Invoice")
+                                } else {
+                                    AppStrings.tr(isEnglish, "إنشاء فاتورة مشتريات وتوريد", "Create New Purchase Invoice")
+                                },
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "متعددة الأصناف • قيود آلية وتحديث المخزن",
+                                text = AppStrings.tr(isEnglish, "متعددة الأصناف • قيود آلية وتحديث المخزن", "Multi-item • Auto ledger & stock update"),
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.outline
                             )
                         }
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "إغلاق")
+                        Icon(Icons.Default.Close, contentDescription = AppStrings.tr(isEnglish, "إغلاق", "Close"))
                     }
                 }
 
@@ -257,12 +268,18 @@ fun CreateInvoiceDialog(
                         expanded = warehouseExpanded,
                         onExpandedChange = { warehouseExpanded = it }
                     ) {
-                        val whName = warehouses.firstOrNull { it.id == selectedWarehouseId }?.name ?: "المخزن الرئيسي"
+                        val whName = warehouses.firstOrNull { it.id == selectedWarehouseId }?.name
+                            ?: AppStrings.tr(isEnglish, "المخزن الرئيسي", "Main Warehouse")
                         OutlinedTextField(
                             value = whName,
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text(if (isSale) "الصرف من مخزن" else "التوريد إلى مخزن") },
+                            label = {
+                                Text(
+                                    if (isSale) AppStrings.tr(isEnglish, "الصرف من مخزن", "Issue from Warehouse")
+                                    else AppStrings.tr(isEnglish, "التوريد إلى مخزن", "Receive into Warehouse")
+                                )
+                            },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = warehouseExpanded) },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -275,8 +292,9 @@ fun CreateInvoiceDialog(
                             onDismissRequest = { warehouseExpanded = false }
                         ) {
                             warehouses.forEach { wh ->
+                                val defStr = AppStrings.tr(isEnglish, " (الافتراضي)", " (Default)")
                                 DropdownMenuItem(
-                                    text = { Text("${wh.name}${if (wh.isDefault) " (الافتراضي)" else ""}") },
+                                    text = { Text("${wh.name}${if (wh.isDefault) defStr else ""}") },
                                     onClick = {
                                         selectedWarehouseId = wh.id
                                         warehouseExpanded = false
@@ -298,14 +316,18 @@ fun CreateInvoiceDialog(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "إضافة أصناف الفاتورة (${addedLines.size} مضاف)",
+                            text = AppStrings.tr(isEnglish, "إضافة أصناف الفاتورة (${addedLines.size} مضاف)", "Invoice Items (${addedLines.size} added)"),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold
                         )
 
                         if (products.isEmpty()) {
                             Text(
-                                text = "لا توجد أصناف مخزنية مسجلة بعد. أضف أصنافاً من تبويب المخازن أو عبر المساعد الذكي.",
+                                text = AppStrings.tr(
+                                    isEnglish,
+                                    "لا توجد أصناف مخزنية مسجلة بعد. أضف أصنافاً من تبويب المخازن أو عبر المساعد الذكي.",
+                                    "No products registered yet. Add items in Stock tab or via AI Assistant."
+                                ),
                                 fontSize = 12.sp,
                                 color = MoneyExpenseRed
                             )
@@ -316,13 +338,13 @@ fun CreateInvoiceDialog(
                             ) {
                                 val currentProd = selectedProduct
                                 val stockLabel = currentProd?.let {
-                                    " (متاح بالمخزن: ${decimalFormat.format(getStockInSelectedWarehouse(it))} ${it.unit})"
+                                    " (${AppStrings.tr(isEnglish, "متاح بالمخزن", "In Stock")}: ${decimalFormat.format(getStockInSelectedWarehouse(it))} ${it.unit})"
                                 } ?: ""
                                 OutlinedTextField(
-                                    value = (currentProd?.name ?: "اختر صنفاً") + stockLabel,
+                                    value = (currentProd?.name ?: AppStrings.tr(isEnglish, "اختر صنفاً", "Select product")) + stockLabel,
                                     onValueChange = {},
                                     readOnly = true,
-                                    label = { Text("الصنف") },
+                                    label = { Text(AppStrings.tr(isEnglish, "الصنف", "Product")) },
                                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = productExpanded) },
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -336,9 +358,10 @@ fun CreateInvoiceDialog(
                                 ) {
                                     products.forEach { prod ->
                                         val qtyInWh = getStockInSelectedWarehouse(prod)
+                                        val availLabel = AppStrings.tr(isEnglish, "متاح", "Avail")
                                         DropdownMenuItem(
                                             text = {
-                                                Text("${prod.name} • متاح: ${decimalFormat.format(qtyInWh)} ${prod.unit} • ${decimalFormat.format(if (isSale) prod.sellingPrice else prod.costPrice)} $currencySymbol")
+                                                Text("${prod.name} • $availLabel: ${decimalFormat.format(qtyInWh)} ${prod.unit} • ${decimalFormat.format(if (isSale) prod.sellingPrice else prod.costPrice)} $currencySymbol")
                                             },
                                             onClick = {
                                                 selectedProduct = prod
@@ -354,10 +377,11 @@ fun CreateInvoiceDialog(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                val defaultUnit = AppStrings.tr(isEnglish, "حبة", "pcs")
                                 OutlinedTextField(
                                     value = lineQtyText,
                                     onValueChange = { lineQtyText = it },
-                                    label = { Text("الكمية (${selectedProduct?.unit ?: "حبة"})") },
+                                    label = { Text("${AppStrings.tr(isEnglish, "الكمية", "Qty")} (${selectedProduct?.unit ?: defaultUnit})") },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                     singleLine = true,
                                     modifier = Modifier
@@ -368,7 +392,12 @@ fun CreateInvoiceDialog(
                                 OutlinedTextField(
                                     value = linePriceText,
                                     onValueChange = { linePriceText = it },
-                                    label = { Text(if (isSale) "سعر البيع" else "تكلفة الوحدة") },
+                                    label = {
+                                        Text(
+                                            if (isSale) AppStrings.tr(isEnglish, "سعر البيع", "Unit Price")
+                                            else AppStrings.tr(isEnglish, "تكلفة الوحدة", "Unit Cost")
+                                        )
+                                    },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                     singleLine = true,
                                     modifier = Modifier
@@ -402,7 +431,7 @@ fun CreateInvoiceDialog(
                             ) {
                                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("إضافة البند للقائمة", fontWeight = FontWeight.Bold)
+                                Text(AppStrings.tr(isEnglish, "إضافة البند للقائمة", "Add Item to List"), fontWeight = FontWeight.Bold)
                             }
                         }
 
@@ -430,7 +459,7 @@ fun CreateInvoiceDialog(
                                         onClick = { addedLines.removeAt(index) },
                                         modifier = Modifier.size(32.dp)
                                     ) {
-                                        Icon(Icons.Default.Delete, contentDescription = "إزالة البند", tint = MoneyExpenseRed, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Default.Delete, contentDescription = AppStrings.tr(isEnglish, "إزالة البند", "Remove item"), tint = MoneyExpenseRed, modifier = Modifier.size(16.dp))
                                     }
                                 }
                             }
@@ -439,7 +468,7 @@ fun CreateInvoiceDialog(
                 }
 
                 // Payment Mode
-                Text("طريقة السداد:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                Text(AppStrings.tr(isEnglish, "طريقة السداد:", "Payment Method:"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -448,7 +477,7 @@ fun CreateInvoiceDialog(
                         FilterChip(
                             selected = payMode == mode,
                             onClick = { payMode = mode },
-                            label = { Text(mode.titleAr, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+                            label = { Text(if (isEnglish) mode.titleEn else mode.titleAr, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
                         )
                     }
                 }
@@ -461,7 +490,7 @@ fun CreateInvoiceDialog(
                     OutlinedTextField(
                         value = discountText,
                         onValueChange = { discountText = it },
-                        label = { Text("الخصم ($currencySymbol)") },
+                        label = { Text("${AppStrings.tr(isEnglish, "الخصم", "Discount")} ($currencySymbol)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier
@@ -473,7 +502,7 @@ fun CreateInvoiceDialog(
                         OutlinedTextField(
                             value = paidAmountText,
                             onValueChange = { paidAmountText = it },
-                            label = { Text("المدفوع الآن ($currencySymbol)") },
+                            label = { Text("${AppStrings.tr(isEnglish, "المدفوع الآن", "Paid Now")} ($currencySymbol)") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                             modifier = Modifier
@@ -490,12 +519,14 @@ fun CreateInvoiceDialog(
                     onExpandedChange = { partyExpanded = it }
                 ) {
                     val partyLabel = if (isSale) {
-                        if (requiresParty) "العميل (مطلوب للآجل/الجزئي) *" else "العميل (اختياري)"
+                        if (requiresParty) AppStrings.tr(isEnglish, "العميل (مطلوب للآجل/الجزئي) *", "Customer (Required for Credit/Partial) *")
+                        else AppStrings.tr(isEnglish, "العميل (اختياري)", "Customer (Optional)")
                     } else {
-                        if (requiresParty) "المورد (مطلوب للآجل/الجزئي) *" else "المورد (اختياري)"
+                        if (requiresParty) AppStrings.tr(isEnglish, "المورد (مطلوب للآجل/الجزئي) *", "Supplier (Required for Credit/Partial) *")
+                        else AppStrings.tr(isEnglish, "المورد (اختياري)", "Supplier (Optional)")
                     }
                     val selectedName = relevantParties.firstOrNull { it.id == selectedPartyId }?.name
-                        ?: if (isSale) "عميل نقدي عام" else "مورد عام"
+                        ?: if (isSale) AppStrings.tr(isEnglish, "عميل نقدي عام", "Walk-in Cash Customer") else AppStrings.tr(isEnglish, "مورد عام", "General Supplier")
 
                     OutlinedTextField(
                         value = selectedName,
@@ -515,7 +546,7 @@ fun CreateInvoiceDialog(
                     ) {
                         if (!requiresParty) {
                             DropdownMenuItem(
-                                text = { Text(if (isSale) "عميل نقدي عام" else "مورد عام") },
+                                text = { Text(if (isSale) AppStrings.tr(isEnglish, "عميل نقدي عام", "Walk-in Cash Customer") else AppStrings.tr(isEnglish, "مورد عام", "General Supplier")) },
                                 onClick = {
                                     selectedPartyId = null
                                     partyExpanded = false
@@ -523,8 +554,9 @@ fun CreateInvoiceDialog(
                             )
                         }
                         relevantParties.forEach { p ->
+                            val balStr = AppStrings.tr(isEnglish, "رصيده", "Bal")
                             DropdownMenuItem(
-                                text = { Text("${p.name} (رصيده: ${decimalFormat.format(p.balance)} $currencySymbol)") },
+                                text = { Text("${p.name} ($balStr: ${decimalFormat.format(p.balance)} $currencySymbol)") },
                                 onClick = {
                                     selectedPartyId = p.id
                                     partyExpanded = false
@@ -540,12 +572,18 @@ fun CreateInvoiceDialog(
                         expanded = boxExpanded,
                         onExpandedChange = { boxExpanded = it }
                     ) {
-                        val boxName = cashBoxes.firstOrNull { it.id == selectedCashBoxId }?.name ?: "الصندوق الرئيسي"
+                        val boxName = cashBoxes.firstOrNull { it.id == selectedCashBoxId }?.name
+                            ?: AppStrings.tr(isEnglish, "الصندوق الرئيسي", "Main Cash Box")
                         OutlinedTextField(
                             value = boxName,
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text(if (isSale) "الصندوق المستلم للنقدية" else "الصندوق الدافع للنقدية") },
+                            label = {
+                                Text(
+                                    if (isSale) AppStrings.tr(isEnglish, "الصندوق المستلم للنقدية", "Receiving Cash Box")
+                                    else AppStrings.tr(isEnglish, "الصندوق الدافع للنقدية", "Paying Cash Box")
+                                )
+                            },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = boxExpanded) },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -569,11 +607,25 @@ fun CreateInvoiceDialog(
                     }
                 }
 
+                // Paper Reference Number
+                OutlinedTextField(
+                    value = referenceNumber,
+                    onValueChange = { referenceNumber = it },
+                    label = { Text(AppStrings.referenceLabel(isEnglish)) },
+                    placeholder = { Text(AppStrings.referencePlaceholder(isEnglish)) },
+                    supportingText = { Text(AppStrings.referenceHelper(isEnglish), fontSize = 10.sp) },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("invoice_reference_number_input"),
+                    shape = RoundedCornerShape(12.dp)
+                )
+
                 // Note
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
-                    label = { Text("ملاحظات الفاتورة") },
+                    label = { Text(AppStrings.tr(isEnglish, "ملاحظات الفاتورة", "Invoice Notes")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
@@ -589,21 +641,42 @@ fun CreateInvoiceDialog(
                         modifier = Modifier.padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        SummaryRow("عدد البنود:", "${effectiveLines.size} بند", accentColor)
-                        SummaryRow("الإجمالي الصافي:", "${decimalFormat.format(netTotal)} $currencySymbol", accentColor, bold = true)
+                        SummaryRow(
+                            AppStrings.tr(isEnglish, "عدد البنود:", "Items Count:"),
+                            AppStrings.tr(isEnglish, "${effectiveLines.size} بند", "${effectiveLines.size} items"),
+                            accentColor
+                        )
+                        SummaryRow(
+                            AppStrings.tr(isEnglish, "الإجمالي الصافي:", "Net Total:"),
+                            "${decimalFormat.format(netTotal)} $currencySymbol",
+                            accentColor,
+                            bold = true
+                        )
                         if (payMode == InvoicePayMode.PARTIAL) {
-                            SummaryRow("المدفوع / المتبقي آجل:", "${decimalFormat.format(paidValue)} / ${decimalFormat.format(remainingValue)} $currencySymbol", MoneyDebtBlue)
+                            SummaryRow(
+                                AppStrings.tr(isEnglish, "المدفوع / المتبقي آجل:", "Paid / Credit Bal.:"),
+                                "${decimalFormat.format(paidValue)} / ${decimalFormat.format(remainingValue)} $currencySymbol",
+                                MoneyDebtBlue
+                            )
                         }
                         if (isSale && effectiveLines.isNotEmpty()) {
                             val profit = netTotal - estimatedCogs
-                            SummaryRow("الربح التقديري (بعد التكلفة):", "${decimalFormat.format(profit)} $currencySymbol", PrimaryGreen)
+                            SummaryRow(
+                                AppStrings.tr(isEnglish, "الربح التقديري (بعد التكلفة):", "Est. Profit (After COGS):"),
+                                "${decimalFormat.format(profit)} $currencySymbol",
+                                PrimaryGreen
+                            )
                         }
                     }
                 }
 
                 if (requiresParty && selectedPartyId == null) {
                     Text(
-                        text = if (isSale) "⚠️ يرجى اختيار العميل لتسجيل المبيعات الآجلة أو الجزئية" else "⚠️ يرجى اختيار المورد لتسجيل المشتريات الآجلة أو الجزئية",
+                        text = if (isSale) {
+                            AppStrings.tr(isEnglish, "⚠️ يرجى اختيار العميل لتسجيل المبيعات الآجلة أو الجزئية", "⚠️ Select a customer for credit or partial sales")
+                        } else {
+                            AppStrings.tr(isEnglish, "⚠️ يرجى اختيار المورد لتسجيل المشتريات الآجلة أو الجزئية", "⚠️ Select a supplier for credit or partial purchases")
+                        },
                         fontSize = 11.sp,
                         color = MoneyExpenseRed
                     )
@@ -619,7 +692,7 @@ fun CreateInvoiceDialog(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text("إلغاء")
+                        Text(AppStrings.tr(isEnglish, "إلغاء", "Cancel"))
                     }
 
                     Button(
@@ -633,7 +706,8 @@ fun CreateInvoiceDialog(
                                     discount,
                                     if (payMode == InvoicePayMode.PARTIAL) paidValue else null,
                                     payMode == InvoicePayMode.CASH,
-                                    note.trim()
+                                    note.trim(),
+                                    ReferenceNumberUtils.normalizeReference(referenceNumber)
                                 )
                                 onDismiss()
                             }
@@ -646,7 +720,7 @@ fun CreateInvoiceDialog(
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Text(
-                            text = if (isSale) "اعتماد فاتورة البيع" else "اعتماد فاتورة الشراء",
+                            text = if (isSale) AppStrings.tr(isEnglish, "اعتماد فاتورة البيع", "Post Sales Invoice") else AppStrings.tr(isEnglish, "اعتماد فاتورة الشراء", "Post Purchase Invoice"),
                             fontWeight = FontWeight.Bold
                         )
                     }

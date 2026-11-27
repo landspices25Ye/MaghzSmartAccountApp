@@ -455,6 +455,7 @@ object BatchCommandsEngine {
         retryFailedOnly: Boolean = false,
         enforceInternalVerification: Boolean = true,
         leaveConflictingUnexecutedForReview: Boolean = false,
+        isEnglish: Boolean = false,
         onProgress: (currentIndex: Int, totalCount: Int, currentItem: BatchCommandItem) -> Unit
     ): BatchExecutionSummary = withContext(Dispatchers.IO) {
         val resultById = items.associateBy { it.id }.toMutableMap()
@@ -533,7 +534,8 @@ object BatchCommandsEngine {
                         activeMemories = activeMemories,
                         existingProducts = currentProducts,
                         existingWarehouses = currentWarehouses,
-                        existingWarehouseStocks = currentStocks
+                        existingWarehouseStocks = currentStocks,
+                        isEnglish = isEnglish
                     )
                 } else {
                     assistant.processUserSpeechOrText(
@@ -547,7 +549,8 @@ object BatchCommandsEngine {
                         isSubCommand = true,
                         existingProducts = currentProducts,
                         existingWarehouses = currentWarehouses,
-                        existingWarehouseStocks = currentStocks
+                        existingWarehouseStocks = currentStocks,
+                        isEnglish = isEnglish
                     )
                 }
 
@@ -636,29 +639,53 @@ object BatchCommandsEngine {
         }
 
         val summaryReport = buildString {
-            appendLine("⚡ تقرير تنفيذ حزمة العمليات:")
-            appendLine("• إجمالي العمليات في الحزمة: ${selectedResults.size} (معالجة الآن: $totalToProcess)")
-            appendLine("• العمليات الناجحة: $successCount")
-            if (unexecutedForReviewCount > 0) {
-                appendLine("• أوامر بقيت بلا تنفيذ للمراجعة: $unexecutedForReviewCount")
-            }
-            if (failedCount > 0) appendLine("• العمليات المتعثرة: $failedCount")
-            if (skippedCount > 0) appendLine("• العمليات المستبعدة: $skippedCount")
-            if (salesTotal > 0) appendLine("• إجمالي فواتير المبيعات: ${decimalFormat.format(salesTotal)} $currencySymbol")
-            if (purchasesTotal > 0) appendLine("• إجمالي فواتير المشتريات: ${decimalFormat.format(purchasesTotal)} $currencySymbol")
-            if (transfersCount > 0) appendLine("• عدد التحويلات المخزنية: $transfersCount")
-            appendLine("• إجمالي المقبوضات والمبيعات: ${decimalFormat.format(totalInflow)} $currencySymbol")
-            appendLine("• إجمالي المدفوعات والمشتريات: ${decimalFormat.format(totalOutflow)} $currencySymbol")
-            if (returnedReviewItems.isNotEmpty()) {
-                appendLine()
-                appendLine("⏸️ أوامر بقيت بلا تنفيذ للمراجعة (تعديل / تجاوز / حذف):")
-                returnedReviewItems.forEachIndexed { idx, rev ->
-                    appendLine("  ${idx + 1}. ${rev.rawText} — ${rev.executionMessage ?: "تحتاج مراجعة"}")
+            if (isEnglish) {
+                appendLine("⚡ Batch Execution Summary:")
+                appendLine("• Selected commands: ${selectedResults.size} (Processed now: $totalToProcess)")
+                appendLine("• Succeeded: $successCount")
+                if (unexecutedForReviewCount > 0) appendLine("• Left unexecuted for review: $unexecutedForReviewCount")
+                if (failedCount > 0) appendLine("• Failed: $failedCount")
+                if (skippedCount > 0) appendLine("• Skipped: $skippedCount")
+                if (salesTotal > 0) appendLine("• Total Sales Invoices: ${decimalFormat.format(salesTotal)} $currencySymbol")
+                if (purchasesTotal > 0) appendLine("• Total Purchase Invoices: ${decimalFormat.format(purchasesTotal)} $currencySymbol")
+                if (transfersCount > 0) appendLine("• Warehouse Transfers: $transfersCount")
+                appendLine("• Total Inflows & Sales: ${decimalFormat.format(totalInflow)} $currencySymbol")
+                appendLine("• Total Outflows & Purchases: ${decimalFormat.format(totalOutflow)} $currencySymbol")
+                if (returnedReviewItems.isNotEmpty()) {
+                    appendLine()
+                    appendLine("⏸️ Items pending review:")
+                    returnedReviewItems.forEachIndexed { idx, rev ->
+                        appendLine("  ${idx + 1}. ${rev.rawText} — ${rev.executionMessage ?: "Needs review"}")
+                    }
                 }
+                appendLine()
+                appendLine("Details:")
+                append(reportBuilder.toString())
+            } else {
+                appendLine("⚡ تقرير تنفيذ حزمة العمليات:")
+                appendLine("• إجمالي العمليات في الحزمة: ${selectedResults.size} (معالجة الآن: $totalToProcess)")
+                appendLine("• العمليات الناجحة: $successCount")
+                if (unexecutedForReviewCount > 0) {
+                    appendLine("• أوامر بقيت بلا تنفيذ للمراجعة: $unexecutedForReviewCount")
+                }
+                if (failedCount > 0) appendLine("• العمليات المتعثرة: $failedCount")
+                if (skippedCount > 0) appendLine("• العمليات المستبعدة: $skippedCount")
+                if (salesTotal > 0) appendLine("• إجمالي فواتير المبيعات: ${decimalFormat.format(salesTotal)} $currencySymbol")
+                if (purchasesTotal > 0) appendLine("• إجمالي فواتير المشتريات: ${decimalFormat.format(purchasesTotal)} $currencySymbol")
+                if (transfersCount > 0) appendLine("• عدد التحويلات المخزنية: $transfersCount")
+                appendLine("• إجمالي المقبوضات والمبيعات: ${decimalFormat.format(totalInflow)} $currencySymbol")
+                appendLine("• إجمالي المدفوعات والمشتريات: ${decimalFormat.format(totalOutflow)} $currencySymbol")
+                if (returnedReviewItems.isNotEmpty()) {
+                    appendLine()
+                    appendLine("⏸️ أوامر بقيت بلا تنفيذ للمراجعة (تعديل / تجاوز / حذف):")
+                    returnedReviewItems.forEachIndexed { idx, rev ->
+                        appendLine("  ${idx + 1}. ${rev.rawText} — ${rev.executionMessage ?: "تحتاج مراجعة"}")
+                    }
+                }
+                appendLine()
+                appendLine("التفاصيل:")
+                append(reportBuilder.toString())
             }
-            appendLine()
-            appendLine("التفاصيل:")
-            append(reportBuilder.toString())
         }.trimIndent()
 
         BatchExecutionSummary(

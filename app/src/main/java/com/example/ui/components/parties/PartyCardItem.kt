@@ -47,6 +47,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.Party
 import com.example.data.model.PartyType
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.theme.MoneyDebtBlue
 import com.example.ui.theme.MoneyExpenseRed
 import com.example.ui.theme.MoneyIncomeGreen
@@ -64,6 +66,7 @@ fun PartyCardItem(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val isEnglish = LocalIsEnglish.current
     val formatter = remember { DecimalFormat("#,##0.##") }
 
     val isCustomer = party.type == PartyType.CUSTOMER
@@ -74,9 +77,17 @@ fun PartyCardItem(
     }
 
     val statusText = when {
-        party.balance > 0 -> if (isCustomer) "له دين مستحق (لنا عنده)" else "له مستحقات (علينا له)"
-        party.balance < 0 -> if (isCustomer) "دائن لنا (فائض سداد)" else "سدد زيادة لنا"
-        else -> "الحساب خالص (0.00)"
+        party.balance > 0 -> if (isCustomer) {
+            AppStrings.tr(isEnglish, "له دين مستحق (لنا عنده)", "Receivable due from customer")
+        } else {
+            AppStrings.tr(isEnglish, "له مستحقات (علينا له)", "Payable due to supplier")
+        }
+        party.balance < 0 -> if (isCustomer) {
+            AppStrings.tr(isEnglish, "دائن لنا (فائض سداد)", "Credit balance (overpaid)")
+        } else {
+            AppStrings.tr(isEnglish, "سدد زيادة لنا", "Advance / overpayment balance")
+        }
+        else -> AppStrings.tr(isEnglish, "الحساب خالص (0.00)", "Settled account (0.00)")
     }
 
     Card(
@@ -182,14 +193,18 @@ fun PartyCardItem(
                                     val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${party.phone}"))
                                     context.startActivity(dialIntent)
                                 } catch (e: Exception) {
-                                    Toast.makeText(context, "تعذر فتح تطبيق الهاتف", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(
+                                        context,
+                                        AppStrings.tr(isEnglish, "تعذر فتح تطبيق الهاتف", "Could not open phone dialer"),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
                                 }
                             },
                             modifier = Modifier.size(36.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Call,
-                                contentDescription = "اتصال",
+                                contentDescription = AppStrings.tr(isEnglish, "اتصال", "Call"),
                                 tint = PrimaryGreen,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -198,13 +213,13 @@ fun PartyCardItem(
                         // WhatsApp reminder shortcut
                         IconButton(
                             onClick = {
-                                openWhatsApp(context, party, currencySymbol)
+                                openWhatsApp(context, party, currencySymbol, isEnglish)
                             },
                             modifier = Modifier.size(36.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.Chat,
-                                contentDescription = "واتساب",
+                                contentDescription = AppStrings.tr(isEnglish, "واتساب", "WhatsApp"),
                                 tint = Color(0xFF25D366),
                                 modifier = Modifier.size(18.dp)
                             )
@@ -218,7 +233,7 @@ fun PartyCardItem(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ReceiptLong,
-                            contentDescription = "كشف حساب",
+                            contentDescription = AppStrings.tr(isEnglish, "كشف حساب", "Account Statement"),
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp)
                         )
@@ -239,7 +254,11 @@ fun PartyCardItem(
                             shape = RoundedCornerShape(10.dp)
                         ) {
                             Text(
-                                text = if (isCustomer) "تسجيل قبض" else "تسجيل سداد",
+                                text = if (isCustomer) {
+                                    AppStrings.tr(isEnglish, "تسجيل قبض", "Record Receipt")
+                                } else {
+                                    AppStrings.tr(isEnglish, "تسجيل سداد", "Record Payment")
+                                },
                                 color = statusColor,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 11.sp,
@@ -254,7 +273,7 @@ fun PartyCardItem(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Edit,
-                            contentDescription = "تعديل",
+                            contentDescription = AppStrings.tr(isEnglish, "تعديل", "Edit"),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(16.dp)
                         )
@@ -266,7 +285,7 @@ fun PartyCardItem(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Delete,
-                            contentDescription = "حذف",
+                            contentDescription = AppStrings.tr(isEnglish, "حذف", "Delete"),
                             tint = MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(16.dp)
                         )
@@ -277,12 +296,25 @@ fun PartyCardItem(
     }
 }
 
-private fun openWhatsApp(context: Context, party: Party, currencySymbol: String) {
+private fun openWhatsApp(
+    context: Context,
+    party: Party,
+    currencySymbol: String,
+    isEnglish: Boolean
+) {
     val amountFormatted = DecimalFormat("#,##0.##").format(party.balance)
-    val message = if (party.type == PartyType.CUSTOMER) {
-        "السلام عليكم ورحمة الله أخي الكريم ${party.name}،\nنود تذكيركم برصيد الحساب المستحق وقدره $amountFormatted $currencySymbol.\nشاكرين ومقدرين حسن تعاونكم الدائم معنا."
+    val message = if (isEnglish) {
+        if (party.type == PartyType.CUSTOMER) {
+            "Hello ${party.name},\nThis is a friendly reminder regarding your outstanding account balance of $amountFormatted $currencySymbol.\nThank you for your continued business."
+        } else {
+            "Hello ${party.name},\nRegarding our account with you, our records show a payable balance of $amountFormatted $currencySymbol.\nPlease confirm the balance so we can arrange the upcoming payment. Best regards."
+        }
     } else {
-        "السلام عليكم ورحمة الله أخي الكريم ${party.name}،\nبخصوص حسابنا لديكم، مسجل لدينا رصيد مستحق لكم قدره $amountFormatted $currencySymbol.\nنرجو التكرم بمطابقة الرصيد وترتيب دفعة السداد القادمة. مع خالص التقدير."
+        if (party.type == PartyType.CUSTOMER) {
+            "السلام عليكم ورحمة الله أخي الكريم ${party.name}،\nنود تذكيركم برصيد الحساب المستحق وقدره $amountFormatted $currencySymbol.\nشاكرين ومقدرين حسن تعاونكم الدائم معنا."
+        } else {
+            "السلام عليكم ورحمة الله أخي الكريم ${party.name}،\nبخصوص حسابنا لديكم، مسجل لدينا رصيد مستحق لكم قدره $amountFormatted $currencySymbol.\nنرجو التكرم بمطابقة الرصيد وترتيب دفعة السداد القادمة. مع خالص التقدير."
+        }
     }
 
     try {
@@ -291,6 +323,10 @@ private fun openWhatsApp(context: Context, party: Party, currencySymbol: String)
         val intent = Intent(Intent.ACTION_VIEW, uri)
         context.startActivity(intent)
     } catch (e: Exception) {
-        Toast.makeText(context, "تعذر فتح تطبيق واتساب", Toast.LENGTH_SHORT).show()
+        Toast.makeText(
+            context,
+            AppStrings.tr(isEnglish, "تعذر فتح تطبيق واتساب", "Could not open WhatsApp"),
+            Toast.LENGTH_SHORT
+        ).show()
     }
 }

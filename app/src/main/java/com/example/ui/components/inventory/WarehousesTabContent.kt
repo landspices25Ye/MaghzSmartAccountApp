@@ -51,6 +51,9 @@ import com.example.data.model.InventoryMovement
 import com.example.data.model.Product
 import com.example.data.model.Warehouse
 import com.example.data.model.WarehouseStock
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
+import com.example.localization.displayTitle
 import com.example.ui.theme.MoneyExpenseRed
 import com.example.ui.theme.MoneyGold
 import com.example.ui.theme.MoneyIncomeGreen
@@ -76,6 +79,7 @@ fun WarehousesOverviewTab(
     onSelectWarehouseProducts: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isEnglish = LocalIsEnglish.current
     val productMap = remember(products) { products.associateBy { it.id } }
 
     LazyColumn(
@@ -100,7 +104,7 @@ fun WarehousesOverviewTab(
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("إضافة مخزن", fontWeight = FontWeight.Bold)
+                    Text(AppStrings.tr(isEnglish, "إضافة مخزن", "Add Warehouse"), fontWeight = FontWeight.Bold)
                 }
 
                 OutlinedButton(
@@ -113,7 +117,7 @@ fun WarehousesOverviewTab(
                 ) {
                     Icon(Icons.AutoMirrored.Filled.CompareArrows, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("تحويل مخزني", fontWeight = FontWeight.Bold)
+                    Text(AppStrings.tr(isEnglish, "تحويل مخزني", "Stock Transfer"), fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -126,7 +130,10 @@ fun WarehousesOverviewTab(
                         .padding(vertical = 40.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("جاري تهيئة المخزن الرئيسي...", color = MaterialTheme.colorScheme.outline)
+                    Text(
+                        AppStrings.tr(isEnglish, "جاري تهيئة المخزن الرئيسي...", "Initializing main warehouse..."),
+                        color = MaterialTheme.colorScheme.outline
+                    )
                 }
             }
         } else {
@@ -184,7 +191,7 @@ fun WarehousesOverviewTab(
                                                 shape = RoundedCornerShape(6.dp)
                                             ) {
                                                 Text(
-                                                    text = "الافتراضي",
+                                                    text = AppStrings.tr(isEnglish, "الافتراضي", "Default"),
                                                     color = PrimaryGreen,
                                                     fontSize = 10.sp,
                                                     fontWeight = FontWeight.Bold,
@@ -216,15 +223,15 @@ fun WarehousesOverviewTab(
                             Row {
                                 if (!wh.isDefault) {
                                     IconButton(onClick = { onSetDefaultWarehouse(wh.id) }) {
-                                        Icon(Icons.Default.Star, contentDescription = "تعيين كافتراضي", tint = MoneyGold, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Default.Star, contentDescription = AppStrings.tr(isEnglish, "تعيين كافتراضي", "Set as Default"), tint = MoneyGold, modifier = Modifier.size(18.dp))
                                     }
                                 }
                                 IconButton(onClick = { onEditWarehouse(wh) }) {
-                                    Icon(Icons.Default.Edit, contentDescription = "تعديل المخزن", modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Default.Edit, contentDescription = AppStrings.tr(isEnglish, "تعديل المخزن", "Edit Warehouse"), modifier = Modifier.size(18.dp))
                                 }
                                 if (!wh.isDefault) {
                                     IconButton(onClick = { onDeleteWarehouse(wh) }) {
-                                        Icon(Icons.Default.Delete, contentDescription = "حذف المخزن", tint = MoneyExpenseRed, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Default.Delete, contentDescription = AppStrings.tr(isEnglish, "حذف المخزن", "Delete Warehouse"), tint = MoneyExpenseRed, modifier = Modifier.size(18.dp))
                                     }
                                 }
                             }
@@ -240,8 +247,16 @@ fun WarehousesOverviewTab(
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Column(modifier = Modifier.padding(8.dp)) {
-                                    Text("الأصناف المتوفرة", fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
-                                    Text("${stocksInWh.size} صنف (${decimalFormat.format(totalUnits)} وحدة)", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    Text(AppStrings.tr(isEnglish, "الأصناف المتوفرة", "Available Items"), fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
+                                    Text(
+                                        AppStrings.tr(
+                                            isEnglish,
+                                            "${stocksInWh.size} صنف (${decimalFormat.format(totalUnits)} وحدة)",
+                                            "${stocksInWh.size} items (${decimalFormat.format(totalUnits)} units)"
+                                        ),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp
+                                    )
                                 }
                             }
                             Surface(
@@ -250,7 +265,7 @@ fun WarehousesOverviewTab(
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Column(modifier = Modifier.padding(8.dp)) {
-                                    Text("قيمة المخزون بالتكلفة", fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
+                                    Text(AppStrings.tr(isEnglish, "قيمة المخزون بالتكلفة", "Stock Cost Value"), fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
                                     Text("${decimalFormat.format(totalCostVal)} $currencySymbol", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = PrimaryGreen)
                                 }
                             }
@@ -284,7 +299,7 @@ fun WarehousesOverviewTab(
                             horizontalArrangement = Arrangement.End
                         ) {
                             TextButton(onClick = { onSelectWarehouseProducts(wh.id) }) {
-                                Text("عرض أصناف هذا المخزن", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text(AppStrings.tr(isEnglish, "عرض أصناف هذا المخزن", "View Warehouse Items"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -302,7 +317,10 @@ fun WarehouseMovementsTab(
     onOpenTransfer: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val dateFormat = remember { SimpleDateFormat("dd MMM yyyy • hh:mm a", Locale("ar")) }
+    val isEnglish = LocalIsEnglish.current
+    val dateFormat = remember(isEnglish) {
+        SimpleDateFormat("dd MMM yyyy • hh:mm a", if (isEnglish) Locale.ENGLISH else Locale("ar"))
+    }
 
     LazyColumn(
         modifier = modifier
@@ -318,7 +336,7 @@ fun WarehouseMovementsTab(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "سجل الحركات والتحويلات (${movements.size})",
+                    text = AppStrings.tr(isEnglish, "سجل الحركات والتحويلات (${movements.size})", "Movements & Transfers (${movements.size})"),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
                 )
@@ -328,7 +346,7 @@ fun WarehouseMovementsTab(
                 ) {
                     Icon(Icons.AutoMirrored.Filled.CompareArrows, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("تحويل جديد", fontSize = 12.sp)
+                    Text(AppStrings.tr(isEnglish, "تحويل جديد", "New Transfer"), fontSize = 12.sp)
                 }
             }
         }
@@ -342,7 +360,7 @@ fun WarehouseMovementsTab(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "لا توجد حركات مخزنية أو تحويلات مسجلة بعد.",
+                        text = AppStrings.tr(isEnglish, "لا توجد حركات مخزنية أو تحويلات مسجلة بعد.", "No warehouse movements or transfers recorded yet."),
                         color = MaterialTheme.colorScheme.outline
                     )
                 }
@@ -374,7 +392,7 @@ fun WarehouseMovementsTab(
                                 shape = RoundedCornerShape(6.dp)
                             ) {
                                 Text(
-                                    text = mv.type.titleAr,
+                                    text = mv.type.displayTitle(isEnglish),
                                     color = badgeColor,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
@@ -388,7 +406,7 @@ fun WarehouseMovementsTab(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "الكمية: ${if (isAdd) "+" else "-"}${decimalFormat.format(mv.quantity)}",
+                                text = "${AppStrings.tr(isEnglish, "الكمية", "Qty")}: ${if (isAdd) "+" else "-"}${decimalFormat.format(mv.quantity)}",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp,
                                 color = badgeColor
@@ -405,12 +423,17 @@ fun WarehouseMovementsTab(
                         val routeInfo = buildList {
                             if (mv.warehouseName.isNotBlank()) {
                                 if (!mv.targetWarehouseName.isNullOrBlank()) {
-                                    add("${mv.warehouseName} ← ${mv.targetWarehouseName}")
+                                    add(
+                                        if (isEnglish) "${mv.warehouseName} → ${mv.targetWarehouseName}"
+                                        else "${mv.warehouseName} ← ${mv.targetWarehouseName}"
+                                    )
                                 } else {
-                                    add("المخزن: ${mv.warehouseName}")
+                                    add("${AppStrings.tr(isEnglish, "المخزن", "Warehouse")}: ${mv.warehouseName}")
                                 }
                             }
-                            if (!mv.partyName.isNullOrBlank()) add("الطرف: ${mv.partyName}")
+                            if (!mv.partyName.isNullOrBlank()) {
+                                add("${AppStrings.tr(isEnglish, "الطرف", "Party")}: ${mv.partyName}")
+                            }
                             add(dateFormat.format(Date(mv.timestamp)))
                         }.joinToString(" • ")
 

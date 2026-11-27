@@ -83,6 +83,11 @@ import androidx.compose.ui.unit.sp
 import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.material.icons.filled.Language
+import com.example.localization.LocalAppLanguage
+import com.example.localization.LocalIsEnglish
+import com.example.localization.displayNavLabel
+import com.example.localization.displayTitle
 import com.example.data.model.Party
 import com.example.ui.components.AiMemoryDialog
 import com.example.ui.components.AiSettingsDialog
@@ -93,6 +98,7 @@ import com.example.ui.components.CompanyProfileDialog
 import com.example.ui.components.CurrenciesDialog
 import com.example.ui.components.DatabaseBackupDialog
 import com.example.ui.components.ExpenseCategoriesDialog
+import com.example.ui.components.LanguageSettingsDialog
 import com.example.ui.components.ReminderSettingsDialog
 import com.example.ui.components.ThemeSettingsDialog
 import com.example.ui.components.VoiceTransactionDialog
@@ -139,12 +145,16 @@ fun MainAppScreen(
     var showReminderSettingsDialog by remember { mutableStateOf(false) }
     var showBudgetsDialog by remember { mutableStateOf(false) }
     var showThemeDialog by remember { mutableStateOf(false) }
+    var showLanguageDialog by remember { mutableStateOf(false) }
     var showCompanyProfileDialog by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var showLandingShowcase by remember { mutableStateOf(false) }
     var showTopMenu by remember { mutableStateOf(false) }
     var showConflictBatchInspectorDialog by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
+    val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
+    val isEnglish = com.example.localization.LanguagePreferences.isEnglishActive(appLanguage, context)
+    val layoutDir = if (isEnglish) LayoutDirection.Ltr else LayoutDirection.Rtl
     val currentThemeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val feedback by viewModel.operationFeedback.collectAsStateWithLifecycle()
@@ -176,7 +186,11 @@ fun MainAppScreen(
         currentScreen = Screen.DASHBOARD
     }
 
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+    CompositionLocalProvider(
+        LocalAppLanguage provides appLanguage,
+        LocalIsEnglish provides isEnglish,
+        LocalLayoutDirection provides layoutDir
+    ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useNavRail = maxWidth >= 600.dp
 
@@ -187,14 +201,15 @@ fun MainAppScreen(
                         containerColor = MaterialTheme.colorScheme.surface
                     ) {
                         Screen.entries.forEach { screen ->
+                            val navLabel = screen.displayNavLabel(isEnglish)
                             NavigationRailItem(
                                 selected = currentScreen == screen,
                                 onClick = {
                                     currentScreen = screen
                                     selectedPartyForStatement = null
                                 },
-                                icon = { Icon(screen.icon, contentDescription = screen.navLabel) },
-                                label = { Text(screen.navLabel, maxLines = 1, fontSize = 11.sp) },
+                                icon = { Icon(screen.icon, contentDescription = navLabel) },
+                                label = { Text(navLabel, maxLines = 1, fontSize = 11.sp) },
                                 modifier = Modifier.testTag("nav_item_${screen.name.lowercase()}"),
                                 colors = NavigationRailItemDefaults.colors(
                                     selectedIconColor = MaterialTheme.colorScheme.primary,
@@ -232,7 +247,7 @@ fun MainAppScreen(
                                         }
                                         Spacer(modifier = Modifier.width(10.dp))
                                         Text(
-                                            text = currentScreen.title,
+                                            text = currentScreen.displayTitle(isEnglish),
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.Bold
                                         )
@@ -248,7 +263,7 @@ fun MainAppScreen(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Assessment,
-                                            contentDescription = "التقارير",
+                                            contentDescription = if (isEnglish) "Reports" else "التقارير",
                                             tint = if (currentScreen == Screen.FINANCE && financeTab == 3) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
@@ -269,21 +284,21 @@ fun MainAppScreen(
                                             AppThemeMode.DARK -> Icons.Default.DarkMode
                                             AppThemeMode.SYSTEM -> Icons.Default.Palette
                                         }
-                                        Icon(icon, contentDescription = "تغيير المظهر", tint = MaterialTheme.colorScheme.primary)
+                                        Icon(icon, contentDescription = if (isEnglish) "Toggle Theme" else "تغيير المظهر", tint = MaterialTheme.colorScheme.primary)
                                     }
 
                                     IconButton(
                                         onClick = { showVoiceDialog = true },
                                         modifier = Modifier.testTag("topbar_voice_action_button")
                                     ) {
-                                        Icon(Icons.Default.Mic, contentDescription = "تسجيل بالصوت", tint = MaterialTheme.colorScheme.primary)
+                                        Icon(Icons.Default.Mic, contentDescription = if (isEnglish) "Voice Entry" else "تسجيل بالصوت", tint = MaterialTheme.colorScheme.primary)
                                     }
 
                                     IconButton(
                                         onClick = { showTopMenu = true },
                                         modifier = Modifier.testTag("topbar_settings_menu_button")
                                     ) {
-                                        Icon(Icons.Default.MoreVert, contentDescription = "قائمة الإعدادات", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Icon(Icons.Default.MoreVert, contentDescription = if (isEnglish) "Settings Menu" else "قائمة الإعدادات", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
 
                                     DropdownMenu(
@@ -291,58 +306,64 @@ fun MainAppScreen(
                                         onDismissRequest = { showTopMenu = false }
                                     ) {
                                         DropdownMenuItem(
-                                            text = { Text("🎨 مظهر التطبيق (فاتح / داكن / نظام)") },
+                                            text = { Text(if (isEnglish) "🌐 App Language (عربي / EN)" else "🌐 لغة التطبيق (عربي / EN)") },
+                                            onClick = { showTopMenu = false; showLanguageDialog = true },
+                                            leadingIcon = { Icon(Icons.Default.Language, contentDescription = null, tint = PrimaryGreen) },
+                                            modifier = Modifier.testTag("menu_language_settings")
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(if (isEnglish) "🎨 App Theme (Light / Dark / System)" else "🎨 مظهر التطبيق (فاتح / داكن / نظام)") },
                                             onClick = { showTopMenu = false; showThemeDialog = true },
                                             leadingIcon = { Icon(Icons.Default.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("💰 إعدادات العملات والعملة الافتراضية") },
+                                            text = { Text(if (isEnglish) "💰 Currencies & Default Currency" else "💰 إعدادات العملات والعملة الافتراضية") },
                                             onClick = { showTopMenu = false; showCurrenciesDialog = true },
                                             leadingIcon = { Icon(Icons.Default.Payments, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("📂 إعداد بنود المصروفات (التصنيفات)") },
+                                            text = { Text(if (isEnglish) "📂 Expense Categories" else "📂 إعداد بنود المصروفات (التصنيفات)") },
                                             onClick = { showTopMenu = false; showExpenseCategoriesDialog = true },
                                             leadingIcon = { Icon(Icons.Default.Category, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("📊 الميزانيات التقديرية وتنبيهات الإنفاق") },
+                                            text = { Text(if (isEnglish) "📊 Monthly Budgets & Alerts" else "📊 الميزانيات التقديرية وتنبيهات الإنفاق") },
                                             onClick = { showTopMenu = false; showBudgetsDialog = true },
                                             leadingIcon = { Icon(Icons.Default.Assessment, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("💾 النسخ الاحتياطي والتصدير") },
+                                            text = { Text(if (isEnglish) "💾 Backup & Restore" else "💾 النسخ الاحتياطي والتصدير") },
                                             onClick = { showTopMenu = false; showBackupDialog = true },
                                             leadingIcon = { Icon(Icons.Default.Backup, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("⏰ التذكيرات والإشعارات الدورية") },
+                                            text = { Text(if (isEnglish) "⏰ Reminders & Notifications" else "⏰ التذكيرات والإشعارات الدورية") },
                                             onClick = { showTopMenu = false; showReminderSettingsDialog = true },
                                             leadingIcon = { Icon(Icons.Default.NotificationsActive, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("🔐 الأمان وقفل البصمة/الوجه") },
+                                            text = { Text(if (isEnglish) "🔐 Security & Biometric Lock" else "🔐 الأمان وقفل البصمة/الوجه") },
                                             onClick = { showTopMenu = false; showBiometricSettingsDialog = true },
                                             leadingIcon = { Icon(Icons.Default.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("🧠 ذاكرة المحاسب الذكي") },
+                                            text = { Text(if (isEnglish) "🧠 Smart Accountant Memory" else "🧠 ذاكرة المحاسب الذكي") },
                                             onClick = { showTopMenu = false; showAiMemoryDialog = true },
                                             leadingIcon = { Icon(Icons.Default.Psychology, contentDescription = null, tint = PrimaryGreen) }
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("🤖 إعدادات الذكاء الاصطناعي (Gemini)") },
+                                            text = { Text(if (isEnglish) "🤖 AI Settings (Gemini)" else "🤖 إعدادات الذكاء الاصطناعي (Gemini)") },
                                             onClick = { showTopMenu = false; showAiSettingsDialog = true },
                                             leadingIcon = { Icon(Icons.Default.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("🏢 بيانات الشركة والشعار (للتقارير)") },
+                                            text = { Text(if (isEnglish) "🏢 Company Profile & Logo (Reports)" else "🏢 بيانات الشركة والشعار (للتقارير)") },
                                             onClick = { showTopMenu = false; showCompanyProfileDialog = true },
                                             leadingIcon = { Icon(Icons.Default.Business, contentDescription = null, tint = PrimaryGreen) }
                                         )
                                         HorizontalDivider()
                                         DropdownMenuItem(
-                                            text = { Text("✨ صفحة الهبوط التعريفية بالتطبيق") },
+                                            text = { Text(if (isEnglish) "✨ App Overview & Showcase" else "✨ صفحة الهبوط التعريفية بالتطبيق") },
                                             onClick = { showTopMenu = false; showLandingShowcase = true },
                                             leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = PrimaryGreen) }
                                         )
@@ -372,16 +393,17 @@ fun MainAppScreen(
                                     windowInsets = WindowInsets.navigationBars
                                 ) {
                                     Screen.entries.forEach { screen ->
+                                        val navLabel = screen.displayNavLabel(isEnglish)
                                         NavigationBarItem(
                                             selected = currentScreen == screen,
                                             onClick = {
                                                 currentScreen = screen
                                                 selectedPartyForStatement = null
                                             },
-                                            icon = { Icon(screen.icon, contentDescription = screen.navLabel) },
+                                            icon = { Icon(screen.icon, contentDescription = navLabel) },
                                             label = {
                                                 Text(
-                                                    text = screen.navLabel,
+                                                    text = navLabel,
                                                     maxLines = 1,
                                                     fontSize = 11.sp,
                                                     fontWeight = if (currentScreen == screen) FontWeight.Bold else FontWeight.Normal
@@ -491,6 +513,9 @@ fun MainAppScreen(
                         }
                         if (showThemeDialog) {
                             ThemeSettingsDialog(viewModel = viewModel, onDismiss = { showThemeDialog = false })
+                        }
+                        if (showLanguageDialog) {
+                            LanguageSettingsDialog(viewModel = viewModel, onDismiss = { showLanguageDialog = false })
                         }
                         if (showCompanyProfileDialog) {
                             CompanyProfileDialog(viewModel = viewModel, onDismiss = { showCompanyProfileDialog = false })

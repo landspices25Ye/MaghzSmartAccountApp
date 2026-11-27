@@ -62,6 +62,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.security.BiometricAuthManager
 import com.example.security.BiometricStatus
 
@@ -70,6 +72,7 @@ fun BiometricLockScreen(
     onUnlocked: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isEnglish = LocalIsEnglish.current
     val context = LocalContext.current
     val activity = context as? FragmentActivity
 
@@ -90,7 +93,7 @@ fun BiometricLockScreen(
 
     fun triggerAuth() {
         if (activity == null) {
-            statusMessage = "تعذر الوصول لنشاط النظام للمصادقة"
+            statusMessage = AppStrings.tr(isEnglish, "تعذر الوصول لنشاط النظام للمصادقة", "Unable to access system activity for authentication")
             isError = true
             return
         }
@@ -99,42 +102,50 @@ fun BiometricLockScreen(
 
         when (biometricStatus) {
             BiometricStatus.AVAILABLE -> {
-                statusMessage = "جاري التحقق من البصمة أو الوجه..."
+                statusMessage = AppStrings.tr(isEnglish, "جاري التحقق من البصمة أو الوجه...", "Verifying fingerprint or face...")
                 isError = false
                 BiometricAuthManager.authenticate(
                     activity = activity,
-                    title = "فتح المحاسب الذكي",
-                    subtitle = "تحقق من هويتك بواسطة بصمة الإصبع أو الوجه لحماية دفتر الحسابات",
-                    negativeButtonText = "إلغاء",
+                    title = AppStrings.tr(isEnglish, "فتح المحاسب الذكي", "Unlock Smart Accountant"),
+                    subtitle = AppStrings.tr(
+                        isEnglish,
+                        "تحقق من هويتك بواسطة بصمة الإصبع أو الوجه لحماية دفتر الحسابات",
+                        "Verify your identity with fingerprint or face to protect your ledger"
+                    ),
+                    negativeButtonText = AppStrings.tr(isEnglish, "إلغاء", "Cancel"),
                     useDeviceCredentialFallback = true,
                     onSuccess = {
-                        statusMessage = "تم التحقق بنجاح! جاري فتح الدفاتر..."
+                        statusMessage = AppStrings.tr(isEnglish, "تم التحقق بنجاح! جاري فتح الدفاتر...", "Verified! Opening your books...")
                         isError = false
                         onUnlocked()
                     },
                     onError = { errorCode, errString ->
                         isError = true
-                        statusMessage = "فشلت المصادقة ($errorCode): $errString"
+                        statusMessage = AppStrings.tr(isEnglish, "فشلت المصادقة ($errorCode): $errString", "Authentication failed ($errorCode): $errString")
                     },
                     onFailed = {
                         isError = true
-                        statusMessage = "لم يتم التعرف على البصمة! حاول مرة أخرى"
+                        statusMessage = AppStrings.tr(isEnglish, "لم يتم التعرف على البصمة! حاول مرة أخرى", "Biometric not recognized! Try again")
                     }
                 )
             }
             BiometricStatus.NONE_ENROLLED -> {
-                statusMessage = "لا يوجد بصمة مسجلة في جهازك. اضغط أدناه لاستخدام رمز PIN أو تجاوز الأمان"
+                statusMessage = AppStrings.tr(
+                    isEnglish,
+                    "لا يوجد بصمة مسجلة في جهازك. اضغط أدناه لاستخدام رمز PIN أو تجاوز الأمان",
+                    "No biometrics enrolled on this device. Tap below to use PIN or bypass"
+                )
                 isError = true
                 // Try fallback auth with device credentials directly if available
                 if (BiometricAuthManager.canAuthenticateDeviceCredential(context)) {
                     BiometricAuthManager.authenticate(
                         activity = activity,
-                        title = "رمز قفل الجهاز",
-                        subtitle = "أدخل رمز PIN أو كلمة مرور الهاتف للوصول للبيانات",
+                        title = AppStrings.tr(isEnglish, "رمز قفل الجهاز", "Device Lock Code"),
+                        subtitle = AppStrings.tr(isEnglish, "أدخل رمز PIN أو كلمة مرور الهاتف للوصول للبيانات", "Enter your device PIN or password to access data"),
                         useDeviceCredentialFallback = true,
                         onSuccess = { onUnlocked() },
                         onError = { _, err -> statusMessage = err.toString() },
-                        onFailed = { statusMessage = "فشل التحقق من رمز الهاتف" }
+                        onFailed = { statusMessage = AppStrings.tr(isEnglish, "فشل التحقق من رمز الهاتف", "Device credential verification failed") }
                     )
                 }
             }
@@ -143,15 +154,15 @@ fun BiometricLockScreen(
                 if (BiometricAuthManager.canAuthenticateDeviceCredential(context)) {
                     BiometricAuthManager.authenticate(
                         activity = activity,
-                        title = "مصادقة الجهاز",
-                        subtitle = "استخدم رمز قفل الهاتف للفتح",
+                        title = AppStrings.tr(isEnglish, "مصادقة الجهاز", "Device Authentication"),
+                        subtitle = AppStrings.tr(isEnglish, "استخدم رمز قفل الهاتف للفتح", "Use device lock screen to unlock"),
                         useDeviceCredentialFallback = true,
                         onSuccess = { onUnlocked() },
                         onError = { _, err -> statusMessage = err.toString() },
-                        onFailed = { statusMessage = "فشلت المصادقة" }
+                        onFailed = { statusMessage = AppStrings.tr(isEnglish, "فشلت المصادقة", "Authentication failed") }
                     )
                 } else {
-                    statusMessage = biometricStatus.descriptionAr
+                    statusMessage = biometricStatus.displayDescription(isEnglish)
                     isError = true
                 }
             }
@@ -217,7 +228,7 @@ fun BiometricLockScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Shield,
-                        contentDescription = "حماية الأمان",
+                        contentDescription = AppStrings.tr(isEnglish, "حماية الأمان", "Security Shield"),
                         modifier = Modifier.size(52.dp),
                         tint = Color(0xFF10B981)
                     )
@@ -226,7 +237,7 @@ fun BiometricLockScreen(
                 Spacer(modifier = Modifier.height(24.dp))
 
                 Text(
-                    text = "دفتر الحسابات مشفّر ومحمي",
+                    text = AppStrings.tr(isEnglish, "دفتر الحسابات مشفّر ومحمي", "Your Ledger is Encrypted & Locked"),
                     style = MaterialTheme.typography.titleLarge.copy(
                         fontWeight = FontWeight.Bold,
                         fontSize = 22.sp,
@@ -238,7 +249,11 @@ fun BiometricLockScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = "يرجى المصادقة ببصمة الإصبع أو الوجه للوصول إلى بيانات الخزينة والأرصدة المالية",
+                    text = AppStrings.tr(
+                        isEnglish,
+                        "يرجى المصادقة ببصمة الإصبع أو الوجه للوصول إلى بيانات الخزينة والأرصدة المالية",
+                        "Please authenticate with fingerprint or face to access treasury & balances"
+                    ),
                     style = MaterialTheme.typography.bodyMedium.copy(
                         color = Color(0xFF94A3B8),
                         fontSize = 14.sp
@@ -304,7 +319,7 @@ fun BiometricLockScreen(
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = "تأكيد البصمة / الوجه للفتح",
+                            text = AppStrings.tr(isEnglish, "تأكيد البصمة / الوجه للفتح", "Verify Fingerprint / Face to Unlock"),
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 16.sp
@@ -321,12 +336,12 @@ fun BiometricLockScreen(
                         if (activity != null) {
                             BiometricAuthManager.authenticate(
                                 activity = activity,
-                                title = "رمز قفل الهاتف",
-                                subtitle = "أدخل رمز PIN أو النمط لفتح الحسابات",
+                                title = AppStrings.tr(isEnglish, "رمز قفل الهاتف", "Device Lock Code"),
+                                subtitle = AppStrings.tr(isEnglish, "أدخل رمز PIN أو النمط لفتح الحسابات", "Enter PIN or pattern to unlock accounts"),
                                 useDeviceCredentialFallback = true,
                                 onSuccess = { onUnlocked() },
                                 onError = { _, err -> statusMessage = err.toString(); isError = true },
-                                onFailed = { statusMessage = "لم يتم التحقق من الرمز"; isError = true }
+                                onFailed = { statusMessage = AppStrings.tr(isEnglish, "لم يتم التحقق من الرمز", "Code verification failed"); isError = true }
                             )
                         }
                     },
@@ -351,7 +366,7 @@ fun BiometricLockScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "استخدام رمز قفل الهاتف (PIN)",
+                            text = AppStrings.tr(isEnglish, "استخدام رمز قفل الهاتف (PIN)", "Use Device PIN / Passcode"),
                             style = MaterialTheme.typography.bodyMedium.copy(
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 14.sp
@@ -365,14 +380,18 @@ fun BiometricLockScreen(
                     Spacer(modifier = Modifier.height(12.dp))
                     OutlinedButton(
                         onClick = {
-                            Toast.makeText(context, "تم التجاوز مؤقتاً لتعديل إعدادات الأمان", Toast.LENGTH_LONG).show()
+                            Toast.makeText(
+                                context,
+                                AppStrings.tr(isEnglish, "تم التجاوز مؤقتاً لتعديل إعدادات الأمان", "Temporarily bypassed to adjust security settings"),
+                                Toast.LENGTH_LONG
+                            ).show()
                             onUnlocked()
                         },
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFF59E0B))
                     ) {
                         Text(
-                            text = "تجاوز مؤقت (تفعيل الأمان لاحقاً)",
+                            text = AppStrings.tr(isEnglish, "تجاوز مؤقت (تفعيل الأمان لاحقاً)", "Temporary Bypass (Configure Later)"),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium
                         )

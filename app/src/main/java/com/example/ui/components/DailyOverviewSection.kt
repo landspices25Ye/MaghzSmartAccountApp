@@ -48,6 +48,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.TransactionRecord
 import com.example.data.model.TransactionType
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.theme.MoneyExpenseRed
 import com.example.ui.theme.MoneyIncomeGreen
 import com.example.ui.theme.PrimaryGreen
@@ -63,17 +65,19 @@ fun DailyOverviewSection(
     currencySymbol: String = "ر.س",
     modifier: Modifier = Modifier
 ) {
+    val isEnglish = LocalIsEnglish.current
     val currencyFormat = remember { DecimalFormat("#,##0.##") }
     var selectedDaysCount by remember { mutableIntStateOf(7) } // 7, 14, 30 days
     var visualizerMode by remember { mutableStateOf(0) } // 0: Native Compose Recharts style, 1: Recharts Web
     var isExpanded by remember { mutableStateOf(true) }
 
-    val dayLabelFormat = remember { SimpleDateFormat("EE", Locale("ar")) }
-    val fullDateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale("ar")) }
+    val locale = if (isEnglish) Locale.ENGLISH else Locale.forLanguageTag("ar")
+    val dayLabelFormat = remember(isEnglish) { SimpleDateFormat("EE", locale) }
+    val fullDateFormat = remember(isEnglish) { SimpleDateFormat("dd MMM yyyy", locale) }
     val keyDateFormat = remember { SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH) }
 
     // Generate daily points for the last N days
-    val dailyPoints = remember(transactions, selectedDaysCount) {
+    val dailyPoints = remember(transactions, selectedDaysCount, isEnglish) {
         val points = mutableListOf<DailyCashFlowPoint>()
         val cal = Calendar.getInstance()
 
@@ -157,12 +161,12 @@ fun DailyOverviewSection(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "النظرة اليومية للتدفق النقدي (Daily Overview)",
+                            text = AppStrings.tr(isEnglish, "النظرة اليومية للتدفق النقدي", "Daily Cash Flow Overview"),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "مقارنة الدخل والمصروفات اليومية بالرسم البياني",
+                            text = AppStrings.tr(isEnglish, "مقارنة الدخل والمصروفات اليومية بالرسم البياني", "Daily income vs expenses visual breakdown"),
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.outline
                         )
@@ -190,7 +194,11 @@ fun DailyOverviewSection(
                     ) {
                         // Days count chips
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf(7 to "7 أيام", 14 to "14 يوم", 30 to "30 يوم").forEach { (days, label) ->
+                            listOf(
+                                7 to AppStrings.tr(isEnglish, "7 أيام", "7d"),
+                                14 to AppStrings.tr(isEnglish, "14 يوم", "14d"),
+                                30 to AppStrings.tr(isEnglish, "30 يوم", "30d")
+                            ).forEach { (days, label) ->
                                 FilterChip(
                                     selected = selectedDaysCount == days,
                                     onClick = { selectedDaysCount = days },
@@ -204,7 +212,7 @@ fun DailyOverviewSection(
                             FilterChip(
                                 selected = visualizerMode == 0,
                                 onClick = { visualizerMode = 0 },
-                                label = { Text("المخطط", fontSize = 11.sp) },
+                                label = { Text(AppStrings.tr(isEnglish, "المخطط", "Chart"), fontSize = 11.sp) },
                                 leadingIcon = {
                                     Icon(Icons.Default.BarChart, contentDescription = null, modifier = Modifier.size(14.dp))
                                 }
@@ -237,7 +245,7 @@ fun DailyOverviewSection(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.AutoMirrored.Filled.TrendingUp, contentDescription = null, tint = MoneyIncomeGreen, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("إجمالي الدخل", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
+                                    Text(AppStrings.tr(isEnglish, "إجمالي الدخل", "Total Inflow"), fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
                                 }
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
@@ -259,7 +267,7 @@ fun DailyOverviewSection(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.AutoMirrored.Filled.TrendingDown, contentDescription = null, tint = MoneyExpenseRed, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("إجمالي المصروف", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
+                                    Text(AppStrings.tr(isEnglish, "إجمالي المصروف", "Total Outflow"), fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
                                 }
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
@@ -278,7 +286,7 @@ fun DailyOverviewSection(
                             modifier = Modifier.weight(1f)
                         ) {
                             Column(modifier = Modifier.padding(10.dp)) {
-                                Text("صافي التدفق", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
+                                Text(AppStrings.tr(isEnglish, "صافي التدفق", "Net Flow"), fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
                                     text = "${currencyFormat.format(netCashFlow)}",
@@ -303,7 +311,11 @@ fun DailyOverviewSection(
 
                     // Daily Ledger Breakdown Rows
                     Text(
-                        text = "تفصيل الأيام المنصرمة (${dailyPoints.size} أيام)",
+                        text = AppStrings.tr(
+                            isEnglish,
+                            "تفصيل الأيام المنصرمة (${dailyPoints.size} أيام)",
+                            "Recent Daily Breakdown (${dailyPoints.size} days)"
+                        ),
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurface

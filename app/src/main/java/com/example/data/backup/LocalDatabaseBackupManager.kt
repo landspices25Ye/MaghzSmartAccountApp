@@ -148,7 +148,7 @@ object LocalDatabaseBackupManager {
             val wantsEncryption = BackupCryptoManager.isEncryptionEnabled(context)
             val savedPass = BackupCryptoManager.getSavedPassphrase(context)
             val canEncrypt = wantsEncryption && !savedPass.isNullOrBlank()
-            return@withContext performBackup(
+            val backupInfo = performBackup(
                 context = context,
                 repository = repository,
                 isAuto = true,
@@ -157,6 +157,11 @@ object LocalDatabaseBackupManager {
                 passphrase = savedPass,
                 isScheduled = false
             )
+            try {
+                GoogleDriveBackupManager.syncBackupToDriveIfAutoEnabled(context, backupInfo)
+            } catch (_: Exception) {
+            }
+            return@withContext backupInfo
         }
         null
     }

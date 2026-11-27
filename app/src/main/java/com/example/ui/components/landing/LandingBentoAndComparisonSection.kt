@@ -38,6 +38,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.landing.LandingBentoFeature
 import com.example.ui.landing.LandingContentRepository
 import com.example.ui.theme.CairoFontFamily
@@ -45,7 +47,8 @@ import com.example.ui.theme.IbmPlexArabicFontFamily
 
 @Composable
 fun LandingBentoFeaturesSection() {
-    val features = LandingContentRepository.bentoFeatures
+    val isEnglish = LocalIsEnglish.current
+    val features = LandingContentRepository.bentoFeatures(isEnglish)
     val wideFeature = features.firstOrNull { it.isWide }
     val gridFeatures = features.filterNot { it.isWide }
 
@@ -57,9 +60,17 @@ fun LandingBentoFeaturesSection() {
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         LandingSectionHeader(
-            eyebrow = "قدرات متكاملة في تطبيق واحد",
-            title = "كل ما تحتاجه لإدارة مالك وتجارتك باحترافية",
-            subtitle = "صُمم بأحدث تقنيات الذكاء الاصطناعي ومعايير المحاسبة الدقيقة ليمنحك سرعة فائقة ووضوحاً مالياً شاملاً."
+            eyebrow = AppStrings.tr(isEnglish, "قدرات متكاملة في تطبيق واحد", "Complete Capabilities in One App"),
+            title = AppStrings.tr(
+                isEnglish,
+                "كل ما تحتاجه لإدارة مالك وتجارتك باحترافية",
+                "Everything you need to run your finances & trade professionally"
+            ),
+            subtitle = AppStrings.tr(
+                isEnglish,
+                "صُمم بأحدث تقنيات الذكاء الاصطناعي ومعايير المحاسبة الدقيقة ليمنحك سرعة فائقة ووضوحاً مالياً شاملاً.",
+                "Built with modern AI and strict accounting standards for unmatched speed and financial clarity."
+            )
         )
 
         // Wide Spotlight Bento Card (AI + Voice)
@@ -316,6 +327,10 @@ private fun BentoFeatureCard(
 
 @Composable
 fun LandingComparisonSection() {
+    val isEnglish = LocalIsEnglish.current
+    val painPoints = LandingContentRepository.traditionalPainPoints(isEnglish)
+    val wins = LandingContentRepository.smartAccountantWins(isEnglish)
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -323,9 +338,17 @@ fun LandingComparisonSection() {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         LandingSectionHeader(
-            eyebrow = "لماذا محاسبي الذكي؟",
-            title = "الفرق بين الدفاتر التقليدية والمحاسبة الذكية",
-            subtitle = "تخلّص من الفوضى اليدوية والأخطاء المتكررة وانتقل لنظام مالي يعمل لأجلك."
+            eyebrow = AppStrings.tr(isEnglish, "لماذا محاسبي الذكي؟", "Why Smart Accountant?"),
+            title = AppStrings.tr(
+                isEnglish,
+                "الفرق بين الدفاتر التقليدية والمحاسبة الذكية",
+                "Traditional Ledgers vs. Smart Accounting"
+            ),
+            subtitle = AppStrings.tr(
+                isEnglish,
+                "تخلّص من الفوضى اليدوية والأخطاء المتكررة وانتقل لنظام مالي يعمل لأجلك.",
+                "Leave manual clutter and recurring mistakes behind for a financial OS that works for you."
+            )
         )
 
         // Traditional Card
@@ -340,13 +363,17 @@ fun LandingComparisonSection() {
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "قبل: الدفاتر الورقية والجداول المعقدة",
+                    text = AppStrings.tr(
+                        isEnglish,
+                        "قبل: الدفاتر الورقية والجداول المعقدة",
+                        "Before: Paper Books & Cluttered Spreadsheets"
+                    ),
                     fontFamily = CairoFontFamily,
                     fontSize = 14.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color(0xFFFCA5A5)
                 )
-                LandingContentRepository.traditionalPainPoints.forEach { pain ->
+                painPoints.forEach { pain ->
                     Row(verticalAlignment = Alignment.Top) {
                         Icon(
                             imageVector = Icons.Default.Cancel,
@@ -381,13 +408,17 @@ fun LandingComparisonSection() {
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "بعد: تجربة محاسبي الذكي",
+                    text = AppStrings.tr(
+                        isEnglish,
+                        "بعد: تجربة محاسبي الذكي",
+                        "After: The Smart Accountant Experience"
+                    ),
                     fontFamily = CairoFontFamily,
                     fontSize = 14.5.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = LandingPalette.EmeraldBright
                 )
-                LandingContentRepository.smartAccountantWins.forEach { win ->
+                wins.forEach { win ->
                     Row(verticalAlignment = Alignment.Top) {
                         Icon(
                             imageVector = Icons.Default.CheckCircle,

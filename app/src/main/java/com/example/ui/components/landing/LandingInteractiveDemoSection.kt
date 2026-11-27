@@ -50,6 +50,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.landing.LandingContentRepository
 import com.example.ui.landing.LandingDemoScenario
 import com.example.ui.theme.CairoFontFamily
@@ -58,6 +60,9 @@ import com.example.ui.theme.IbmPlexArabicFontFamily
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LandingImpactMetricsSection() {
+    val isEnglish = LocalIsEnglish.current
+    val metrics = LandingContentRepository.impactMetrics(isEnglish)
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -77,7 +82,7 @@ fun LandingImpactMetricsSection() {
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 maxItemsInEachRow = 2
             ) {
-                LandingContentRepository.impactMetrics.forEach { metric ->
+                metrics.forEach { metric ->
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
@@ -115,8 +120,10 @@ fun LandingImpactMetricsSection() {
 fun LandingInteractiveDemoSection(
     onTryInAppClick: () -> Unit
 ) {
-    val scenarios = LandingContentRepository.demoScenarios
-    var selectedScenario by remember { mutableStateOf(scenarios.first()) }
+    val isEnglish = LocalIsEnglish.current
+    val scenarios = LandingContentRepository.demoScenarios(isEnglish)
+    var selectedScenarioId by remember { mutableStateOf(scenarios.first().id) }
+    val selectedScenario = scenarios.firstOrNull { it.id == selectedScenarioId } ?: scenarios.first()
 
     Column(
         modifier = Modifier
@@ -125,9 +132,17 @@ fun LandingInteractiveDemoSection(
             .testTag("landing_interactive_demo_section")
     ) {
         LandingSectionHeader(
-            eyebrow = "جرّب السحر بنفسك الآن",
-            title = "شاهد كيف يتحول كلامك إلى قيد محاسبي متوازن",
-            subtitle = "اختر أي جملة يومية بالأسفل وشاهد التحليل التلقائي للمساعد الذكي في لحظتها:"
+            eyebrow = AppStrings.tr(isEnglish, "جرّب السحر بنفسك الآن", "Try the Live Demo"),
+            title = AppStrings.tr(
+                isEnglish,
+                "شاهد كيف يتحول كلامك إلى قيد محاسبي متوازن",
+                "See how plain speech becomes a balanced journal entry"
+            ),
+            subtitle = AppStrings.tr(
+                isEnglish,
+                "اختر أي جملة يومية بالأسفل وشاهد التحليل التلقائي للمساعد الذكي في لحظتها:",
+                "Pick any daily command below to see the AI assistant analyze and post it instantly:"
+            )
         )
 
         Spacer(modifier = Modifier.height(14.dp))
@@ -142,7 +157,7 @@ fun LandingInteractiveDemoSection(
             scenarios.forEach { scenario ->
                 val isSelected = selectedScenario.id == scenario.id
                 Surface(
-                    onClick = { selectedScenario = scenario },
+                    onClick = { selectedScenarioId = scenario.id },
                     shape = RoundedCornerShape(16.dp),
                     color = if (isSelected) LandingPalette.EmeraldGlow else LandingPalette.GlassCardSoft,
                     border = BorderStroke(
@@ -203,6 +218,7 @@ fun LandingInteractiveDemoSection(
             ) { scenario ->
                 LiveScenarioCardContent(
                     scenario = scenario,
+                    isEnglish = isEnglish,
                     onTryInAppClick = onTryInAppClick
                 )
             }
@@ -213,6 +229,7 @@ fun LandingInteractiveDemoSection(
 @Composable
 private fun LiveScenarioCardContent(
     scenario: LandingDemoScenario,
+    isEnglish: Boolean,
     onTryInAppClick: () -> Unit
 ) {
     Column(
@@ -250,13 +267,13 @@ private fun LiveScenarioCardContent(
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "أمرك الصوتي أو النصي:",
+                        text = AppStrings.tr(isEnglish, "أمرك الصوتي أو النصي:", "Your voice or text command:"),
                         fontFamily = IbmPlexArabicFontFamily,
                         fontSize = 11.sp,
                         color = LandingPalette.TextMuted
                     )
                     Text(
-                        text = "«${scenario.voiceCommand}»",
+                        text = AppStrings.tr(isEnglish, "«${scenario.voiceCommand}»", "\"${scenario.voiceCommand}\""),
                         fontFamily = CairoFontFamily,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
@@ -272,7 +289,7 @@ private fun LiveScenarioCardContent(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                 Icon(
                     imageVector = Icons.Default.AutoAwesome,
                     contentDescription = null,
@@ -342,7 +359,7 @@ private fun LiveScenarioCardContent(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "القيد المزدوج المتوازن (تلقائياً)",
+                        text = AppStrings.tr(isEnglish, "القيد المزدوج المتوازن (تلقائياً)", "Balanced Double-Entry (Automatic)"),
                         fontFamily = CairoFontFamily,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
@@ -394,7 +411,11 @@ private fun LiveScenarioCardContent(
                 .testTag("landing_demo_open_ai_button")
         ) {
             Text(
-                text = "جرّب هذا المساعد الذكي داخل التطبيق الآن",
+                text = AppStrings.tr(
+                    isEnglish,
+                    "جرّب هذا المساعد الذكي داخل التطبيق الآن",
+                    "Try This AI Assistant In-App Now"
+                ),
                 fontFamily = CairoFontFamily,
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = 13.5.sp

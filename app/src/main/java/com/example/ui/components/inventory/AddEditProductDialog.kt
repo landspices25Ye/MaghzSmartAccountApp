@@ -57,6 +57,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.data.model.Product
 import com.example.data.model.Warehouse
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.theme.MoneyIncomeGreen
 import com.example.ui.theme.PrimaryGreen
 import java.text.DecimalFormat
@@ -81,16 +83,20 @@ fun AddEditProductDialog(
         warehouseId: Long?
     ) -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     val decimalFormat = remember { DecimalFormat("#,##0.##") }
+
+    val defaultUnit = AppStrings.tr(isEnglish, "حبة", "Piece")
+    val defaultCategory = AppStrings.tr(isEnglish, "عام", "General")
 
     var name by remember { mutableStateOf(productToEdit?.name ?: "") }
     var sku by remember { mutableStateOf(productToEdit?.sku ?: "") }
-    var unit by remember { mutableStateOf(productToEdit?.unit ?: "حبة") }
+    var unit by remember { mutableStateOf(productToEdit?.unit ?: defaultUnit) }
     var costPriceText by remember { mutableStateOf(productToEdit?.costPrice?.toString() ?: "") }
     var sellingPriceText by remember { mutableStateOf(productToEdit?.sellingPrice?.toString() ?: "") }
     var quantityText by remember { mutableStateOf(productToEdit?.quantity?.toString() ?: "10") }
     var minAlertText by remember { mutableStateOf(productToEdit?.minAlertQuantity?.toString() ?: "5") }
-    var category by remember { mutableStateOf(productToEdit?.category ?: "عام") }
+    var category by remember { mutableStateOf(productToEdit?.category ?: defaultCategory) }
     var note by remember { mutableStateOf(productToEdit?.note ?: "") }
     var selectedWarehouseId by remember(warehouses) {
         mutableStateOf(warehouses.firstOrNull { it.isDefault }?.id ?: warehouses.firstOrNull()?.id)
@@ -108,8 +114,14 @@ fun AddEditProductDialog(
         }
     }
 
-    val presetUnits = listOf("حبة", "كرتون", "كيلو", "علبة", "طرد", "لتر", "متر", "طقم")
-    val presetCategories = listOf("عام", "مواد غذائية", "توابل وبهارات", "إلكترونيات", "أدوات منزلية", "قطع غيار")
+    val presetUnits = remember(isEnglish) {
+        if (isEnglish) listOf("Piece", "Carton", "Kg", "Box", "Pack", "Liter", "Meter", "Set")
+        else listOf("حبة", "كرتون", "كيلو", "علبة", "طرد", "لتر", "متر", "طقم")
+    }
+    val presetCategories = remember(isEnglish) {
+        if (isEnglish) listOf("General", "Groceries", "Spices", "Electronics", "Homeware", "Spare Parts")
+        else listOf("عام", "مواد غذائية", "توابل وبهارات", "إلكترونيات", "أدوات منزلية", "قطع غيار")
+    }
 
     Dialog(onDismissRequest = onDismiss) {
         Card(
@@ -150,14 +162,18 @@ fun AddEditProductDialog(
                         }
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = if (productToEdit != null) "تعديل صنف مخزني" else "إضافة صنف جديد للمخزون",
+                            text = if (productToEdit != null) {
+                                AppStrings.tr(isEnglish, "تعديل صنف مخزني", "Edit Inventory Item")
+                            } else {
+                                AppStrings.tr(isEnglish, "إضافة صنف جديد للمخزون", "Add New Product")
+                            },
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                     }
 
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "إغلاق")
+                        Icon(Icons.Default.Close, contentDescription = AppStrings.tr(isEnglish, "إغلاق", "Close"))
                     }
                 }
 
@@ -165,7 +181,7 @@ fun AddEditProductDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("اسم المنتج / الصنف *") },
+                    label = { Text(AppStrings.tr(isEnglish, "اسم المنتج / الصنف *", "Product Name *")) },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -180,7 +196,7 @@ fun AddEditProductDialog(
                     OutlinedTextField(
                         value = sku,
                         onValueChange = { sku = it },
-                        label = { Text("رمز كود/باركوم (SKU)") },
+                        label = { Text(AppStrings.tr(isEnglish, "رمز كود/باركود (SKU)", "SKU / Barcode")) },
                         singleLine = true,
                         modifier = Modifier
                             .weight(1f)
@@ -191,7 +207,7 @@ fun AddEditProductDialog(
                     OutlinedTextField(
                         value = unit,
                         onValueChange = { unit = it },
-                        label = { Text("الوحدة") },
+                        label = { Text(AppStrings.tr(isEnglish, "الوحدة", "Unit")) },
                         singleLine = true,
                         modifier = Modifier
                             .weight(1f)
@@ -226,7 +242,7 @@ fun AddEditProductDialog(
                     OutlinedTextField(
                         value = costPriceText,
                         onValueChange = { costPriceText = it },
-                        label = { Text("سعر التكلفة ($currencySymbol) *") },
+                        label = { Text(AppStrings.tr(isEnglish, "سعر التكلفة ($currencySymbol) *", "Cost Price ($currencySymbol) *")) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier
@@ -238,7 +254,7 @@ fun AddEditProductDialog(
                     OutlinedTextField(
                         value = sellingPriceText,
                         onValueChange = { sellingPriceText = it },
-                        label = { Text("سعر البيع ($currencySymbol) *") },
+                        label = { Text(AppStrings.tr(isEnglish, "سعر البيع ($currencySymbol) *", "Selling Price ($currencySymbol) *")) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier
@@ -263,7 +279,7 @@ fun AddEditProductDialog(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "هامش الربح المتوقع للقطعة:",
+                                text = AppStrings.tr(isEnglish, "هامش الربح المتوقع للقطعة:", "Estimated Unit Margin:"),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -285,7 +301,7 @@ fun AddEditProductDialog(
                     OutlinedTextField(
                         value = quantityText,
                         onValueChange = { quantityText = it },
-                        label = { Text("الكمية المتوفرة حالياً") },
+                        label = { Text(AppStrings.tr(isEnglish, "الكمية المتوفرة حالياً", "Initial / Available Qty")) },
                         enabled = productToEdit == null, // Quantity updated via sale/purchase or adjustment if editing
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
@@ -298,7 +314,7 @@ fun AddEditProductDialog(
                     OutlinedTextField(
                         value = minAlertText,
                         onValueChange = { minAlertText = it },
-                        label = { Text("حد التنبيه بالنواقص") },
+                        label = { Text(AppStrings.tr(isEnglish, "حد التنبيه بالنواقص", "Low Stock Alert")) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier
@@ -313,12 +329,13 @@ fun AddEditProductDialog(
                         expanded = warehouseExpanded,
                         onExpandedChange = { warehouseExpanded = it }
                     ) {
-                        val whName = warehouses.firstOrNull { it.id == selectedWarehouseId }?.name ?: "المخزن الرئيسي"
+                        val whName = warehouses.firstOrNull { it.id == selectedWarehouseId }?.name
+                            ?: AppStrings.tr(isEnglish, "المخزن الرئيسي", "Main Warehouse")
                         OutlinedTextField(
                             value = whName,
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("المخزن المستلم للرصيد الافتتاحي") },
+                            label = { Text(AppStrings.tr(isEnglish, "المخزن المستلم للرصيد الافتتاحي", "Opening Stock Warehouse")) },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = warehouseExpanded) },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -331,7 +348,10 @@ fun AddEditProductDialog(
                         ) {
                             warehouses.forEach { wh ->
                                 DropdownMenuItem(
-                                    text = { Text("${wh.name}${if (wh.isDefault) " (الافتراضي)" else ""}") },
+                                    text = {
+                                        val defTag = if (wh.isDefault) AppStrings.tr(isEnglish, " (الافتراضي)", " (Default)") else ""
+                                        Text("${wh.name}$defTag")
+                                    },
                                     onClick = {
                                         selectedWarehouseId = wh.id
                                         warehouseExpanded = false
@@ -346,7 +366,7 @@ fun AddEditProductDialog(
                 OutlinedTextField(
                     value = category,
                     onValueChange = { category = it },
-                    label = { Text("التصنيف") },
+                    label = { Text(AppStrings.tr(isEnglish, "التصنيف", "Category")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
@@ -369,7 +389,7 @@ fun AddEditProductDialog(
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
-                    label = { Text("ملاحظات / وصف الصنف") },
+                    label = { Text(AppStrings.tr(isEnglish, "ملاحظات / وصف الصنف", "Notes / Description")) },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
                 )
@@ -386,7 +406,7 @@ fun AddEditProductDialog(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text("إلغاء")
+                        Text(AppStrings.tr(isEnglish, "إلغاء", "Cancel"))
                     }
 
                     Button(
@@ -395,12 +415,12 @@ fun AddEditProductDialog(
                                 onConfirm(
                                     name.trim(),
                                     sku.trim(),
-                                    unit.trim().ifBlank { "حبة" },
+                                    unit.trim().ifBlank { defaultUnit },
                                     costPrice,
                                     sellingPrice,
                                     quantity,
                                     minAlertQty,
-                                    category.trim().ifBlank { "عام" },
+                                    category.trim().ifBlank { defaultCategory },
                                     note.trim(),
                                     selectedWarehouseId
                                 )
@@ -413,7 +433,14 @@ fun AddEditProductDialog(
                         shape = RoundedCornerShape(12.dp),
                         enabled = name.isNotBlank() && sellingPrice > 0
                     ) {
-                        Text(if (productToEdit != null) "حفظ التعديلات" else "إضافة للمخزون", fontWeight = FontWeight.Bold)
+                        Text(
+                            text = if (productToEdit != null) {
+                                AppStrings.tr(isEnglish, "حفظ التعديلات", "Save Changes")
+                            } else {
+                                AppStrings.tr(isEnglish, "إضافة للمخزون", "Add to Stock")
+                            },
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }

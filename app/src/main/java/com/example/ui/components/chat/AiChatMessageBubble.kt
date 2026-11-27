@@ -56,6 +56,8 @@ import com.example.data.model.TransactionRecord
 import com.example.data.model.TransactionType
 import com.example.export.ExcelExportHelper
 import com.example.export.PdfExportHelper
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.theme.MoneyExpenseRed
 import com.example.ui.theme.MoneyIncomeGreen
 import com.example.ui.theme.PrimaryGreen
@@ -78,10 +80,13 @@ fun AiChatMessageBubble(
     onOpenTransactionById: ((Long) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val isEnglish = LocalIsEnglish.current
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
-    val timeFormat = remember { SimpleDateFormat("hh:mm a", Locale.getDefault()) }
-    val timeString = remember(message.timestamp) { timeFormat.format(Date(message.timestamp)) }
+    val timeFormat = remember(isEnglish) {
+        SimpleDateFormat("hh:mm a", if (isEnglish) Locale.ENGLISH else Locale.forLanguageTag("ar"))
+    }
+    val timeString = remember(message.timestamp, timeFormat) { timeFormat.format(Date(message.timestamp)) }
 
     val isUser = message.isUser
 
@@ -156,7 +161,11 @@ fun AiChatMessageBubble(
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = "تم الحفظ في الذاكرة: \"${message.learnedMemoryText}\"",
+                                    text = AppStrings.tr(
+                                        isEnglish,
+                                        "تم الحفظ في الذاكرة: \"${message.learnedMemoryText}\"",
+                                        "Saved to memory: \"${message.learnedMemoryText}\""
+                                    ),
                                     fontSize = 11.sp,
                                     color = if (isUser) Color.White else PrimaryGreen,
                                     fontWeight = FontWeight.Bold
@@ -207,9 +216,17 @@ fun AiChatMessageBubble(
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = if (reviewCount > 0) {
-                                    "مراجعة غير المنفذ: تعديل / تجاوز / حذف ($reviewCount)"
+                                    AppStrings.tr(
+                                        isEnglish,
+                                        "مراجعة غير المنفذ: تعديل / تجاوز / حذف ($reviewCount)",
+                                        "Review Pending: Edit / Override / Delete ($reviewCount)"
+                                    )
                                 } else {
-                                    "معاينة وإدارة الحزمة (${batchItemsSnapshot.size})"
+                                    AppStrings.tr(
+                                        isEnglish,
+                                        "معاينة وإدارة الحزمة (${batchItemsSnapshot.size})",
+                                        "Inspect & Manage Batch (${batchItemsSnapshot.size})"
+                                    )
                                 },
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
@@ -233,7 +250,11 @@ fun AiChatMessageBubble(
                 IconButton(
                     onClick = {
                         clipboardManager.setText(AnnotatedString(message.text))
-                        Toast.makeText(context, "تم نسخ النص بالكامل", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            context,
+                            AppStrings.tr(isEnglish, "تم نسخ النص بالكامل", "Full message copied"),
+                            Toast.LENGTH_SHORT
+                        ).show()
                     },
                     modifier = Modifier
                         .size(48.dp)
@@ -241,7 +262,7 @@ fun AiChatMessageBubble(
                 ) {
                     Icon(
                         imageVector = Icons.Default.ContentCopy,
-                        contentDescription = "نسخ الرسالة",
+                        contentDescription = AppStrings.tr(isEnglish, "نسخ الرسالة", "Copy Message"),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                         modifier = Modifier.size(15.dp)
                     )
@@ -280,6 +301,7 @@ private fun ChatReportExportCard(
     transactions: List<TransactionRecord>,
     currencySymbol: String
 ) {
+    val isEnglish = LocalIsEnglish.current
     val formatter = remember { DecimalFormat("#,##0.##") }
 
     // Accurately resolve target party or cash box
@@ -348,13 +370,13 @@ private fun ChatReportExportCard(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "مدين (عليه): ${formatter.format(report.totalIn)} $currencySymbol",
+                        text = AppStrings.tr(isEnglish, "مدين (عليه): ", "Debit (Receivable): ") + "${formatter.format(report.totalIn)} $currencySymbol",
                         fontSize = 11.sp,
                         color = MoneyIncomeGreen,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "دائن (له): ${formatter.format(report.totalOut)} $currencySymbol",
+                        text = AppStrings.tr(isEnglish, "دائن (له): ", "Credit (Payable): ") + "${formatter.format(report.totalOut)} $currencySymbol",
                         fontSize = 11.sp,
                         color = MoneyExpenseRed,
                         fontWeight = FontWeight.Bold
@@ -362,12 +384,12 @@ private fun ChatReportExportCard(
                 }
                 val isCustomer = matchedParty.type == PartyType.CUSTOMER
                 val balanceSide = if (isCustomer) {
-                    if (report.netBalance >= 0) "عليه (لنا عنده)" else "له (علينا له)"
+                    if (report.netBalance >= 0) AppStrings.tr(isEnglish, "عليه (لنا عنده)", "Owes Us") else AppStrings.tr(isEnglish, "له (علينا له)", "We Owe")
                 } else {
-                    if (report.netBalance >= 0) "له (علينا له)" else "عليه (لنا عنده)"
+                    if (report.netBalance >= 0) AppStrings.tr(isEnglish, "له (علينا له)", "We Owe") else AppStrings.tr(isEnglish, "عليه (لنا عنده)", "Owes Us")
                 }
                 Text(
-                    text = "الرصيد الصافي: ${formatter.format(Math.abs(report.netBalance))} $currencySymbol ($balanceSide)",
+                    text = AppStrings.tr(isEnglish, "الرصيد الصافي: ", "Net Balance: ") + "${formatter.format(Math.abs(report.netBalance))} $currencySymbol ($balanceSide)",
                     fontSize = 11.sp,
                     color = PrimaryGreen,
                     fontWeight = FontWeight.Bold
@@ -379,7 +401,7 @@ private fun ChatReportExportCard(
                 ) {
                     if (report.totalIn > 0) {
                         Text(
-                            text = "وارد (+): ${formatter.format(report.totalIn)} $currencySymbol",
+                            text = AppStrings.tr(isEnglish, "وارد (+): ", "Inflow (+): ") + "${formatter.format(report.totalIn)} $currencySymbol",
                             fontSize = 11.sp,
                             color = MoneyIncomeGreen,
                             fontWeight = FontWeight.Bold
@@ -387,7 +409,7 @@ private fun ChatReportExportCard(
                     }
                     if (report.totalOut > 0) {
                         Text(
-                            text = "منصرف (-): ${formatter.format(report.totalOut)} $currencySymbol",
+                            text = AppStrings.tr(isEnglish, "منصرف (-): ", "Outflow (-): ") + "${formatter.format(report.totalOut)} $currencySymbol",
                             fontSize = 11.sp,
                             color = MoneyExpenseRed,
                             fontWeight = FontWeight.Bold
@@ -413,7 +435,8 @@ private fun ChatReportExportCard(
                                     party = matchedParty,
                                     transactions = filteredTransactions,
                                     cashBoxes = boxMap,
-                                    currencySymbol = currencySymbol
+                                    currencySymbol = currencySymbol,
+                                    isEnglish = isEnglish
                                 )
                             } else {
                                 PdfExportHelper.printTransactionsReport(
@@ -422,7 +445,8 @@ private fun ChatReportExportCard(
                                     parties = partyMap,
                                     cashBoxes = boxMap,
                                     title = report.reportTitle,
-                                    currencySymbol = currencySymbol
+                                    currencySymbol = currencySymbol,
+                                    isEnglish = isEnglish
                                 )
                             }
                         }
@@ -447,7 +471,8 @@ private fun ChatReportExportCard(
                                 party = matchedParty,
                                 transactions = filteredTransactions,
                                 cashBoxes = boxMap,
-                                currencySymbol = currencySymbol
+                                currencySymbol = currencySymbol,
+                                isEnglish = isEnglish
                             )
                         } else {
                             val calcTotalIn = if (report.totalIn > 0) report.totalIn else filteredTransactions.filter { it.type == TransactionType.CUSTOMER_RECEIPT || it.type == TransactionType.INCOME }.sumOf { it.amount }
@@ -463,7 +488,8 @@ private fun ChatReportExportCard(
                                 totalInflow = calcTotalIn,
                                 totalOutflow = calcTotalOut,
                                 netBalance = calcNet,
-                                currencySymbol = currencySymbol
+                                currencySymbol = currencySymbol,
+                                isEnglish = isEnglish
                             )
                         }
                         if (file != null) {

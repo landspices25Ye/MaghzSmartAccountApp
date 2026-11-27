@@ -2,6 +2,7 @@ package com.example.search
 
 import com.example.data.model.CashBox
 import com.example.data.model.Party
+import com.example.data.model.ReferenceNumberUtils
 import com.example.data.model.TransactionRecord
 import com.example.data.model.TransactionType
 import java.text.SimpleDateFormat
@@ -21,6 +22,7 @@ data class SearchCriteria(
     val endDate: Long? = null,
     val matchedPartyIds: Set<Long> = emptySet(),
     val matchedCashBoxIds: Set<Long> = emptySet(),
+    val referenceQuery: String? = null,
     val description: String = ""
 )
 
@@ -63,59 +65,64 @@ object IntelligentSearchEngine {
         val matchedPartyIds = mutableSetOf<Long>()
         val matchedCashBoxIds = mutableSetOf<Long>()
         val explanations = mutableListOf<String>()
+        val referenceQuery = ReferenceNumberUtils.extractReferenceNumber(normalized)
+        if (!referenceQuery.isNullOrBlank()) {
+            explanations.add("المرجع / Ref: $referenceQuery")
+        }
 
         // 1. Amount comparisons: e.g. "> 500", "أكبر من 500", "< 200", "أقل من 200", "بين 100 و 500"
-        val betweenPattern = Pattern.compile("(?:بين|من)\\s*(\\d+(?:\\.\\d+)?)\\s*(?:و|إلى|-)\\s*(\\d+(?:\\.\\d+)?)")
+        val betweenPattern = Pattern.compile("(?:بين|من|between)\\s*(\\d+(?:\\.\\d+)?)\\s*(?:و|إلى|and|-)\\s*(\\d+(?:\\.\\d+)?)", Pattern.CASE_INSENSITIVE)
         val betweenMatcher = betweenPattern.matcher(normalized)
         if (betweenMatcher.find()) {
             val a = betweenMatcher.group(1)?.toDoubleOrNull() ?: 0.0
             val b = betweenMatcher.group(2)?.toDoubleOrNull() ?: 0.0
             minAmount = minOf(a, b)
             maxAmount = maxOf(a, b)
-            explanations.add("المبلغ بين $minAmount و $maxAmount ر.س")
+            explanations.add("المبلغ بين $minAmount و $maxAmount")
         } else {
-            val greaterPattern = Pattern.compile("(?:>|أكبر من|أكثر من|\\+)\\s*(\\d+(?:\\.\\d+)?)")
+            val greaterPattern = Pattern.compile("(?:>|أكبر من|أكثر من|above|over|greater than|\\+)\\s*(\\d+(?:\\.\\d+)?)", Pattern.CASE_INSENSITIVE)
             val greaterMatcher = greaterPattern.matcher(normalized)
             if (greaterMatcher.find()) {
                 minAmount = greaterMatcher.group(1)?.toDoubleOrNull()
-                explanations.add("المبلغ أكبر من $minAmount ر.س")
+                explanations.add("> $minAmount")
             }
 
-            val lesserPattern = Pattern.compile("(?:<|أقل من|أصغر من)\\s*(\\d+(?:\\.\\d+)?)")
+            val lesserPattern = Pattern.compile("(?:<|أقل من|أصغر من|under|below|less than)\\s*(\\d+(?:\\.\\d+)?)", Pattern.CASE_INSENSITIVE)
             val lesserMatcher = lesserPattern.matcher(normalized)
             if (lesserMatcher.find()) {
                 maxAmount = lesserMatcher.group(1)?.toDoubleOrNull()
-                explanations.add("المبلغ أقل من $maxAmount ر.س")
+                explanations.add("< $maxAmount")
             }
         }
 
         // 2. Date presets in query
         val nowCal = Calendar.getInstance()
-        if (normalized.contains("اليوم")) {
+        val lowerPreset = normalized.lowercase()
+        if (normalized.contains("اليوم") || lowerPreset.contains("today")) {
             val todayStart = getStartOfDay(nowCal.timeInMillis)
             startDate = todayStart
             endDate = nowCal.timeInMillis
-            explanations.add("حركات اليوم")
-        } else if (normalized.contains("أمس") || normalized.contains("الامس")) {
+            explanations.add("اليوم / Today")
+        } else if (normalized.contains("أمس") || normalized.contains("الامس") || lowerPreset.contains("yesterday")) {
             val yesterdayCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
             startDate = getStartOfDay(yesterdayCal.timeInMillis)
             endDate = getEndOfDay(yesterdayCal.timeInMillis)
-            explanations.add("حركات أمس")
-        } else if (normalized.contains("هذا الأسبوع") || normalized.contains("هذا الاسبوع")) {
+            explanations.add("أمس / Yesterday")
+        } else if (normalized.contains("هذا الأسبوع") || normalized.contains("هذا الاسبوع") || lowerPreset.contains("this week")) {
             val weekCal = Calendar.getInstance().apply {
                 set(Calendar.DAY_OF_WEEK, firstDayOfWeek)
             }
             startDate = getStartOfDay(weekCal.timeInMillis)
             endDate = nowCal.timeInMillis
-            explanations.add("حركات هذا الأسبوع")
-        } else if (normalized.contains("هذا الشهر")) {
+            explanations.add("هذا الأسبوع / This Week")
+        } else if (normalized.contains("هذا الشهر") || lowerPreset.contains("this month")) {
             val monthCal = Calendar.getInstance().apply {
                 set(Calendar.DAY_OF_MONTH, 1)
             }
             startDate = getStartOfDay(monthCal.timeInMillis)
             endDate = nowCal.timeInMillis
-            explanations.add("حركات هذا الشهر")
-        } else if (normalized.contains("الشهر الماضي")) {
+            explanations.add("هذا الشهر / This Month")
+        } else if (normalized.contains("الشهر الماضي") || lowerPreset.contains("last month")) {
             val lastMonthStart = Calendar.getInstance().apply {
                 add(Calendar.MONTH, -1)
                 set(Calendar.DAY_OF_MONTH, 1)
@@ -126,7 +133,7 @@ object IntelligentSearchEngine {
             }
             startDate = getStartOfDay(lastMonthStart.timeInMillis)
             endDate = getEndOfDay(lastMonthEnd.timeInMillis)
-            explanations.add("حركات الشهر الماضي")
+            explanations.add("الشهر الماضي / Last Month")
         } else {
             // Check for Arabic Month names: e.g. "سبتمبر", "أغسطس"
             arabicMonths.forEachIndexed { index, monthName ->
@@ -168,60 +175,60 @@ object IntelligentSearchEngine {
 
         // 3. Category / Type keywords
         val lower = normalized.lowercase()
-        if (lower.contains("قبض") || lower.contains("مقبوضات") || lower.contains("استلام") || lower.contains("تحصيل")) {
+        if (lower.contains("قبض") || lower.contains("مقبوضات") || lower.contains("استلام") || lower.contains("تحصيل") || lower.contains("receipt")) {
             targetTypes = (targetTypes ?: mutableSetOf()).apply {
                 add(TransactionType.CUSTOMER_RECEIPT)
                 add(TransactionType.INCOME)
             }
-            explanations.add("مقبوضات")
+            explanations.add("مقبوضات / Receipts")
         }
-        if (lower.contains("صرف") || lower.contains("مدفوعات") || lower.contains("سداد")) {
+        if (lower.contains("صرف") || lower.contains("مدفوعات") || lower.contains("سداد") || lower.contains("payment")) {
             targetTypes = (targetTypes ?: mutableSetOf()).apply {
                 add(TransactionType.SUPPLIER_PAYMENT)
                 add(TransactionType.EXPENSE)
             }
-            explanations.add("مدفوعات")
+            explanations.add("مدفوعات / Payments")
         }
-        if (lower.contains("مصروف") || lower.contains("مصاريف")) {
+        if (lower.contains("مصروف") || lower.contains("مصاريف") || lower.contains("expense")) {
             targetTypes = (targetTypes ?: mutableSetOf()).apply {
                 add(TransactionType.EXPENSE)
             }
-            explanations.add("مصروفات")
+            explanations.add("مصروفات / Expenses")
         }
-        if (lower.contains("إيراد") || lower.contains("دخل")) {
+        if (lower.contains("إيراد") || lower.contains("دخل") || lower.contains("income") || lower.contains("revenue")) {
             targetTypes = (targetTypes ?: mutableSetOf()).apply {
                 add(TransactionType.INCOME)
             }
-            explanations.add("إيرادات")
+            explanations.add("إيرادات / Income")
         }
-        if (lower.contains("دين") || lower.contains("آجل") || lower.contains("سلف")) {
+        if (lower.contains("دين") || lower.contains("آجل") || lower.contains("سلف") || lower.contains("credit") || lower.contains("debt")) {
             targetTypes = (targetTypes ?: mutableSetOf()).apply {
                 add(TransactionType.CUSTOMER_NEW_DEBIT)
                 add(TransactionType.SUPPLIER_NEW_CREDIT)
             }
-            explanations.add("ديون")
+            explanations.add("ديون / Credit")
         }
-        if (lower.contains("مبيعات") || lower.contains("بيع") || lower.contains("فاتورة بيع")) {
+        if (lower.contains("مبيعات") || lower.contains("بيع") || lower.contains("فاتورة بيع") || lower.contains("sale")) {
             targetTypes = (targetTypes ?: mutableSetOf()).apply {
                 add(TransactionType.PRODUCT_SALE)
             }
-            explanations.add("فواتير المبيعات")
+            explanations.add("فواتير المبيعات / Sales")
         }
-        if (lower.contains("مشتريات") || lower.contains("شراء") || lower.contains("توريد") || lower.contains("فاتورة شراء")) {
+        if (lower.contains("مشتريات") || lower.contains("شراء") || lower.contains("توريد") || lower.contains("فاتورة شراء") || lower.contains("purchase")) {
             targetTypes = (targetTypes ?: mutableSetOf()).apply {
                 add(TransactionType.PRODUCT_PURCHASE)
             }
-            explanations.add("فواتير المشتريات")
+            explanations.add("فواتير المشتريات / Purchases")
         }
-        if (lower.contains("تحويل")) {
+        if (lower.contains("تحويل") || lower.contains("transfer")) {
             targetTypes = (targetTypes ?: mutableSetOf()).apply {
                 add(TransactionType.TRANSFER)
             }
-            explanations.add("تحويلات")
+            explanations.add("تحويلات / Transfers")
         }
 
-        // 4. Exact amount if simply a number with no comparator
-        if (minAmount == null && maxAmount == null) {
+        // 4. Exact amount if simply a number with no comparator (and not extracted as referenceNumber)
+        if (minAmount == null && maxAmount == null && referenceQuery == null) {
             val singleNumberPattern = Pattern.compile("(?:^|\\s)(\\d+(?:\\.\\d+)?)(?:\\s|$)")
             val numMatcher = singleNumberPattern.matcher(normalized)
             if (numMatcher.find()) {
@@ -229,7 +236,7 @@ object IntelligentSearchEngine {
                 // Only consider exact amount if it doesn't look like a year
                 if (num != null && (num < 1900 || num > 2100)) {
                     exactAmount = num
-                    explanations.add("المبلغ: $exactAmount ر.س")
+                    explanations.add("المبلغ: $exactAmount")
                 }
             }
         }
@@ -257,10 +264,18 @@ object IntelligentSearchEngine {
             "في", "من", "إلى", "على", "عن", "مع", "أو", "و", "اليوم", "أمس", "الامس",
             "هذا", "الأسبوع", "الاسبوع", "الشهر", "الماضي", "ريال", "ر.س", "دين",
             "قبض", "صرف", "مصروف", "إيراد", "تحويل", "أكبر", "أقل", "أصغر", "أكثر",
-            "بين", "سداد", "دفعة", "مبيعات", "بيع", "مشتريات", "شراء", "توريد"
+            "بين", "سداد", "دفعة", "مبيعات", "بيع", "مشتريات", "شراء", "توريد",
+            "مرجع", "المرجع", "رقم", "in", "from", "to", "with", "today", "yesterday",
+            "this", "week", "month", "last", "receipt", "payment", "expense", "income",
+            "transfer", "sale", "purchase", "ref", "reference", "no", "number", "credit", "debt"
         )
+        val refLower = referenceQuery?.lowercase()
         val tokens = normalized.split(Regex("[\\s,،]+")).filter { token ->
-            token.length > 1 && !stopWords.contains(token) && !token.matches(Regex("\\d+(\\.\\d+)?"))
+            val tLower = token.lowercase()
+            token.length > 1 &&
+                !stopWords.contains(tLower) &&
+                tLower != refLower &&
+                !token.matches(Regex("\\d+(\\.\\d+)?"))
         }
         criteriaKeywords.addAll(tokens)
 
@@ -275,6 +290,7 @@ object IntelligentSearchEngine {
             endDate = endDate,
             matchedPartyIds = matchedPartyIds,
             matchedCashBoxIds = matchedCashBoxIds,
+            referenceQuery = referenceQuery,
             description = explanations.joinToString(" • ")
         )
     }
@@ -304,14 +320,21 @@ object IntelligentSearchEngine {
                 return@filter false
             }
 
+            // Check Reference Query if explicitly parsed
+            if (!criteria.referenceQuery.isNullOrBlank()) {
+                if (!ReferenceNumberUtils.matchesReferenceFilter(tx.referenceNumber, criteria.referenceQuery)) {
+                    return@filter false
+                }
+            }
+
             // Check Amount comparisons
             if (criteria.minAmount != null && tx.amount < criteria.minAmount) return@filter false
             if (criteria.maxAmount != null && tx.amount > criteria.maxAmount) return@filter false
             if (criteria.exactAmount != null) {
-                // allow small difference or exact match
                 val isExact = Math.abs(tx.amount - criteria.exactAmount) < 0.01
                 val matchesPartially = tx.amount.toString().contains(criteria.exactAmount.toString())
-                if (!isExact && !matchesPartially) return@filter false
+                val matchesRef = ReferenceNumberUtils.matchesReferenceFilter(tx.referenceNumber, criteria.exactAmount.toLong().toString())
+                if (!isExact && !matchesPartially && !matchesRef) return@filter false
             }
 
             // Check Party match if party was specifically identified
@@ -327,11 +350,11 @@ object IntelligentSearchEngine {
                 if (!matchesBox) return@filter false
             }
 
-            // Check Keywords against description, party name, cashbox name
+            // Check Keywords against description, party name, cashbox name, referenceNumber
             if (criteria.keywords.isNotEmpty()) {
                 val partyName = tx.partyId?.let { partyMap[it]?.name } ?: ""
                 val boxName = tx.cashBoxId?.let { boxMap[it]?.name } ?: ""
-                val textToSearch = "${tx.description} $partyName $boxName ${tx.type.titleAr}".lowercase()
+                val textToSearch = "${tx.description} ${tx.referenceNumber} $partyName $boxName ${tx.type.titleAr}".lowercase()
 
                 val matchesAllKeywords = criteria.keywords.all { kw ->
                     textToSearch.contains(kw.lowercase())

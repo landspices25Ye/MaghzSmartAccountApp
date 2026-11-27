@@ -70,6 +70,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.theme.CairoFontFamily
 import com.example.ui.theme.IbmPlexArabicFontFamily
 
@@ -99,6 +101,7 @@ fun LandingTopNavigationBar(
     onJumpToFaq: () -> Unit,
     onPrimaryCta: () -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     Surface(
         color = LandingPalette.DeepObsidian.copy(alpha = 0.92f),
         border = BorderStroke(1.dp, LandingPalette.GlassBorder.copy(alpha = 0.6f)),
@@ -133,7 +136,7 @@ fun LandingTopNavigationBar(
                     ) {
                         Image(
                             painter = painterResource(id = R.drawable.splash_hero_art_1790544309720),
-                            contentDescription = "شعار محاسبي الذكي",
+                            contentDescription = AppStrings.tr(isEnglish, "شعار محاسبي الذكي", "Smart Accountant Logo"),
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Crop
                         )
@@ -142,7 +145,7 @@ fun LandingTopNavigationBar(
                     Column {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = "محاسبي الذكي",
+                                text = AppStrings.tr(isEnglish, "محاسبي الذكي", "Smart Accountant"),
                                 fontFamily = CairoFontFamily,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 15.sp,
@@ -182,7 +185,11 @@ fun LandingTopNavigationBar(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = if (isModalOverlay) "العودة للتطبيق" else "ابدأ مجاناً",
+                                text = if (isModalOverlay) {
+                                    AppStrings.tr(isEnglish, "العودة للتطبيق", "Back to App")
+                                } else {
+                                    AppStrings.tr(isEnglish, "ابدأ مجاناً", "Start Free")
+                                },
                                 fontFamily = CairoFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp,
@@ -209,10 +216,10 @@ fun LandingTopNavigationBar(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                SectionJumpChip("⚡ المحاكاة الحية", onJumpToDemo, "landing_nav_demo")
-                SectionJumpChip("✨ المزايا الذكية", onJumpToFeatures, "landing_nav_features")
-                SectionJumpChip("🛡️ الأمان والخصوصية", onJumpToSecurity, "landing_nav_security")
-                SectionJumpChip("❓ الأسئلة الشائعة", onJumpToFaq, "landing_nav_faq")
+                SectionJumpChip(AppStrings.tr(isEnglish, "⚡ المحاكاة الحية", "⚡ Live Demo"), onJumpToDemo, "landing_nav_demo")
+                SectionJumpChip(AppStrings.tr(isEnglish, "✨ المزايا الذكية", "✨ Features"), onJumpToFeatures, "landing_nav_features")
+                SectionJumpChip(AppStrings.tr(isEnglish, "🛡️ الأمان والخصوصية", "🛡️ Security"), onJumpToSecurity, "landing_nav_security")
+                SectionJumpChip(AppStrings.tr(isEnglish, "❓ الأسئلة الشائعة", "❓ FAQ"), onJumpToFaq, "landing_nav_faq")
             }
         }
     }
@@ -249,6 +256,7 @@ fun LandingHeroSection(
     onTryVoiceClick: () -> Unit,
     onScrollToDemo: () -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     val infiniteTransition = rememberInfiniteTransition(label = "hero_motion")
     val floatOffset by infiniteTransition.animateFloat(
         initialValue = -5f,
@@ -293,7 +301,11 @@ fun LandingHeroSection(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "الجيل الجديد من المحاسبة الذكية • مدعوم بـ Gemini AI",
+                    text = AppStrings.tr(
+                        isEnglish,
+                        "الجيل الجديد من المحاسبة الذكية • مدعوم بـ Gemini AI",
+                        "Next-Gen Smart Accounting • Powered by Gemini AI"
+                    ),
                     fontFamily = CairoFontFamily,
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Bold,
@@ -307,17 +319,32 @@ fun LandingHeroSection(
         // Main Hero Display Headline
         Text(
             text = buildAnnotatedString {
-                withStyle(SpanStyle(color = LandingPalette.TextPrimary)) {
-                    append("أدِر أموالك ومبيعاتك ومخزونك ")
-                }
-                withStyle(SpanStyle(color = LandingPalette.EmeraldBright)) {
-                    append("بصوتك")
-                }
-                withStyle(SpanStyle(color = LandingPalette.TextPrimary)) {
-                    append("... ")
-                }
-                withStyle(SpanStyle(color = LandingPalette.GoldBright)) {
-                    append("في ثوانٍ!")
+                if (isEnglish) {
+                    withStyle(SpanStyle(color = LandingPalette.TextPrimary)) {
+                        append("Manage Your Finances, Sales & Stock ")
+                    }
+                    withStyle(SpanStyle(color = LandingPalette.EmeraldBright)) {
+                        append("By Voice")
+                    }
+                    withStyle(SpanStyle(color = LandingPalette.TextPrimary)) {
+                        append("... ")
+                    }
+                    withStyle(SpanStyle(color = LandingPalette.GoldBright)) {
+                        append("In Seconds!")
+                    }
+                } else {
+                    withStyle(SpanStyle(color = LandingPalette.TextPrimary)) {
+                        append("أدِر أموالك ومبيعاتك ومخزونك ")
+                    }
+                    withStyle(SpanStyle(color = LandingPalette.EmeraldBright)) {
+                        append("بصوتك")
+                    }
+                    withStyle(SpanStyle(color = LandingPalette.TextPrimary)) {
+                        append("... ")
+                    }
+                    withStyle(SpanStyle(color = LandingPalette.GoldBright)) {
+                        append("في ثوانٍ!")
+                    }
                 }
             },
             fontFamily = CairoFontFamily,
@@ -332,7 +359,11 @@ fun LandingHeroSection(
 
         // Persuasive Value Proposition Subheadline
         Text(
-            text = "محاسبك الشخصي والتجاري الذي يفهم لغتك العربية، ينشئ القيود المزدوجة والفواتير تلقائياً، ويمنحك تقارير PDF و Excel احترافية بدون أي خبرة محاسبية.",
+            text = AppStrings.tr(
+                isEnglish,
+                "محاسبك الشخصي والتجاري الذي يفهم لغتك العربية، ينشئ القيود المزدوجة والفواتير تلقائياً، ويمنحك تقارير PDF و Excel احترافية بدون أي خبرة محاسبية.",
+                "Your personal & business accountant that understands natural speech, creates balanced double-entry journals and invoices automatically, and exports pro PDF & Excel reports."
+            ),
             fontFamily = IbmPlexArabicFontFamily,
             fontSize = 14.5.sp,
             lineHeight = 23.sp,
@@ -363,7 +394,7 @@ fun LandingHeroSection(
                 contentPadding = PaddingValues(horizontal = 14.dp)
             ) {
                 Text(
-                    text = "ابدأ الاستخدام مجاناً",
+                    text = AppStrings.tr(isEnglish, "ابدأ الاستخدام مجاناً", "Start Free Now"),
                     fontFamily = CairoFontFamily,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 14.sp
@@ -398,7 +429,7 @@ fun LandingHeroSection(
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = "شاهد العرض الحي",
+                    text = AppStrings.tr(isEnglish, "شاهد العرض الحي", "Live Demo"),
                     fontFamily = CairoFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp
@@ -429,7 +460,11 @@ fun LandingHeroSection(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "أو جرّب التسجيل الصوتي الفوري مباشرة الآن ›",
+                    text = AppStrings.tr(
+                        isEnglish,
+                        "أو جرّب التسجيل الصوتي الفوري مباشرة الآن ›",
+                        "Or try instant voice entry right now ›"
+                    ),
                     fontFamily = IbmPlexArabicFontFamily,
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -471,7 +506,7 @@ fun LandingHeroSection(
                 Box(modifier = Modifier.fillMaxSize()) {
                     Image(
                         painter = painterResource(id = R.drawable.landing_hero_showcase_1795718230675),
-                        contentDescription = "عرض تطبيق محاسبي الذكي",
+                        contentDescription = AppStrings.tr(isEnglish, "عرض تطبيق محاسبي الذكي", "Smart Accountant App Preview"),
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop
                     )
@@ -495,7 +530,7 @@ fun LandingHeroSection(
             // Floating Glass Badge Top-Start
             FloatingKpiBadge(
                 icon = Icons.AutoMirrored.Filled.TrendingUp,
-                title = "نمو الأرباح الصافية",
+                title = AppStrings.tr(isEnglish, "نمو الأرباح الصافية", "Net Profit Growth"),
                 value = "+34.8%",
                 accent = LandingPalette.EmeraldBright,
                 modifier = Modifier
@@ -507,8 +542,8 @@ fun LandingHeroSection(
             // Floating Glass Badge Bottom-End
             FloatingKpiBadge(
                 icon = Icons.Default.Mic,
-                title = "تسجيل ذكي",
-                value = "صوت ← قيد متوازن",
+                title = AppStrings.tr(isEnglish, "تسجيل ذكي", "Smart Entry"),
+                value = AppStrings.tr(isEnglish, "صوت ← قيد متوازن", "Voice → Balanced Entry"),
                 accent = LandingPalette.GoldBright,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
@@ -525,9 +560,9 @@ fun LandingHeroSection(
             horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            TrustBadgeItem("يعمل بدون إنترنت")
-            TrustBadgeItem("لا يتطلب خبرة محاسبية")
-            TrustBadgeItem("نسخ احتياطي AES-256")
+            TrustBadgeItem(AppStrings.tr(isEnglish, "يعمل بدون إنترنت", "Works Offline"))
+            TrustBadgeItem(AppStrings.tr(isEnglish, "لا يتطلب خبرة محاسبية", "Zero Accounting Jargon"))
+            TrustBadgeItem(AppStrings.tr(isEnglish, "نسخ احتياطي AES-256", "AES-256 Backups"))
         }
     }
 }

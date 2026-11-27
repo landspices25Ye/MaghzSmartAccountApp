@@ -60,6 +60,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.AiChatSessionEntity
 import com.example.data.model.TransactionRecord
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.components.AiMemoryDialog
 import com.example.ui.components.AiSettingsDialog
 import com.example.ui.components.BatchCommandsDialog
@@ -80,6 +82,7 @@ import com.example.ui.viewmodel.AccountingViewModel
 
 @Composable
 fun AiChatScreen(viewModel: AccountingViewModel) {
+    val isEnglish = LocalIsEnglish.current
     val messages by viewModel.chatMessages.collectAsStateWithLifecycle()
     val chatSessions by viewModel.chatSessions.collectAsStateWithLifecycle()
     val activeSessionId by viewModel.activeChatSessionId.collectAsStateWithLifecycle()
@@ -95,7 +98,8 @@ fun AiChatScreen(viewModel: AccountingViewModel) {
     val currencies by viewModel.currencies.collectAsStateWithLifecycle()
     val chatBatchSnapshots by viewModel.chatBatchSnapshots.collectAsStateWithLifecycle()
     val defaultCurrency by viewModel.defaultCurrency.collectAsStateWithLifecycle()
-    val currencySymbol = defaultCurrency?.symbol?.ifBlank { "ر.س" } ?: "ر.س"
+    val fallbackCurrency = AppStrings.tr(isEnglish, "ر.س", "SAR")
+    val currencySymbol = defaultCurrency?.symbol?.ifBlank { fallbackCurrency } ?: fallbackCurrency
 
     var inputText by remember { mutableStateOf("") }
     var showQuickPrompts by remember(activeSessionId) { mutableStateOf(messages.size <= 1) }
@@ -133,7 +137,7 @@ fun AiChatScreen(viewModel: AccountingViewModel) {
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             AiChatHeader(
-                sessionTitle = activeSession?.title ?: "محادثة جديدة",
+                sessionTitle = activeSession?.title ?: AppStrings.tr(isEnglish, "محادثة جديدة", "New Chat"),
                 isPinned = activeSession?.isPinned == true,
                 sessionsCount = chatSessions.size,
                 selectedModel = selectedModel,
@@ -160,10 +164,12 @@ fun AiChatScreen(viewModel: AccountingViewModel) {
                     AiQuickPromptsRow(
                         onPromptSelected = { prompt ->
                             when {
-                                prompt.contains("تحليلات الصناديق والديون") -> {
+                                prompt.contains("تحليلات الصناديق والديون") ||
+                                    prompt.contains("Cash & Debt Charts", ignoreCase = true) -> {
                                     showVisualAnalyticsDialog = true
                                 }
-                                prompt.contains("حزمة أوامر") -> {
+                                prompt.contains("حزمة أوامر") ||
+                                    prompt.contains("Batch Commands", ignoreCase = true) -> {
                                     viewModel.clearBatchState()
                                     showBatchDialog = true
                                 }
@@ -267,8 +273,16 @@ fun AiChatScreen(viewModel: AccountingViewModel) {
     if (showClearChatDialog) {
         AlertDialog(
             onDismissRequest = { showClearChatDialog = false },
-            title = { Text("مسح المحادثة") },
-            text = { Text("هل تريد مسح جميع رسائل الجلسة الحالية وإعادة ضبطها؟ (لن تتأثر الذاكرة أو المحادثات السابقة الأخرى).") },
+            title = { Text(AppStrings.tr(isEnglish, "مسح المحادثة", "Clear Chat")) },
+            text = {
+                Text(
+                    AppStrings.tr(
+                        isEnglish,
+                        "هل تريد مسح جميع رسائل الجلسة الحالية وإعادة ضبطها؟ (لن تتأثر الذاكرة أو المحادثات السابقة الأخرى).",
+                        "Clear all messages in the current session and reset it? (Saved memory and other chats won't be affected.)"
+                    )
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -277,12 +291,12 @@ fun AiChatScreen(viewModel: AccountingViewModel) {
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 ) {
-                    Text("مسح")
+                    Text(AppStrings.tr(isEnglish, "مسح", "Clear"))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showClearChatDialog = false }) {
-                    Text("إلغاء")
+                    Text(AppStrings.tr(isEnglish, "إلغاء", "Cancel"))
                 }
             }
         )
@@ -376,6 +390,7 @@ private fun AiNewChatWorkspacePanel(
     onResumeSession: (String) -> Unit,
     onOpenAllHistory: () -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -394,7 +409,7 @@ private fun AiNewChatWorkspacePanel(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "إجراءات وتحليلات فورية",
+                    text = AppStrings.tr(isEnglish, "إجراءات وتحليلات فورية", "Instant Actions & Analytics"),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -405,19 +420,35 @@ private fun AiNewChatWorkspacePanel(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     WorkspaceShortcutTile(
-                        title = "التقرير المالي الشامل",
-                        subtitle = "الصناديق والديون والأرباح",
+                        title = AppStrings.tr(isEnglish, "التقرير المالي الشامل", "Full Financial Report"),
+                        subtitle = AppStrings.tr(isEnglish, "الصناديق والديون والأرباح", "Cash boxes, debts & profit"),
                         icon = Icons.Default.Assessment,
                         accent = PrimaryGreen,
-                        onClick = { onSendPrompt("أعطني التقرير المالي الشامل التفصيلي") },
+                        onClick = {
+                            onSendPrompt(
+                                AppStrings.tr(
+                                    isEnglish,
+                                    "أعطني التقرير المالي الشامل التفصيلي",
+                                    "Give me a detailed full financial report"
+                                )
+                            )
+                        },
                         modifier = Modifier.weight(1f)
                     )
                     WorkspaceShortcutTile(
-                        title = "جرد المخزون وحركته",
-                        subtitle = "الأصناف والمخازن والنواقص",
+                        title = AppStrings.tr(isEnglish, "جرد المخزون وحركته", "Stock & Movements"),
+                        subtitle = AppStrings.tr(isEnglish, "الأصناف والمخازن والنواقص", "Items, warehouses & alerts"),
                         icon = Icons.Default.Inventory2,
                         accent = InfoCyan,
-                        onClick = { onSendPrompt("تقرير المخزون وحركة الأصناف التفصيلي") },
+                        onClick = {
+                            onSendPrompt(
+                                AppStrings.tr(
+                                    isEnglish,
+                                    "تقرير المخزون وحركة الأصناف التفصيلي",
+                                    "Detailed inventory and stock movement report"
+                                )
+                            )
+                        },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -427,16 +458,16 @@ private fun AiNewChatWorkspacePanel(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     WorkspaceShortcutTile(
-                        title = "الرسوم البيانية",
-                        subtitle = "تحليلات مرئية فورية",
+                        title = AppStrings.tr(isEnglish, "الرسوم البيانية", "Visual Charts"),
+                        subtitle = AppStrings.tr(isEnglish, "تحليلات مرئية فورية", "Instant visual analytics"),
                         icon = Icons.Default.Insights,
                         accent = MoneyIncomeGreen,
                         onClick = onOpenAnalytics,
                         modifier = Modifier.weight(1f)
                     )
                     WorkspaceShortcutTile(
-                        title = "حزمة أوامر متعددة",
-                        subtitle = "تنفيذ عدة عمليات دفعة واحدة",
+                        title = AppStrings.tr(isEnglish, "حزمة أوامر متعددة", "Batch Commands"),
+                        subtitle = AppStrings.tr(isEnglish, "تنفيذ عدة عمليات دفعة واحدة", "Run multiple entries at once"),
                         icon = Icons.Default.ElectricBolt,
                         accent = MoneyGold,
                         onClick = onOpenBatch,
@@ -474,7 +505,7 @@ private fun AiNewChatWorkspacePanel(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "الرجوع إلى الدردشات السابقة",
+                                text = AppStrings.tr(isEnglish, "الرجوع إلى الدردشات السابقة", "Resume Recent Chats"),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -484,7 +515,7 @@ private fun AiNewChatWorkspacePanel(
                             onClick = onOpenAllHistory,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                         ) {
-                            Text("عرض الكل", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text(AppStrings.tr(isEnglish, "عرض الكل", "View All"), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
                     }
 
@@ -546,7 +577,7 @@ private fun AiNewChatWorkspacePanel(
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                    contentDescription = "فتح",
+                                    contentDescription = AppStrings.tr(isEnglish, "فتح", "Open"),
                                     tint = MaterialTheme.colorScheme.outline,
                                     modifier = Modifier.size(14.dp)
                                 )

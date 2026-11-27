@@ -54,8 +54,11 @@ import com.example.data.model.CashBox
 import com.example.data.model.Party
 import com.example.data.model.PartyType
 import com.example.data.model.Product
+import com.example.data.model.ReferenceNumberUtils
 import com.example.data.model.Warehouse
 import com.example.data.model.WarehouseStock
+import com.example.localization.AppStrings
+import com.example.localization.LocalIsEnglish
 import com.example.ui.theme.MoneyIncomeGreen
 import java.text.DecimalFormat
 
@@ -76,9 +79,11 @@ fun ProductSaleDialog(
         cashBoxId: Long?,
         isCash: Boolean,
         note: String,
-        warehouseId: Long?
+        warehouseId: Long?,
+        referenceNumber: String
     ) -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     val decimalFormat = remember { DecimalFormat("#,##0.##") }
 
     var quantityText by remember { mutableStateOf("1") }
@@ -91,7 +96,8 @@ fun ProductSaleDialog(
     var selectedWarehouseId by remember(warehouses) {
         mutableStateOf(warehouses.firstOrNull { it.isDefault }?.id ?: warehouses.firstOrNull()?.id)
     }
-    var note by remember { mutableStateOf("بيع ${product.name}") }
+    var referenceNumber by remember { mutableStateOf("") }
+    var note by remember(isEnglish) { mutableStateOf(AppStrings.tr(isEnglish, "بيع ${product.name}", "Sale of ${product.name}")) }
 
     var partyMenuExpanded by remember { mutableStateOf(false) }
     var boxMenuExpanded by remember { mutableStateOf(false) }
@@ -156,12 +162,16 @@ fun ProductSaleDialog(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = "تسجيل فاتورة بيع - [${product.name}]",
+                                text = AppStrings.tr(isEnglish, "تسجيل فاتورة بيع - [${product.name}]", "Sales Invoice - [${product.name}]"),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "المتاح بالمخزن المختار: ${decimalFormat.format(availableInWh)} ${product.unit} (الإجمالي: ${decimalFormat.format(product.quantity)})",
+                                text = AppStrings.tr(
+                                    isEnglish,
+                                    "المتاح بالمخزن المختار: ${decimalFormat.format(availableInWh)} ${product.unit} (الإجمالي: ${decimalFormat.format(product.quantity)})",
+                                    "Available in warehouse: ${decimalFormat.format(availableInWh)} ${product.unit} (Total: ${decimalFormat.format(product.quantity)})"
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.outline
                             )
@@ -169,7 +179,7 @@ fun ProductSaleDialog(
                     }
 
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "إغلاق")
+                        Icon(Icons.Default.Close, contentDescription = AppStrings.tr(isEnglish, "إغلاق", "Close"))
                     }
                 }
 
@@ -178,12 +188,13 @@ fun ProductSaleDialog(
                         expanded = warehouseMenuExpanded,
                         onExpandedChange = { warehouseMenuExpanded = it }
                     ) {
-                        val whName = warehouses.firstOrNull { it.id == selectedWarehouseId }?.name ?: "المخزن الرئيسي"
+                        val whName = warehouses.firstOrNull { it.id == selectedWarehouseId }?.name
+                            ?: AppStrings.tr(isEnglish, "المخزن الرئيسي", "Main Warehouse")
                         OutlinedTextField(
                             value = whName,
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("الصرف من مخزن") },
+                            label = { Text(AppStrings.tr(isEnglish, "الصرف من مخزن", "Issue from Warehouse")) },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = warehouseMenuExpanded) },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -207,7 +218,7 @@ fun ProductSaleDialog(
                     }
                 }
 
-                // Payment Type Toggle (نقدي vs آجل)
+                // Payment Type Toggle
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -215,13 +226,13 @@ fun ProductSaleDialog(
                     FilterChip(
                         selected = isCash,
                         onClick = { isCash = true },
-                        label = { Text("بيع نقدي (قبض)", fontWeight = FontWeight.Bold) },
+                        label = { Text(AppStrings.tr(isEnglish, "بيع نقدي (قبض)", "Cash Sale"), fontWeight = FontWeight.Bold) },
                         modifier = Modifier.weight(1f)
                     )
                     FilterChip(
                         selected = !isCash,
                         onClick = { isCash = false },
-                        label = { Text("بيع آجل (على الحساب)", fontWeight = FontWeight.Bold) },
+                        label = { Text(AppStrings.tr(isEnglish, "بيع آجل (على الحساب)", "Credit Sale"), fontWeight = FontWeight.Bold) },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -234,7 +245,7 @@ fun ProductSaleDialog(
                     OutlinedTextField(
                         value = quantityText,
                         onValueChange = { quantityText = it },
-                        label = { Text("الكمية المباعة (${product.unit}) *") },
+                        label = { Text("${AppStrings.tr(isEnglish, "الكمية المباعة", "Qty Sold")} (${product.unit}) *") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier
@@ -246,7 +257,7 @@ fun ProductSaleDialog(
                     OutlinedTextField(
                         value = priceText,
                         onValueChange = { priceText = it },
-                        label = { Text("سعر البيع للوحدة ($currencySymbol)") },
+                        label = { Text("${AppStrings.tr(isEnglish, "سعر البيع للوحدة", "Unit Price")} ($currencySymbol)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier
@@ -267,7 +278,7 @@ fun ProductSaleDialog(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("إجمالي قيمة الفاتورة:", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(AppStrings.tr(isEnglish, "إجمالي قيمة الفاتورة:", "Total Invoice Amount:"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             Text(
                                 "${decimalFormat.format(totalInvoiceAmount)} $currencySymbol",
                                 fontSize = 14.sp,
@@ -280,7 +291,7 @@ fun ProductSaleDialog(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("ربح الفاتورة التقديري:", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
+                            Text(AppStrings.tr(isEnglish, "ربح الفاتورة التقديري:", "Estimated Profit:"), fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
                             Text(
                                 "+${decimalFormat.format(estimatedProfit)} $currencySymbol",
                                 fontSize = 11.sp,
@@ -297,12 +308,18 @@ fun ProductSaleDialog(
                         expanded = partyMenuExpanded,
                         onExpandedChange = { partyMenuExpanded = it }
                     ) {
-                        val partyName = customers.firstOrNull { it.id == selectedPartyId }?.name ?: "بدون تحديد عميل (عميل عام)"
+                        val partyName = customers.firstOrNull { it.id == selectedPartyId }?.name
+                            ?: AppStrings.tr(isEnglish, "بدون تحديد عميل (عميل عام)", "Walk-in Cash Customer")
                         OutlinedTextField(
                             value = partyName,
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text(if (!isCash) "العميل (مطلوب للبيع الآجل) *" else "العميل (اختياري)") },
+                            label = {
+                                Text(
+                                    if (!isCash) AppStrings.tr(isEnglish, "العميل (مطلوب للبيع الآجل) *", "Customer (Required for Credit) *")
+                                    else AppStrings.tr(isEnglish, "العميل (اختياري)", "Customer (Optional)")
+                                )
+                            },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = partyMenuExpanded) },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -315,15 +332,16 @@ fun ProductSaleDialog(
                             onDismissRequest = { partyMenuExpanded = false }
                         ) {
                             DropdownMenuItem(
-                                text = { Text("بدون تحديد عميل (عميل عام)") },
+                                text = { Text(AppStrings.tr(isEnglish, "بدون تحديد عميل (عميل عام)", "Walk-in Cash Customer")) },
                                 onClick = {
                                     selectedPartyId = null
                                     partyMenuExpanded = false
                                 }
                             )
                             customers.forEach { customer ->
+                                val balStr = AppStrings.tr(isEnglish, "رصيده", "Bal")
                                 DropdownMenuItem(
-                                    text = { Text("${customer.name} (رصيده: ${decimalFormat.format(customer.balance)} $currencySymbol)") },
+                                    text = { Text("${customer.name} ($balStr: ${decimalFormat.format(customer.balance)} $currencySymbol)") },
                                     onClick = {
                                         selectedPartyId = customer.id
                                         partyMenuExpanded = false
@@ -340,12 +358,13 @@ fun ProductSaleDialog(
                         expanded = boxMenuExpanded,
                         onExpandedChange = { boxMenuExpanded = it }
                     ) {
-                        val boxName = cashBoxes.firstOrNull { it.id == selectedBoxId }?.name ?: "الصندوق الرئيسي"
+                        val boxName = cashBoxes.firstOrNull { it.id == selectedBoxId }?.name
+                            ?: AppStrings.tr(isEnglish, "الصندوق الرئيسي", "Main Cash Box")
                         OutlinedTextField(
                             value = boxName,
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("الصندوق / الخزينة المستلمة للبيع النقدي") },
+                            label = { Text(AppStrings.tr(isEnglish, "الصندوق / الخزينة المستلمة للبيع النقدي", "Receiving Cash Box")) },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = boxMenuExpanded) },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -358,8 +377,9 @@ fun ProductSaleDialog(
                             onDismissRequest = { boxMenuExpanded = false }
                         ) {
                             cashBoxes.forEach { box ->
+                                val balStr = AppStrings.tr(isEnglish, "رصيده", "Bal")
                                 DropdownMenuItem(
-                                    text = { Text("${box.name} (رصيده: ${decimalFormat.format(box.balance)} $currencySymbol)") },
+                                    text = { Text("${box.name} ($balStr: ${decimalFormat.format(box.balance)} $currencySymbol)") },
                                     onClick = {
                                         selectedBoxId = box.id
                                         boxMenuExpanded = false
@@ -370,11 +390,24 @@ fun ProductSaleDialog(
                     }
                 }
 
+                // Paper Reference Number
+                OutlinedTextField(
+                    value = referenceNumber,
+                    onValueChange = { referenceNumber = it },
+                    label = { Text(AppStrings.referenceLabel(isEnglish)) },
+                    placeholder = { Text(AppStrings.referencePlaceholder(isEnglish)) },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("sale_reference_number_input"),
+                    shape = RoundedCornerShape(12.dp)
+                )
+
                 // Note
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
-                    label = { Text("ملاحظة / البيان") },
+                    label = { Text(AppStrings.tr(isEnglish, "ملاحظة / البيان", "Note / Description")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
@@ -392,13 +425,22 @@ fun ProductSaleDialog(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text("إلغاء")
+                        Text(AppStrings.tr(isEnglish, "إلغاء", "Cancel"))
                     }
 
                     Button(
                         onClick = {
                             if (quantity > 0 && unitPrice > 0) {
-                                onConfirm(quantity, unitPrice, selectedPartyId, if (isCash) selectedBoxId else null, isCash, note.trim(), selectedWarehouseId)
+                                onConfirm(
+                                    quantity,
+                                    unitPrice,
+                                    selectedPartyId,
+                                    if (isCash) selectedBoxId else null,
+                                    isCash,
+                                    note.trim(),
+                                    selectedWarehouseId,
+                                    ReferenceNumberUtils.normalizeReference(referenceNumber)
+                                )
                                 onDismiss()
                             }
                         },
@@ -409,7 +451,7 @@ fun ProductSaleDialog(
                         colors = ButtonDefaults.buttonColors(containerColor = MoneyIncomeGreen),
                         enabled = quantity > 0 && unitPrice > 0 && (isCash || selectedPartyId != null)
                     ) {
-                        Text("إتمام البيع 🛒", fontWeight = FontWeight.Bold)
+                        Text(AppStrings.tr(isEnglish, "إتمام البيع 🛒", "Complete Sale 🛒"), fontWeight = FontWeight.Bold)
                     }
                 }
             }

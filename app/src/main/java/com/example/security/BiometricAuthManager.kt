@@ -7,12 +7,32 @@ import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 
-enum class BiometricStatus(val descriptionAr: String) {
-    AVAILABLE("البصمة متوفرة ومجهزة"),
-    NO_HARDWARE("الجهاز لا يدعم مستشعر البصمة"),
-    HARDWARE_UNAVAILABLE("مستشعر البصمة غير متاح حالياً"),
-    NONE_ENROLLED("لم يتم تسجيل بصمة إصبع أو وجه في إعدادات الجهاز"),
-    UNSUPPORTED("نوع المصادقة غير مدعوم على هذا النظام")
+enum class BiometricStatus(
+    val descriptionAr: String,
+    val descriptionEn: String = descriptionAr
+) {
+    AVAILABLE(
+        descriptionAr = "البصمة متوفرة ومجهزة",
+        descriptionEn = "Biometrics available and ready"
+    ),
+    NO_HARDWARE(
+        descriptionAr = "الجهاز لا يدعم مستشعر البصمة",
+        descriptionEn = "This device has no biometric sensor"
+    ),
+    HARDWARE_UNAVAILABLE(
+        descriptionAr = "مستشعر البصمة غير متاح حالياً",
+        descriptionEn = "Biometric hardware is currently unavailable"
+    ),
+    NONE_ENROLLED(
+        descriptionAr = "لم يتم تسجيل بصمة إصبع أو وجه في إعدادات الجهاز",
+        descriptionEn = "No fingerprint or face enrolled in device settings"
+    ),
+    UNSUPPORTED(
+        descriptionAr = "نوع المصادقة غير مدعوم على هذا النظام",
+        descriptionEn = "Biometric authentication is not supported on this OS"
+    );
+
+    fun displayDescription(isEnglish: Boolean): String = if (isEnglish) descriptionEn else descriptionAr
 }
 
 object BiometricAuthManager {

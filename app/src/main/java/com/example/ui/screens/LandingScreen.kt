@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.example.localization.LocalIsEnglish
 import com.example.ui.components.landing.LandingBentoFeaturesSection
 import com.example.ui.components.landing.LandingComparisonSection
 import com.example.ui.components.landing.LandingFaqSection
@@ -46,6 +47,7 @@ fun LandingScreen(
     initialSkipOnNextLaunch: Boolean = false,
     onContinue: (destination: LandingDestination, skipFutureLaunches: Boolean) -> Unit
 ) {
+    val isEnglish = LocalIsEnglish.current
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
     var skipOnNextLaunch by remember { mutableStateOf(initialSkipOnNextLaunch) }
@@ -54,7 +56,7 @@ fun LandingScreen(
         onContinue(LandingDestination.DASHBOARD, skipOnNextLaunch)
     }
 
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+    CompositionLocalProvider(LocalLayoutDirection provides if (isEnglish) LayoutDirection.Ltr else LayoutDirection.Rtl) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
