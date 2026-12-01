@@ -266,6 +266,9 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
     private val _openBatchInspectorSignal = MutableStateFlow(0)
     val openBatchInspectorSignal: StateFlow<Int> = _openBatchInspectorSignal.asStateFlow()
 
+    val driveSyncStatus: StateFlow<com.example.data.backup.DriveSyncStatusSnapshot> =
+        com.example.data.backup.DriveSyncStatusMonitor.status
+
     init {
         val database = AppDatabase.getInstance(application)
         repository = AccountingRepository(database)
@@ -471,9 +474,30 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
             aiPreferences.setActiveChatSessionId(activeSession.id)
 
             refreshFinancialStatements()
+            com.example.data.backup.DriveSyncStatusMonitor.startObserving(application)
             com.example.data.backup.LocalDatabaseBackupManager.checkAndTriggerAutoBackup(application, repository)
             com.example.data.backup.BackupScheduler(application).rescheduleIfEnabled()
         }
+
+        viewModelScope.launch {
+            com.example.data.backup.DriveSyncStatusMonitor.reconnectSignal.collect { tick ->
+                if (tick > 0L) {
+                    val isEn = com.example.localization.LanguagePreferences.isEnglishActive(
+                        appLanguage.value,
+                        application
+                    )
+                    com.example.data.backup.GoogleDriveBackupManager.syncPendingBackupIfOnline(
+                        context = application,
+                        repository = repository,
+                        isEnglish = isEn
+                    )
+                }
+            }
+        }
+    }
+
+    fun refreshDriveSyncStatus() {
+        com.example.data.backup.DriveSyncStatusMonitor.refresh(getApplication())
     }
 
     fun refreshFinancialStatements() {

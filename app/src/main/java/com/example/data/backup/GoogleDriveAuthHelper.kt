@@ -1,34 +1,74 @@
 package com.example.data.backup
 
+import android.app.Activity
 import android.app.PendingIntent
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
+import android.util.Log
+import androidx.credentials.ClearCredentialStateRequest
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailability
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Scope
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 
+data class DriveAccountHint(
+    val email: String = "",
+    val displayName: String = ""
+)
+
 sealed class DriveAuthOutcome {
-    data class Authorized(val accessToken: String) : DriveAuthOutcome()
-    data class NeedsResolution(val pendingIntent: PendingIntent) : DriveAuthOutcome()
-    data class Error(val message: String) : DriveAuthOutcome()
+    data class Authorized(
+        val accessToken: String,
+        val accountHint: DriveAccountHint = DriveAccountHint()
+    ) : DriveAuthOutcome()
+
+    data class NeedsResolution(
+        val pendingIntent: PendingIntent,
+        val accountHint: DriveAccountHint = DriveAccountHint()
+    ) : DriveAuthOutcome()
+
+    data class Error(
+        val message: String,
+        val statusCode: Int? = null,
+        val isConfigurationError: Boolean = false
+    ) : DriveAuthOutcome()
 }
 
 /**
- * Handles Google Drive OAuth authorization using Google Identity Services AuthorizationClient
+ * Handles Google Account selection via Jetpack Credential Manager (when Web Client ID is provisioned)
+ * and Google Drive OAuth authorization via Google Identity Services AuthorizationClient
  * with least-privilege `drive.file` scope.
  */
 object GoogleDriveAuthHelper {
 
+    private const val TAG = "GoogleDriveAuth"
     const val DRIVE_FILE_SCOPE_URI = "https://www.googleapis.com/auth/drive.file"
     private val driveFileScope = Scope(DRIVE_FILE_SCOPE_URI)
+    private const val INTERACTIVE_AUTH_TIMEOUT_MS = 20_000L
+    private const val SILENT_AUTH_TIMEOUT_MS = 4_000L
 
     private val revokeClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -37,67 +77,351 @@ object GoogleDriveAuthHelper {
             .build()
     }
 
-    suspend fun authorize(context: Context): DriveAuthOutcome = suspendCancellableCoroutine { cont ->
-        try {
-            val request = AuthorizationRequest.builder()
-                .setRequestedScopes(listOf(driveFileScope))
-                .build()
+    tailrec fun findActivity(context: Context?): Activity? = when (context) {
+        is Activity -> context
+        is ContextWrapper -> findActivity(context.baseContext)
+        else -> null
+    }
 
-            Identity.getAuthorizationClient(context)
-                .authorize(request)
-                .addOnSuccessListener { result ->
-                    if (!cont.isActive) return@addOnSuccessListener
-                    val token = result.accessToken
-                    val pending = result.pendingIntent
-                    when {
-                        result.hasResolution() && pending != null -> {
-                            cont.resume(DriveAuthOutcome.NeedsResolution(pending))
-                        }
-                        !token.isNullOrBlank() -> {
-                            cont.resume(DriveAuthOutcome.Authorized(token))
-                        }
-                        else -> {
-                            cont.resume(DriveAuthOutcome.Error("لم يتم استلام رمز وصول صالح من Google"))
-                        }
-                    }
-                }
-                .addOnFailureListener { exc ->
-                    if (!cont.isActive) return@addOnFailureListener
-                    cont.resume(
-                        DriveAuthOutcome.Error(
-                            exc.localizedMessage ?: "تعذر التفويض مع خدمات Google Play"
-                        )
+    fun isPlayServicesAvailable(context: Context): Boolean {
+        return try {
+            GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) == ConnectionResult.SUCCESS
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /**
+     * Resolves `R.string.default_web_client_id` generated by Google Services plugin from `app/google-services.json`.
+     * Returns null cleanly if Android Firebase/OAuth config has not been provisioned yet.
+     */
+    fun resolveDefaultWebClientId(context: Context): String? {
+        return try {
+            val resId = context.resources.getIdentifier(
+                "default_web_client_id",
+                "string",
+                context.packageName
+            )
+            if (resId == 0) null
+            else context.getString(resId).trim().takeIf { it.isNotEmpty() }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    fun resolveCloudProjectId(context: Context): String? {
+        return try {
+            val resId = context.resources.getIdentifier(
+                "project_id",
+                "string",
+                context.packageName
+            )
+            if (resId == 0) null
+            else context.getString(resId).trim().takeIf { it.isNotEmpty() }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /**
+     * Interactive sign-in + Google Drive authorization flow:
+     * 1. Optionally clears cached credential state if user clicked "Switch Account".
+     * 2. If `default_web_client_id` is configured, prompts Google Account selection via Credential Manager
+     *    (`GetSignInWithGoogleOption`, one option per request) so the host app has a deterministic Google account
+     *    and email hint even on clean devices/emulators.
+     * 3. Requests least-privilege `drive.file` scope via `AuthorizationClient.authorize(activity)`.
+     */
+    suspend fun signInAndAuthorize(
+        context: Context,
+        isEnglish: Boolean = false,
+        forceAccountPicker: Boolean = false
+    ): DriveAuthOutcome {
+        if (!isPlayServicesAvailable(context)) {
+            return DriveAuthOutcome.Error(
+                message = if (isEnglish) {
+                    "Google Play Services is unavailable or disabled on this device."
+                } else {
+                    "خدمات Google Play غير متوفرة أو غير مفعلة على هذا الجهاز."
+                },
+                isConfigurationError = false
+            )
+        }
+
+        val activity = findActivity(context)
+        if (forceAccountPicker) {
+            clearCredentialStateBestEffort(context)
+        }
+
+        var accountHint = DriveAccountHint()
+        val webClientId = resolveDefaultWebClientId(context)
+        if (!webClientId.isNullOrBlank() && activity != null) {
+            try {
+                val credentialManager = CredentialManager.create(activity)
+                val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = webClientId).build()
+                val credRequest = GetCredentialRequest.Builder()
+                    .addCredentialOption(signInOption)
+                    .build()
+                val credResult = credentialManager.getCredential(activity, credRequest).credential
+                if (credResult is CustomCredential &&
+                    credResult.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+                ) {
+                    val googleCred = GoogleIdTokenCredential.createFrom(credResult.data)
+                    accountHint = DriveAccountHint(
+                        email = googleCred.id,
+                        displayName = googleCred.displayName.orEmpty()
                     )
                 }
-        } catch (t: Throwable) {
-            if (cont.isActive) {
-                cont.resume(DriveAuthOutcome.Error(t.localizedMessage ?: "فشل تهيئة مصادقة Google"))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: GetCredentialCancellationException) {
+                Log.w(TAG, "Google account picker cancelled: ${e.message}")
+                // Still fall through only if forceAccountPicker was NOT requested? No, if user cancelled
+                // interactive sign-in or SHA-1 failed, surface clear cancellation / config message.
+                return DriveAuthOutcome.Error(
+                    message = if (isEnglish) {
+                        "Google Sign-In was cancelled or blocked by OAuth/SHA-1 configuration. Please check your Google account and try again."
+                    } else {
+                        "تم إلغاء اختيار حساب Google أو تعذر التحقق من بصمة التوقيع (OAuth/SHA-1). تأكد من تسجيل الدخول في الجهاز وحاول مجدداً."
+                    },
+                    statusCode = CommonStatusCodes.CANCELED
+                )
+            } catch (e: NoCredentialException) {
+                Log.w(TAG, "No Google credential via CredentialManager, falling back to AuthorizationClient: ${e.message}")
+            } catch (e: GetCredentialException) {
+                Log.w(TAG, "CredentialManager step failed (${e.type}), falling back to AuthorizationClient: ${e.message}")
+            } catch (t: Throwable) {
+                Log.w(TAG, "Unexpected CredentialManager error, falling back to AuthorizationClient: ${t.message}")
             }
         }
+
+        return authorize(context = context, isEnglish = isEnglish, accountHint = accountHint)
+    }
+
+    suspend fun authorize(
+        context: Context,
+        isEnglish: Boolean = false,
+        accountHint: DriveAccountHint = DriveAccountHint()
+    ): DriveAuthOutcome {
+        if (!isPlayServicesAvailable(context)) {
+            return DriveAuthOutcome.Error(
+                if (isEnglish) "Google Play Services is unavailable on this device."
+                else "خدمات Google Play غير متوفرة أو غير مفعلة على هذا الجهاز."
+            )
+        }
+        val authContext: Context = findActivity(context) ?: context
+        return withTimeoutOrNull(INTERACTIVE_AUTH_TIMEOUT_MS) {
+            suspendCancellableCoroutine { cont ->
+                try {
+                    val request = AuthorizationRequest.builder()
+                        .setRequestedScopes(listOf(driveFileScope))
+                        .build()
+
+                    Identity.getAuthorizationClient(authContext)
+                        .authorize(request)
+                        .addOnSuccessListener { result ->
+                            if (!cont.isActive) return@addOnSuccessListener
+                            val token = result.accessToken
+                            val pending = result.pendingIntent
+                            when {
+                                result.hasResolution() && pending != null -> {
+                                    cont.resume(DriveAuthOutcome.NeedsResolution(pending, accountHint))
+                                }
+                                !token.isNullOrBlank() -> {
+                                    cont.resume(DriveAuthOutcome.Authorized(token, accountHint))
+                                }
+                                else -> {
+                                    cont.resume(
+                                        DriveAuthOutcome.Error(
+                                            if (isEnglish) "Google did not return a valid Drive access token."
+                                            else "لم يتم استلام رمز وصول صالح من Google Drive."
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                        .addOnFailureListener { exc ->
+                            if (!cont.isActive) return@addOnFailureListener
+                            Log.e(TAG, "AuthorizationClient.authorize failed", exc)
+                            cont.resume(mapAuthException(exc, isEnglish))
+                        }
+                        .addOnCanceledListener {
+                            if (cont.isActive) {
+                                cont.resume(
+                                    DriveAuthOutcome.Error(
+                                        message = if (isEnglish) "Google Drive authorization was cancelled."
+                                        else "تم إلغاء طلب تفويض Google Drive.",
+                                        statusCode = CommonStatusCodes.CANCELED
+                                    )
+                                )
+                            }
+                        }
+                } catch (t: Throwable) {
+                    Log.e(TAG, "AuthorizationClient setup threw exception", t)
+                    if (cont.isActive) {
+                        cont.resume(mapAuthException(t, isEnglish))
+                    }
+                }
+            }
+        } ?: DriveAuthOutcome.Error(
+            message = if (isEnglish) "Connection to Google Play Services timed out. Check your internet connection."
+            else "انتهت مهلة الاتصال بخدمات Google Play. يرجى التحقق من الإنترنت والمحاولة مرة أخرى.",
+            statusCode = CommonStatusCodes.TIMEOUT
+        )
     }
 
     /**
      * Attempts silent authorization in background workers/schedulers without launching UI.
      */
     suspend fun authorizeSilentToken(context: Context): String? {
-        return when (val outcome = authorize(context)) {
-            is DriveAuthOutcome.Authorized -> outcome.accessToken
-            else -> null
+        if (!isPlayServicesAvailable(context)) return null
+        return withTimeoutOrNull(SILENT_AUTH_TIMEOUT_MS) {
+            when (val outcome = authorize(context)) {
+                is DriveAuthOutcome.Authorized -> outcome.accessToken
+                else -> null
+            }
         }
     }
 
-    fun extractAccessTokenFromResult(context: Context, resultData: Intent?): Result<String> {
+    fun extractAccessTokenFromResult(
+        context: Context,
+        resultData: Intent?
+    ): Result<String> = extractAccessTokenFromResult(
+        context = context,
+        resultCode = Activity.RESULT_OK,
+        resultData = resultData,
+        isEnglish = false
+    )
+
+    private fun extractIntentErrorHint(intent: Intent?): String {
+        val extras = intent?.extras ?: return ""
         return try {
-            val authResult = Identity.getAuthorizationClient(context)
+            buildString {
+                for (key in extras.keySet()) {
+                    @Suppress("DEPRECATION")
+                    val value = extras.get(key)?.toString().orEmpty()
+                    if (value.isNotBlank()) {
+                        append(key).append('=').append(value).append(' ')
+                    }
+                }
+            }.trim()
+        } catch (_: Throwable) {
+            ""
+        }
+    }
+
+    fun extractAccessTokenFromResult(
+        context: Context,
+        resultCode: Int,
+        resultData: Intent?,
+        isEnglish: Boolean = false
+    ): Result<String> {
+        val intentHint = extractIntentErrorHint(resultData)
+        val looksLikeAccessDenied = intentHint.contains("access_denied", ignoreCase = true) ||
+            intentHint.contains("verification", ignoreCase = true) ||
+            intentHint.contains("blocked", ignoreCase = true)
+
+        if (resultCode != Activity.RESULT_OK && (resultData == null || looksLikeAccessDenied)) {
+            val projectId = resolveCloudProjectId(context)
+            val projectNoteEn = projectId?.let { " (Project: $it)" }.orEmpty()
+            val projectNoteAr = projectId?.let { " (المشروع: $it)" }.orEmpty()
+            return Result.failure(
+                IllegalStateException(
+                    if (isEnglish) {
+                        "Google Drive authorization was blocked or cancelled (access_denied / code $resultCode). If Google showed 'App has not completed verification', add your Gmail under OAuth Consent Screen → Audience → Test users in Google Cloud$projectNoteEn, or use System Drive Picker below."
+                    } else {
+                        "تم حظر تفويض Google Drive أو إلغاؤه (access_denied). إذا ظهرت رسالة 'لم يكمل التطبيق عملية التحقق'، أضف بريدك ضمن مستخدمي الاختبار (Test users) في Google Cloud$projectNoteAr، أو استخدم زر الحفظ عبر مستكشف Drive أدناه."
+                    }
+                )
+            )
+        }
+        return try {
+            val authContext: Context = findActivity(context) ?: context
+            val authResult = Identity.getAuthorizationClient(authContext)
                 .getAuthorizationResultFromIntent(resultData)
             val token = authResult.accessToken
             if (token.isNullOrBlank()) {
-                Result.failure(IllegalStateException("لم يكتمل التفويض للوصول إلى Google Drive"))
+                Result.failure(
+                    IllegalStateException(
+                        if (isEnglish) "Google Drive authorization did not grant an access token."
+                        else "لم يكتمل تفويض الوصول إلى Google Drive."
+                    )
+                )
             } else {
                 Result.success(token)
             }
-        } catch (e: Exception) {
-            Result.failure(e)
+        } catch (t: Throwable) {
+            Log.e(TAG, "extractAccessTokenFromResult failed (hint=$intentHint)", t)
+            Result.failure(IllegalStateException(mapAuthException(t, isEnglish).message, t))
+        }
+    }
+
+    internal fun mapAuthException(t: Throwable, isEnglish: Boolean): DriveAuthOutcome.Error {
+        val apiExc = t as? ApiException
+        val code = apiExc?.statusCode
+        val rawMsg = t.localizedMessage?.trim().orEmpty()
+        val isAccessDenied = rawMsg.contains("access_denied", ignoreCase = true) ||
+            rawMsg.contains("verification", ignoreCase = true)
+
+        val msg = when {
+            isAccessDenied -> if (isEnglish) {
+                "Access blocked by Google OAuth verification (access_denied). Add your Gmail to OAuth Test users in Google Cloud Console or use System Drive Picker."
+            } else {
+                "تم حظر الوصول من Google لأن التطبيق في وضع الاختبار (access_denied). أضف بريدك في Test users داخل Google Cloud أو استخدم الحفظ عبر مستكشف Drive."
+            }
+            code == CommonStatusCodes.DEVELOPER_ERROR -> if (isEnglish) {
+                "Android OAuth client / SHA-1 fingerprint mismatch (Code 10). Register this app's package name and signing SHA-1 in Google Cloud / Firebase."
+            } else {
+                "إعداد OAuth الخاص بتطبيق Android غير مكتمل (خطأ 10: بصمة التوقيع SHA-1 أو معرف التطبيق غير مسجل في المشروع السحابي)."
+            }
+            code == CommonStatusCodes.SIGN_IN_REQUIRED -> if (isEnglish) {
+                "Please sign in with a Google account on this device first (Code 4)."
+            } else {
+                "يرجى تسجيل الدخول بحساب Google على الجهاز أولاً ثم إعادة المحاولة (رمز 4)."
+            }
+            code == CommonStatusCodes.NETWORK_ERROR -> if (isEnglish) {
+                "Network error while contacting Google Drive services (Code 7). Check your internet connection."
+            } else {
+                "خطأ في شبكة الإنترنت أثناء الاتصال بخدمات Google (رمز 7). تأكد من الاتصال وحاول مجدداً."
+            }
+            code == CommonStatusCodes.CANCELED -> if (isEnglish) {
+                "Google Drive authorization was cancelled or blocked (Code 16 / access_denied). If unverified app error appeared, add your Gmail under Test users in Google Cloud Console."
+            } else {
+                "تم إلغاء تفويض Google Drive أو حظره (رمز 16 / access_denied). إذا ظهرت رسالة عدم التحقق من Google، أضف بريدك ضمن Test users في Google Cloud."
+            }
+            code == CommonStatusCodes.SERVICE_VERSION_UPDATE_REQUIRED -> if (isEnglish) {
+                "Please update Google Play Services on this device to connect Google Drive (Code 2)."
+            } else {
+                "يرجى تحديث خدمات Google Play على الجهاز للاتصال بـ Google Drive (رمز 2)."
+            }
+            code == CommonStatusCodes.API_NOT_CONNECTED || code == CommonStatusCodes.INTERNAL_ERROR -> if (isEnglish) {
+                "Google Play authentication service unavailable right now (Code $code). Try again or switch account."
+            } else {
+                "تعذر الاتصال بخدمة مصادقة Google حالياً (رمز $code). أعد المحاولة أو جرّب اختيار الحساب."
+            }
+            else -> {
+                if (isEnglish) {
+                    if (rawMsg.isNotBlank()) "Google Drive connection error: $rawMsg"
+                    else "Failed to connect Google Drive account."
+                } else {
+                    if (rawMsg.isNotBlank()) "تعذر الاتصال بحساب Google Drive: $rawMsg"
+                    else "تعذر الاتصال بحساب Google Drive."
+                }
+            }
+        }
+        return DriveAuthOutcome.Error(
+            message = msg,
+            statusCode = code,
+            isConfigurationError = code == CommonStatusCodes.DEVELOPER_ERROR || code == CommonStatusCodes.CANCELED || isAccessDenied
+        )
+    }
+
+    suspend fun clearCredentialStateBestEffort(context: Context) = withContext(Dispatchers.IO + NonCancellable) {
+        if (!isPlayServicesAvailable(context)) return@withContext
+        try {
+            withTimeoutOrNull(2_500L) {
+                CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest())
+            }
+        } catch (_: Throwable) {
         }
     }
 

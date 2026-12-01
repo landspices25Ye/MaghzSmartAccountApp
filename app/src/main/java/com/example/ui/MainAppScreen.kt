@@ -100,6 +100,7 @@ import com.example.ui.components.DatabaseBackupDialog
 import com.example.ui.components.ExpenseCategoriesDialog
 import com.example.ui.components.LanguageSettingsDialog
 import com.example.ui.components.ReminderSettingsDialog
+import com.example.ui.components.RoomDriveSyncStatusBar
 import com.example.ui.components.ThemeSettingsDialog
 import com.example.ui.components.VoiceTransactionDialog
 import com.example.ui.components.batch.InternalVerificationConflictDialog
@@ -161,6 +162,7 @@ fun MainAppScreen(
     val conflictAlert by viewModel.conflictAlertDialog.collectAsStateWithLifecycle()
     val conflictToast by viewModel.conflictToastMessage.collectAsStateWithLifecycle()
     val openBatchInspectorSignal by viewModel.openBatchInspectorSignal.collectAsStateWithLifecycle()
+    val driveSyncStatus by viewModel.driveSyncStatus.collectAsStateWithLifecycle()
 
     LaunchedEffect(feedback) {
         feedback?.let { msg ->
@@ -332,7 +334,7 @@ fun MainAppScreen(
                                             leadingIcon = { Icon(Icons.Default.Assessment, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
                                         )
                                         DropdownMenuItem(
-                                            text = { Text(if (isEnglish) "💾 Backup & Restore" else "💾 النسخ الاحتياطي والتصدير") },
+                                            text = { Text(if (isEnglish) "💾 Backup & Google Drive" else "💾 النسخ الاحتياطي و Google Drive") },
                                             onClick = { showTopMenu = false; showBackupDialog = true },
                                             leadingIcon = { Icon(Icons.Default.Backup, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
                                         )
@@ -377,6 +379,17 @@ fun MainAppScreen(
                             HorizontalDivider(
                                 thickness = 0.8.dp,
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                            )
+                            RoomDriveSyncStatusBar(
+                                snapshot = driveSyncStatus,
+                                onClick = {
+                                    viewModel.refreshDriveSyncStatus()
+                                    showBackupDialog = true
+                                }
+                            )
+                            HorizontalDivider(
+                                thickness = 0.8.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
                             )
                         }
                     },

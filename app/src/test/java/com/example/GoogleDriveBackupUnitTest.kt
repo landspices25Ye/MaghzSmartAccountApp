@@ -1,12 +1,18 @@
 package com.example
 
+import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.backup.BackupCryptoManager
 import com.example.data.backup.BackupDecryptionException
 import com.example.data.backup.BackupFormat
+import com.example.data.backup.DriveAccountHint
+import com.example.data.backup.DriveSyncStatusMonitor
+import com.example.data.backup.DriveSyncVisualState
 import com.example.data.backup.DriveUploadMetadata
+import com.example.data.backup.GoogleDriveAuthHelper
 import com.example.data.backup.GoogleDriveBackupManager
 import com.example.data.backup.GoogleDriveRestClient
 import com.example.data.backup.LocalDatabaseBackupManager
@@ -14,6 +20,9 @@ import com.example.data.local.AppDatabase
 import com.example.data.model.TransactionRecord
 import com.example.data.model.TransactionType
 import com.example.data.repository.AccountingRepository
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.CommonStatusCodes
+import com.google.android.gms.common.api.Status
 import kotlinx.coroutines.runBlocking
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -53,10 +62,12 @@ class GoogleDriveBackupUnitTest {
         repository = AccountingRepository(database)
         context.getSharedPreferences("smart_accountant_gdrive_backup_prefs", Context.MODE_PRIVATE)
             .edit().clear().commit()
+        DriveSyncStatusMonitor.resetForTesting(context)
     }
 
     @After
     fun teardown() {
+        DriveSyncStatusMonitor.resetForTesting(context)
         database.close()
     }
 
@@ -342,6 +353,153 @@ class GoogleDriveBackupUnitTest {
         val delRes = restClient.deleteFile("tok_live", "cloud_file_77")
         assertTrue(delRes.isSuccess)
         assertEquals(listOf("cloud_file_77"), deletedIds)
+    }
+
+    @Test
+    fun authHelper_mapAuthException_mapsGmsCodesBilingually() {
+        val devErrEn = GoogleDriveAuthHelper.mapAuthException(
+            ApiException(Status(CommonStatusCodes.DEVELOPER_ERROR)),
+            isEnglish = true
+        )
+        assertTrue(devErrEn.isConfigurationError)
+        assertEquals(CommonStatusCodes.DEVELOPER_ERROR, devErrEn.statusCode)
+        assertTrue(devErrEn.message.contains("SHA-1"))
+
+        val devErrAr = GoogleDriveAuthHelper.mapAuthException(
+            ApiException(Status(CommonStatusCodes.DEVELOPER_ERROR)),
+            isEnglish = false
+        )
+        assertTrue(devErrAr.isConfigurationError)
+        assertTrue(devErrAr.message.contains("SHA-1"))
+
+        val netErr = GoogleDriveAuthHelper.mapAuthException(
+            ApiException(Status(CommonStatusCodes.NETWORK_ERROR)),
+            isEnglish = true
+        )
+        assertFalse(netErr.isConfigurationError)
+        assertTrue(netErr.message.contains("Network"))
+
+        val signInErr = GoogleDriveAuthHelper.mapAuthException(
+            ApiException(Status(CommonStatusCodes.SIGN_IN_REQUIRED)),
+            isEnglish = false
+        )
+        assertTrue(signInErr.message.contains("Google"))
+
+        val canceledErr = GoogleDriveAuthHelper.mapAuthException(
+            ApiException(Status(CommonStatusCodes.CANCELED)),
+            isEnglish = true
+        )
+        assertEquals(CommonStatusCodes.CANCELED, canceledErr.statusCode)
+        assertTrue(canceledErr.message.contains("access_denied"))
+
+        val accessDeniedIntent = Intent().putExtra("error", "access_denied")
+        val deniedResEn = GoogleDriveAuthHelper.extractAccessTokenFromResult(
+            context = context,
+            resultCode = Activity.RESULT_CANCELED,
+            resultData = accessDeniedIntent,
+            isEnglish = true
+        )
+        assertTrue(deniedResEn.isFailure)
+        val deniedMsgEn = deniedResEn.exceptionOrNull()?.message.orEmpty()
+        assertTrue(deniedMsgEn.contains("access_denied"))
+        assertTrue(deniedMsgEn.contains("Test users"))
+    }
+
+    @Test
+    fun restClient_parseGoogleApiError_extractsAccessNotConfiguredAndUnauthorized() {
+        val restClient = GoogleDriveRestClient()
+
+        val disabledJson = """
+            {
+              "error": {
+                "code": 403,
+                "message": "Google Drive API has not been used in project 988368693908 before or it is disabled.",
+                "errors": [
+                  {
+                    "message": "Google Drive API has not been used in project 988368693908 before or it is disabled.",
+                    "domain": "usageLimits",
+                    "reason": "accessNotConfigured"
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        val parsed403 = restClient.parseGoogleApiError(disabledJson, 403, "Drive folder lookup failed")
+        assertTrue(parsed403.contains("accessNotConfigured"))
+        assertTrue(parsed403.contains("403"))
+
+        val parsed401 = restClient.parseGoogleApiError("{}", 401, "Drive list failed")
+        assertTrue(parsed401.contains("401"))
+        assertTrue(parsed401.contains("reconnect", ignoreCase = true))
+
+        val hint = DriveAccountHint(email = "hint@example.com", displayName = "Hint Name")
+        assertEquals("hint@example.com", hint.email)
+        assertEquals("Hint Name", hint.displayName)
+    }
+
+    @Test
+    fun syncStatusMonitor_tracksOnlineOfflineAndPendingRoomChanges() = runBlocking {
+        // 1. Disconnected -> LOCAL_ONLY regardless of online/offline
+        DriveSyncStatusMonitor.setOnlineOverrideForTesting(context, true)
+        assertEquals(DriveSyncVisualState.LOCAL_ONLY, DriveSyncStatusMonitor.status.value.visualState)
+        assertTrue(DriveSyncStatusMonitor.status.value.isOnline)
+
+        DriveSyncStatusMonitor.setOnlineOverrideForTesting(context, false)
+        assertEquals(DriveSyncVisualState.LOCAL_ONLY, DriveSyncStatusMonitor.status.value.visualState)
+        assertFalse(DriveSyncStatusMonitor.status.value.isOnline)
+
+        // 2. Connect Google Drive while offline -> OFFLINE_PAUSED
+        GoogleDriveBackupManager.saveConnectedState(
+            context = context,
+            email = "sync@example.com",
+            name = "Sync User",
+            folderId = "folder_sync"
+        )
+        assertEquals(DriveSyncVisualState.OFFLINE_PAUSED, DriveSyncStatusMonitor.status.value.visualState)
+        assertTrue(DriveSyncStatusMonitor.status.value.isDriveConnected)
+
+        // 3. Create Room backup while offline -> syncBackupToDriveIfAutoEnabled queues PENDING_OFFLINE
+        val offlineBackup = LocalDatabaseBackupManager.performBackup(
+            context = context,
+            repository = repository,
+            isAuto = true,
+            format = BackupFormat.JSON,
+            encrypt = false
+        )
+        val offlineSyncRes = GoogleDriveBackupManager.syncBackupToDriveIfAutoEnabled(context, offlineBackup, isEnglish = true)
+        assertTrue(offlineSyncRes != null && offlineSyncRes.isFailure)
+        assertTrue(DriveSyncStatusMonitor.hasPendingSync(context))
+        assertEquals(DriveSyncVisualState.PENDING_OFFLINE, DriveSyncStatusMonitor.status.value.visualState)
+
+        // 4. Transitioning offline -> online triggers reconnectSignal
+        val initialTick = DriveSyncStatusMonitor.reconnectSignal.value
+        DriveSyncStatusMonitor.setOnlineOverrideForTesting(context, true)
+        assertTrue(DriveSyncStatusMonitor.reconnectSignal.value > initialTick)
+        assertTrue(DriveSyncStatusMonitor.status.value.isOnline)
+
+        // 5. Syncing flag shows SYNCING; successful sync clears pending flag -> SYNCED
+        DriveSyncStatusMonitor.setSyncing(context, true)
+        assertEquals(DriveSyncVisualState.SYNCING, DriveSyncStatusMonitor.status.value.visualState)
+        DriveSyncStatusMonitor.setSyncing(context, false)
+
+        GoogleDriveBackupManager.recordSyncOutcome(
+            context = context,
+            timestamp = 1732700005000L,
+            success = true,
+            message = "Synced auto_backup.json",
+            filename = "auto_backup.json"
+        )
+        assertFalse(DriveSyncStatusMonitor.hasPendingSync(context))
+        assertEquals(DriveSyncVisualState.SYNCED, DriveSyncStatusMonitor.status.value.visualState)
+
+        // 6. Error outcome while online & connected -> ERROR
+        GoogleDriveBackupManager.recordSyncOutcome(
+            context = context,
+            timestamp = 1732700009000L,
+            success = false,
+            message = "HTTP 503"
+        )
+        assertEquals(DriveSyncVisualState.ERROR, DriveSyncStatusMonitor.status.value.visualState)
     }
 
     private fun jsonResponse(request: Request, code: Int, jsonBody: String): Response {

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,15 +23,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -68,10 +73,13 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.backup.BackupCryptoManager
 import com.example.data.backup.BackupFormat
 import com.example.data.backup.CloudBackupFileInfo
+import com.example.data.backup.DriveAccountHint
 import com.example.data.backup.DriveAuthOutcome
+import com.example.data.backup.DriveSyncStatusMonitor
 import com.example.data.backup.GoogleDriveAuthHelper
 import com.example.data.backup.GoogleDriveBackupConfig
 import com.example.data.backup.GoogleDriveBackupManager
@@ -104,15 +112,21 @@ fun GoogleDriveBackupCard(
     sizeFormat: DecimalFormat,
     refreshNonce: Int,
     onRequestPassphraseSetup: (onPassphraseReady: () -> Unit) -> Unit,
-    onLocalBackupsChanged: () -> Unit
+    onLocalBackupsChanged: () -> Unit,
+    onSaveViaSystemPicker: () -> Unit = {}
 ) {
     val isEnglish = LocalIsEnglish.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val syncSnapshot by viewModel.driveSyncStatus.collectAsStateWithLifecycle()
 
     var driveConfig by remember { mutableStateOf(GoogleDriveBackupManager.getConfig(context)) }
     var cloudBackups by remember { mutableStateOf<List<CloudBackupFileInfo>>(emptyList()) }
     var isBusy by remember { mutableStateOf(false) }
+    var authStatusMessage by remember { mutableStateOf<String?>(null) }
+    var driveErrorMessage by remember { mutableStateOf<String?>(null) }
+    var lastAccountHint by remember { mutableStateOf(DriveAccountHint()) }
+    var lastAttemptedAction by remember { mutableStateOf(PendingDriveAction.CONNECT) }
 
     var pendingAction by remember { mutableStateOf<PendingDriveAction?>(null) }
     var pendingCloudRestore by remember { mutableStateOf<CloudBackupFileInfo?>(null) }
@@ -129,9 +143,15 @@ fun GoogleDriveBackupCard(
     suspend fun runWithToken(token: String, action: PendingDriveAction) {
         when (action) {
             PendingDriveAction.CONNECT -> {
-                val res = GoogleDriveBackupManager.completeDriveConnection(context, token, isEnglish)
+                val res = GoogleDriveBackupManager.completeDriveConnection(
+                    context = context,
+                    accessToken = token,
+                    isEnglish = isEnglish,
+                    accountHint = lastAccountHint
+                )
                 driveConfig = GoogleDriveBackupManager.getConfig(context)
                 if (res.isSuccess) {
+                    driveErrorMessage = null
                     val listRes = GoogleDriveBackupManager.listCloudBackups(context, token)
                     cloudBackups = listRes.getOrDefault(emptyList())
                     Toast.makeText(
@@ -140,23 +160,25 @@ fun GoogleDriveBackupCard(
                         Toast.LENGTH_SHORT
                     ).show()
                 } else {
-                    Toast.makeText(
-                        context,
-                        res.exceptionOrNull()?.localizedMessage ?: AppStrings.tr(isEnglish, "تعذر ربط Google Drive", "Failed to connect Google Drive"),
-                        Toast.LENGTH_LONG
-                    ).show()
+                    val err = res.exceptionOrNull()?.localizedMessage ?: AppStrings.tr(
+                        isEnglish,
+                        "تعذر ربط Google Drive",
+                        "Failed to connect Google Drive"
+                    )
+                    driveErrorMessage = err
                 }
             }
             PendingDriveAction.REFRESH_LIST -> {
                 val listRes = GoogleDriveBackupManager.listCloudBackups(context, token)
                 if (listRes.isSuccess) {
+                    driveErrorMessage = null
                     cloudBackups = listRes.getOrDefault(emptyList())
                 } else {
-                    Toast.makeText(
-                        context,
-                        listRes.exceptionOrNull()?.localizedMessage ?: AppStrings.tr(isEnglish, "تعذر تحديث قائمة Drive", "Failed to load Drive backups"),
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    driveErrorMessage = listRes.exceptionOrNull()?.localizedMessage ?: AppStrings.tr(
+                        isEnglish,
+                        "تعذر تحديث قائمة Drive",
+                        "Failed to load Drive backups"
+                    )
                 }
                 driveConfig = GoogleDriveBackupManager.getConfig(context)
             }
@@ -176,6 +198,7 @@ fun GoogleDriveBackupCard(
                 )
                 driveConfig = GoogleDriveBackupManager.getConfig(context)
                 if (res.isSuccess) {
+                    driveErrorMessage = null
                     val listRes = GoogleDriveBackupManager.listCloudBackups(context, token)
                     if (listRes.isSuccess) {
                         cloudBackups = listRes.getOrDefault(emptyList())
@@ -191,11 +214,11 @@ fun GoogleDriveBackupCard(
                         Toast.LENGTH_LONG
                     ).show()
                 } else {
-                    Toast.makeText(
-                        context,
-                        res.exceptionOrNull()?.localizedMessage ?: AppStrings.tr(isEnglish, "فشل الرفع إلى Google Drive", "Google Drive upload failed"),
-                        Toast.LENGTH_LONG
-                    ).show()
+                    driveErrorMessage = res.exceptionOrNull()?.localizedMessage ?: AppStrings.tr(
+                        isEnglish,
+                        "فشل الرفع إلى Google Drive",
+                        "Google Drive upload failed"
+                    )
                 }
             }
             PendingDriveAction.RESTORE_FILE -> {
@@ -208,6 +231,7 @@ fun GoogleDriveBackupCard(
                     passphrase = if (target.isEncrypted) pendingCloudRestorePass else null
                 )
                 if (res.isSuccess) {
+                    driveErrorMessage = null
                     viewModel.refreshFinancialStatements()
                     cloudBackupToRestore = null
                     cloudRestoreError = null
@@ -231,6 +255,7 @@ fun GoogleDriveBackupCard(
                 val res = GoogleDriveBackupManager.deleteCloudBackup(token, target.fileId)
                 pendingCloudDelete = null
                 if (res.isSuccess) {
+                    driveErrorMessage = null
                     cloudBackups = cloudBackups.filterNot { it.fileId == target.fileId }
                     Toast.makeText(
                         context,
@@ -238,11 +263,11 @@ fun GoogleDriveBackupCard(
                         Toast.LENGTH_SHORT
                     ).show()
                 } else {
-                    Toast.makeText(
-                        context,
-                        res.exceptionOrNull()?.localizedMessage ?: AppStrings.tr(isEnglish, "تعذر الحذف من Drive", "Drive delete failed"),
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    driveErrorMessage = res.exceptionOrNull()?.localizedMessage ?: AppStrings.tr(
+                        isEnglish,
+                        "تعذر الحذف من Drive",
+                        "Drive delete failed"
+                    )
                 }
             }
         }
@@ -255,40 +280,72 @@ fun GoogleDriveBackupCard(
         pendingAction = null
         scope.launch {
             isBusy = true
-            val tokenRes = GoogleDriveAuthHelper.extractAccessTokenFromResult(context, result.data)
+            authStatusMessage = AppStrings.tr(
+                isEnglish,
+                "جاري التحقق من صلاحية Google Drive...",
+                "Verifying Google Drive authorization..."
+            )
+            val tokenRes = GoogleDriveAuthHelper.extractAccessTokenFromResult(
+                context = context,
+                resultCode = result.resultCode,
+                resultData = result.data,
+                isEnglish = isEnglish
+            )
             if (tokenRes.isSuccess) {
                 runWithToken(tokenRes.getOrThrow(), action)
             } else {
-                Toast.makeText(
-                    context,
-                    tokenRes.exceptionOrNull()?.localizedMessage ?: AppStrings.tr(
-                        isEnglish,
-                        "لم يتم منح صلاحية Google Drive",
-                        "Google Drive permission was not granted"
-                    ),
-                    Toast.LENGTH_SHORT
-                ).show()
+                driveErrorMessage = tokenRes.exceptionOrNull()?.localizedMessage ?: AppStrings.tr(
+                    isEnglish,
+                    "لم يتم منح صلاحية Google Drive",
+                    "Google Drive permission was not granted"
+                )
             }
+            authStatusMessage = null
             isBusy = false
         }
     }
 
-    fun executeDriveAction(action: PendingDriveAction) {
+    fun executeDriveAction(action: PendingDriveAction, forceAccountPicker: Boolean = false) {
         scope.launch {
+            lastAttemptedAction = action
+            driveErrorMessage = null
             isBusy = true
-            when (val outcome = GoogleDriveAuthHelper.authorize(context)) {
+            authStatusMessage = if (action == PendingDriveAction.CONNECT || forceAccountPicker) {
+                AppStrings.tr(isEnglish, "جاري اختيار الحساب وتفويض Google Drive...", "Selecting account & authorizing Google Drive...")
+            } else {
+                AppStrings.tr(isEnglish, "جاري الاتصال بـ Google Drive...", "Connecting to Google Drive...")
+            }
+            val outcome = if (action == PendingDriveAction.CONNECT || forceAccountPicker) {
+                GoogleDriveAuthHelper.signInAndAuthorize(
+                    context = context,
+                    isEnglish = isEnglish,
+                    forceAccountPicker = forceAccountPicker
+                )
+            } else {
+                GoogleDriveAuthHelper.authorize(
+                    context = context,
+                    isEnglish = isEnglish,
+                    accountHint = lastAccountHint
+                )
+            }
+            when (outcome) {
                 is DriveAuthOutcome.Authorized -> {
+                    lastAccountHint = outcome.accountHint
                     runWithToken(outcome.accessToken, action)
+                    authStatusMessage = null
                     isBusy = false
                 }
                 is DriveAuthOutcome.NeedsResolution -> {
+                    lastAccountHint = outcome.accountHint
                     pendingAction = action
+                    authStatusMessage = null
                     isBusy = false
                     consentLauncher.launch(IntentSenderRequest.Builder(outcome.pendingIntent.intentSender).build())
                 }
                 is DriveAuthOutcome.Error -> {
+                    authStatusMessage = null
                     isBusy = false
-                    Toast.makeText(context, outcome.message, Toast.LENGTH_LONG).show()
+                    driveErrorMessage = outcome.message
                 }
             }
         }
@@ -296,6 +353,7 @@ fun GoogleDriveBackupCard(
 
     LaunchedEffect(refreshNonce) {
         driveConfig = GoogleDriveBackupManager.getConfig(context)
+        DriveSyncStatusMonitor.refresh(context)
         if (driveConfig.isConnected) {
             val silentToken = GoogleDriveAuthHelper.authorizeSilentToken(context)
             if (!silentToken.isNullOrBlank()) {
@@ -361,9 +419,13 @@ fun GoogleDriveBackupCard(
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp
                         )
+                        val connectedAccountLabel = listOf(driveConfig.accountName, driveConfig.accountEmail)
+                            .filter { it.isNotBlank() }
+                            .distinct()
+                            .joinToString(" • ")
                         Text(
                             text = if (driveConfig.isConnected) {
-                                driveConfig.accountEmail.ifBlank {
+                                connectedAccountLabel.ifBlank {
                                     AppStrings.tr(isEnglish, "حساب Google مرتبط بنجاح", "Google Account linked")
                                 }
                             } else {
@@ -402,6 +464,133 @@ fun GoogleDriveBackupCard(
                 }
             }
 
+            RoomDriveSyncDetailsCard(
+                snapshot = syncSnapshot,
+                dateFormat = dateFormat
+            )
+
+            if (isBusy && !authStatusMessage.isNullOrBlank()) {
+                Text(
+                    text = authStatusMessage!!,
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.testTag("gdrive_status_text")
+                )
+            }
+
+            AnimatedVisibility(visible = !driveErrorMessage.isNullOrBlank()) {
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("gdrive_error_banner")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ErrorOutline,
+                                contentDescription = AppStrings.tr(isEnglish, "خطأ الاتصال بـ Google Drive", "Google Drive connection error"),
+                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier
+                                    .padding(top = 2.dp)
+                                    .size(18.dp)
+                            )
+                            Text(
+                                text = driveErrorMessage.orEmpty(),
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = { driveErrorMessage = null },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = AppStrings.tr(isEnglish, "إغلاق التنبيه", "Dismiss error"),
+                                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+
+                        val cloudProjectId = remember(context) { GoogleDriveAuthHelper.resolveCloudProjectId(context) }
+                        if (!cloudProjectId.isNullOrBlank()) {
+                            Text(
+                                text = AppStrings.tr(
+                                    isEnglish,
+                                    "تلميح الإعداد: مشروع السحابة ($cloudProjectId) ← Google Auth Platform ← Audience ← أضف بريدك في Test users لتجاوز خطأ access_denied.",
+                                    "Setup tip: Cloud project ($cloudProjectId) → Google Auth Platform → Audience → add your email under Test users to resolve access_denied."
+                                ),
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f)
+                            )
+                        }
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { executeDriveAction(lastAttemptedAction, forceAccountPicker = false) },
+                                enabled = !isBusy,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("gdrive_retry_btn"),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(AppStrings.tr(isEnglish, "إعادة المحاولة", "Retry"), fontSize = 11.sp)
+                            }
+
+                            OutlinedButton(
+                                onClick = { executeDriveAction(PendingDriveAction.CONNECT, forceAccountPicker = true) },
+                                enabled = !isBusy,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("gdrive_switch_account_btn"),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(AppStrings.tr(isEnglish, "اختيار حساب آخر", "Switch Account"), fontSize = 11.sp)
+                            }
+
+                            OutlinedButton(
+                                onClick = onSaveViaSystemPicker,
+                                enabled = !isBusy,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("gdrive_system_picker_fallback_btn"),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    AppStrings.tr(
+                                        isEnglish,
+                                        "حفظ في Drive عبر مستكشف النظام",
+                                        "Save via System Drive Picker"
+                                    ),
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             if (!driveConfig.isConnected) {
                 Text(
                     text = AppStrings.tr(
@@ -418,12 +607,34 @@ fun GoogleDriveBackupCard(
                     enabled = !isBusy,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                         .testTag("connect_gdrive_btn"),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
                 ) {
                     Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(AppStrings.tr(isEnglish, "ربط حساب Google Drive", "Connect Google Drive"), fontSize = 12.sp)
+                }
+
+                OutlinedButton(
+                    onClick = onSaveViaSystemPicker,
+                    enabled = !isBusy,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("connect_gdrive_system_picker_btn"),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        AppStrings.tr(
+                            isEnglish,
+                            "حفظ لـ Google Drive عبر مستكشف الجهاز (بديل فوري)",
+                            "Save to Google Drive via System Picker (Instant Alternative)"
+                        ),
+                        fontSize = 11.sp
+                    )
                 }
             } else {
                 HorizontalDivider()
@@ -525,9 +736,10 @@ fun GoogleDriveBackupCard(
                 }
 
                 // Drive actions
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Button(
                         onClick = {
@@ -543,9 +755,9 @@ fun GoogleDriveBackupCard(
                         },
                         enabled = !isBusy,
                         modifier = Modifier
-                            .weight(1f)
+                            .heightIn(min = 48.dp)
                             .testTag("gdrive_upload_now_btn"),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(15.dp))
                         Spacer(modifier = Modifier.width(4.dp))
@@ -555,7 +767,9 @@ fun GoogleDriveBackupCard(
                     OutlinedButton(
                         onClick = { executeDriveAction(PendingDriveAction.REFRESH_LIST) },
                         enabled = !isBusy,
-                        modifier = Modifier.testTag("gdrive_refresh_list_btn"),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("gdrive_refresh_list_btn"),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                     ) {
                         Icon(
@@ -566,10 +780,27 @@ fun GoogleDriveBackupCard(
                     }
 
                     OutlinedButton(
+                        onClick = { executeDriveAction(PendingDriveAction.CONNECT, forceAccountPicker = true) },
+                        enabled = !isBusy,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("gdrive_switch_account_connected_btn"),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.SwapHoriz,
+                            contentDescription = AppStrings.tr(isEnglish, "تغيير حساب Google", "Switch Google account"),
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+
+                    OutlinedButton(
                         onClick = { showDisconnectConfirm = true },
                         enabled = !isBusy,
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                        modifier = Modifier.testTag("gdrive_disconnect_btn"),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("gdrive_disconnect_btn"),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                     ) {
                         Icon(

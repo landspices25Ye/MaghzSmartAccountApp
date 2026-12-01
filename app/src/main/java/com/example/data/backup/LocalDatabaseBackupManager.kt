@@ -162,6 +162,11 @@ object LocalDatabaseBackupManager {
             } catch (_: Exception) {
             }
             return@withContext backupInfo
+        } else if (GoogleDriveBackupManager.isConnectedAndAutoSyncEnabled(context) &&
+            currentTxCount != lastTxCount &&
+            !DriveSyncStatusMonitor.checkNetworkOnline(context)
+        ) {
+            DriveSyncStatusMonitor.markPendingSync(context, true)
         }
         null
     }
@@ -235,6 +240,13 @@ object LocalDatabaseBackupManager {
         }
 
         setLastBackupMetadata(context, now, prepared.txCount)
+        if (GoogleDriveBackupManager.isConnectedAndAutoSyncEnabled(context) &&
+            !DriveSyncStatusMonitor.checkNetworkOnline(context)
+        ) {
+            DriveSyncStatusMonitor.markPendingSync(context, true)
+        } else {
+            DriveSyncStatusMonitor.refresh(context)
+        }
 
         BackupFileInfo(
             file = file,
@@ -466,6 +478,7 @@ object LocalDatabaseBackupManager {
                     put("category", tx.category)
                     put("currency", tx.currency)
                     put("description", tx.description)
+                    put("referenceNumber", tx.referenceNumber)
                     put("timestamp", tx.timestamp)
                     put("isAiGenerated", tx.isAiGenerated)
                     put("invoiceId", tx.invoiceId ?: JSONObject.NULL)
@@ -606,6 +619,7 @@ object LocalDatabaseBackupManager {
                 invArray.put(JSONObject().apply {
                     put("id", inv.id)
                     put("invoiceNumber", inv.invoiceNumber)
+                    put("referenceNumber", inv.referenceNumber)
                     put("type", inv.type.name)
                     put("partyId", inv.partyId ?: JSONObject.NULL)
                     put("partyName", inv.partyName ?: JSONObject.NULL)
@@ -1074,6 +1088,7 @@ object LocalDatabaseBackupManager {
                         category = c.stringOrDefault("category"),
                         currency = c.stringOrDefault("currency", "ر.س"),
                         description = c.stringOrDefault("description"),
+                        referenceNumber = c.stringOrDefault("referenceNumber"),
                         invoiceId = c.longOrNull("invoiceId"),
                         timestamp = c.longOrDefault("timestamp", System.currentTimeMillis()),
                         isAiGenerated = c.boolOrDefault("isAiGenerated")
@@ -1269,6 +1284,7 @@ object LocalDatabaseBackupManager {
                     Invoice(
                         id = c.longOrDefault("id"),
                         invoiceNumber = c.stringOrDefault("invoiceNumber", "INV"),
+                        referenceNumber = c.stringOrDefault("referenceNumber"),
                         type = invType,
                         partyId = c.longOrNull("partyId"),
                         partyName = c.stringOrNull("partyName"),
@@ -1446,6 +1462,7 @@ object LocalDatabaseBackupManager {
                     category = t.optString("category", ""),
                     currency = t.optString("currency", "ر.س"),
                     description = t.optString("description", ""),
+                    referenceNumber = t.optString("referenceNumber", ""),
                     timestamp = t.optLong("timestamp", System.currentTimeMillis()),
                     isAiGenerated = t.optBoolean("isAiGenerated", false),
                     invoiceId = if (t.isNull("invoiceId")) null else t.optLong("invoiceId")
@@ -1637,6 +1654,7 @@ object LocalDatabaseBackupManager {
                 Invoice(
                     id = inv.optLong("id", 0L),
                     invoiceNumber = inv.optString("invoiceNumber", "INV-${i + 1}"),
+                    referenceNumber = inv.optString("referenceNumber", ""),
                     type = invType,
                     partyId = if (inv.isNull("partyId")) null else inv.optLong("partyId"),
                     partyName = if (inv.isNull("partyName")) null else inv.optString("partyName"),

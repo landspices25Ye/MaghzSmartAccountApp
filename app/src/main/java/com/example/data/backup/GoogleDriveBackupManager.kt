@@ -73,6 +73,47 @@ internal class GoogleDriveRestClient(
         return 0L
     }
 
+    internal fun parseGoogleApiError(bodyStr: String, statusCode: Int, fallback: String): String {
+        val parsed = try {
+            val root = JSONObject(bodyStr)
+            val errObj = root.optJSONObject("error")
+            val message = errObj?.optString("message", "").orEmpty().trim()
+            val errorsArr = errObj?.optJSONArray("errors")
+            val reason = if (errorsArr != null && errorsArr.length() > 0) {
+                errorsArr.optJSONObject(0)?.optString("reason", "").orEmpty().trim()
+            } else {
+                ""
+            }
+            message to reason
+        } catch (_: Exception) {
+            "" to ""
+        }
+        val apiMessage = parsed.first
+        val reason = parsed.second
+
+        return when {
+            statusCode == 401 -> {
+                "Google Drive session expired or unauthorized (401). Please reconnect or switch account."
+            }
+            statusCode == 403 && (reason.equals("accessNotConfigured", ignoreCase = true) ||
+                apiMessage.contains("has not been used", ignoreCase = true) ||
+                apiMessage.contains("is disabled", ignoreCase = true)) -> {
+                "Google Drive API is not enabled on the Google Cloud project (403 accessNotConfigured)."
+            }
+            statusCode == 403 && (reason.contains("Quota", ignoreCase = true) ||
+                apiMessage.contains("quota", ignoreCase = true)) -> {
+                "Google Drive storage or rate quota exceeded (403). Please try again later."
+            }
+            apiMessage.isNotBlank() && reason.isNotBlank() -> {
+                "$fallback ($statusCode • $reason): $apiMessage"
+            }
+            apiMessage.isNotBlank() -> {
+                "$fallback ($statusCode): $apiMessage"
+            }
+            else -> "$fallback ($statusCode)"
+        }
+    }
+
     fun fetchUserInfo(accessToken: String): Result<Pair<String, String>> {
         val url = "$apiBaseUrl/about?fields=${encodeParam("user(displayName,emailAddress)")}"
         val req = Request.Builder()
@@ -84,7 +125,7 @@ internal class GoogleDriveRestClient(
             httpClient.newCall(req).execute().use { resp ->
                 val bodyStr = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
-                    return Result.failure(IllegalStateException("Drive user query failed (${resp.code})"))
+                    return Result.failure(IllegalStateException(parseGoogleApiError(bodyStr, resp.code, "Drive user query failed")))
                 }
                 val userObj = JSONObject(bodyStr).optJSONObject("user")
                     ?: return Result.failure(IllegalStateException("Missing user info in Drive response"))
@@ -112,7 +153,7 @@ internal class GoogleDriveRestClient(
             httpClient.newCall(findReq).execute().use { resp ->
                 val bodyStr = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
-                    return Result.failure(IllegalStateException("Drive folder lookup failed (${resp.code})"))
+                    return Result.failure(IllegalStateException(parseGoogleApiError(bodyStr, resp.code, "Drive folder lookup failed")))
                 }
                 val files = JSONObject(bodyStr).optJSONArray("files")
                 if (files != null && files.length() > 0) {
@@ -140,7 +181,7 @@ internal class GoogleDriveRestClient(
             httpClient.newCall(createReq).execute().use { resp ->
                 val bodyStr = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
-                    return Result.failure(IllegalStateException("Drive folder create failed (${resp.code})"))
+                    return Result.failure(IllegalStateException(parseGoogleApiError(bodyStr, resp.code, "Drive folder create failed")))
                 }
                 val newId = JSONObject(bodyStr).optString("id")
                 if (newId.isBlank()) {
@@ -202,7 +243,7 @@ internal class GoogleDriveRestClient(
             httpClient.newCall(uploadReq).execute().use { resp ->
                 val bodyStr = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
-                    return Result.failure(IllegalStateException("Drive upload failed (${resp.code})"))
+                    return Result.failure(IllegalStateException(parseGoogleApiError(bodyStr, resp.code, "Drive upload failed")))
                 }
                 val item = parseCloudFileJson(JSONObject(bodyStr), fallbackSize = bytes.size.toLong(), fallbackMeta = metadata)
                 Result.success(item)
@@ -228,7 +269,7 @@ internal class GoogleDriveRestClient(
             httpClient.newCall(req).execute().use { resp ->
                 val bodyStr = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
-                    return Result.failure(IllegalStateException("Drive list failed (${resp.code})"))
+                    return Result.failure(IllegalStateException(parseGoogleApiError(bodyStr, resp.code, "Drive list failed")))
                 }
                 val arr = JSONObject(bodyStr).optJSONArray("files")
                 val list = mutableListOf<CloudBackupFileInfo>()
@@ -261,7 +302,8 @@ internal class GoogleDriveRestClient(
         return try {
             httpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) {
-                    return Result.failure(IllegalStateException("Drive download failed (${resp.code})"))
+                    val errBody = resp.body?.string().orEmpty()
+                    return Result.failure(IllegalStateException(parseGoogleApiError(errBody, resp.code, "Drive download failed")))
                 }
                 val len = resp.body?.contentLength() ?: -1L
                 if (len > MAX_DOWNLOAD_BYTES) {
@@ -291,7 +333,8 @@ internal class GoogleDriveRestClient(
                 if (resp.isSuccessful || resp.code == 404) {
                     Result.success(Unit)
                 } else {
-                    Result.failure(IllegalStateException("Drive delete failed (${resp.code})"))
+                    val errBody = resp.body?.string().orEmpty()
+                    Result.failure(IllegalStateException(parseGoogleApiError(errBody, resp.code, "Drive delete failed")))
                 }
             }
         } catch (e: Exception) {
@@ -398,6 +441,7 @@ object GoogleDriveBackupManager {
             .edit()
             .putBoolean(KEY_AUTO_UPLOAD, enabled)
             .apply()
+        DriveSyncStatusMonitor.refresh(context)
     }
 
     fun setEncryptCloudBackups(context: Context, enabled: Boolean) {
@@ -405,6 +449,7 @@ object GoogleDriveBackupManager {
             .edit()
             .putBoolean(KEY_ENCRYPT_CLOUD, enabled)
             .apply()
+        DriveSyncStatusMonitor.refresh(context)
     }
 
     internal fun saveConnectedState(
@@ -420,6 +465,7 @@ object GoogleDriveBackupManager {
             .putString(KEY_ACCOUNT_NAME, name)
             .putString(KEY_FOLDER_ID, folderId)
             .apply()
+        DriveSyncStatusMonitor.refresh(context)
     }
 
     fun recordSyncOutcome(
@@ -438,11 +484,17 @@ object GoogleDriveBackupManager {
             editor.putString(KEY_LAST_SYNC_FILENAME, filename)
         }
         editor.apply()
+        if (success) {
+            DriveSyncStatusMonitor.markPendingSync(context, false)
+        } else {
+            DriveSyncStatusMonitor.refresh(context)
+        }
     }
 
     suspend fun disconnect(context: Context) = withContext(Dispatchers.IO) {
         val token = GoogleDriveAuthHelper.authorizeSilentToken(context)
         GoogleDriveAuthHelper.revokeTokenBestEffort(token)
+        GoogleDriveAuthHelper.clearCredentialStateBestEffort(context)
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_CONNECTED, false)
@@ -452,15 +504,19 @@ object GoogleDriveBackupManager {
             .remove(KEY_LAST_SYNC_MESSAGE)
             .remove(KEY_LAST_SYNC_FILENAME)
             .apply()
+        DriveSyncStatusMonitor.markPendingSync(context, false)
     }
 
     suspend fun completeDriveConnection(
         context: Context,
         accessToken: String,
-        isEnglish: Boolean = false
+        isEnglish: Boolean = false,
+        accountHint: DriveAccountHint = DriveAccountHint()
     ): Result<GoogleDriveBackupConfig> = withContext(Dispatchers.IO) {
         val userInfoRes = restClient.fetchUserInfo(accessToken)
-        val (name, email) = userInfoRes.getOrElse { "" to "" }
+        val (fetchedName, fetchedEmail) = userInfoRes.getOrElse { "" to "" }
+        val resolvedName = fetchedName.ifBlank { accountHint.displayName }
+        val resolvedEmail = fetchedEmail.ifBlank { accountHint.email }
 
         val folderRes = restClient.findOrCreateBackupFolder(accessToken)
         if (folderRes.isFailure) {
@@ -472,7 +528,7 @@ object GoogleDriveBackupManager {
             )
         }
         val folderId = folderRes.getOrThrow()
-        saveConnectedState(context, email = email, name = name, folderId = folderId)
+        saveConnectedState(context, email = resolvedEmail, name = resolvedName, folderId = folderId)
         Result.success(getConfig(context))
     }
 
@@ -515,6 +571,7 @@ object GoogleDriveBackupManager {
         isEnglish: Boolean = false
     ): Result<CloudBackupFileInfo> = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
+        DriveSyncStatusMonitor.setSyncing(context, true)
         try {
             if (!backupInfo.file.exists()) {
                 val msg = if (isEnglish) "Local backup file not found" else "ملف النسخة المحلية غير موجود"
@@ -610,6 +667,8 @@ object GoogleDriveBackupManager {
             val errMsg = e.localizedMessage ?: if (isEnglish) "Drive sync failed" else "تعذر المزامنة مع Drive"
             recordSyncOutcome(context, now, false, errMsg)
             Result.failure(e)
+        } finally {
+            DriveSyncStatusMonitor.setSyncing(context, false)
         }
     }
 
@@ -623,17 +682,51 @@ object GoogleDriveBackupManager {
         isEnglish: Boolean = false
     ): Result<CloudBackupFileInfo>? = withContext(Dispatchers.IO) {
         if (!isConnectedAndAutoSyncEnabled(context)) return@withContext null
-        val token = GoogleDriveAuthHelper.authorizeSilentToken(context)
-        if (token.isNullOrBlank()) {
-            val msg = if (isEnglish) {
-                "Google Drive authorization expired — reconnect to resume auto-sync"
+        if (!DriveSyncStatusMonitor.checkNetworkOnline(context)) {
+            DriveSyncStatusMonitor.markPendingSync(context, true)
+            val offlineMsg = if (isEnglish) {
+                "Offline — Room backup saved locally, waiting for internet to sync"
             } else {
-                "انتهى تفويض Google Drive — يرجى إعادة الربط لاستئناف المزامنة"
+                "غير متصل — تم حفظ نسخة Room محلياً وبانتظار الإنترنت للمزامنة"
             }
-            recordSyncOutcome(context, System.currentTimeMillis(), false, msg)
-            return@withContext Result.failure(IllegalStateException(msg))
+            recordSyncOutcome(context, System.currentTimeMillis(), false, offlineMsg)
+            return@withContext Result.failure(IllegalStateException(offlineMsg))
         }
-        uploadLocalBackupToDrive(context, backupInfo, token, isEnglish)
+
+        DriveSyncStatusMonitor.setSyncing(context, true)
+        try {
+            val token = GoogleDriveAuthHelper.authorizeSilentToken(context)
+            if (token.isNullOrBlank()) {
+                val msg = if (isEnglish) {
+                    "Google Drive authorization expired — reconnect to resume auto-sync"
+                } else {
+                    "انتهى تفويض Google Drive — يرجى إعادة الربط لاستئناف المزامنة"
+                }
+                DriveSyncStatusMonitor.markPendingSync(context, true)
+                recordSyncOutcome(context, System.currentTimeMillis(), false, msg)
+                return@withContext Result.failure(IllegalStateException(msg))
+            }
+            uploadLocalBackupToDrive(context, backupInfo, token, isEnglish)
+        } finally {
+            DriveSyncStatusMonitor.setSyncing(context, false)
+        }
+    }
+
+    suspend fun syncPendingBackupIfOnline(
+        context: Context,
+        repository: AccountingRepository,
+        isEnglish: Boolean = false
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (!isConnectedAndAutoSyncEnabled(context)) return@withContext false
+        if (!DriveSyncStatusMonitor.hasPendingSync(context)) return@withContext false
+        if (!DriveSyncStatusMonitor.checkNetworkOnline(context)) return@withContext false
+
+        val backupInfo = LocalDatabaseBackupManager.performBackup(
+            context = context,
+            repository = repository,
+            isAuto = true
+        )
+        syncBackupToDriveIfAutoEnabled(context, backupInfo, isEnglish)?.isSuccess == true
     }
 
     suspend fun uploadFreshBackupToDrive(

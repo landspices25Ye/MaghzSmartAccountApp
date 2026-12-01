@@ -836,6 +836,19 @@ fun DatabaseBackupDialog(
                         },
                         onLocalBackupsChanged = {
                             refreshAllState()
+                        },
+                        onSaveViaSystemPicker = {
+                            if (isEncryptionEnabled && !BackupCryptoManager.hasSavedPassphrase(context)) {
+                                enableEncryptionAfterPassphrase = true
+                                launchDeviceExportAfterPassphrase = true
+                                showPassphraseSetupDialog = true
+                            } else {
+                                val suggested = LocalDatabaseBackupManager.generateExportFilename(
+                                    format = selectedFormat,
+                                    isEncrypted = isEncryptionEnabled
+                                )
+                                exportNewBackupLauncher.launch(suggested)
+                            }
                         }
                     )
                 }
