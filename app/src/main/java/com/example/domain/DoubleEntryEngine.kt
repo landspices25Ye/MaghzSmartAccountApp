@@ -15,7 +15,21 @@ import java.util.Locale
 
 object DoubleEntryEngine {
 
-    private val entryDateFormat = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ENGLISH)
+    private val entryDateFormatThreadLocal = ThreadLocal.withInitial { SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ENGLISH) }
+    private val entryDateFormat: SimpleDateFormat get() = entryDateFormatThreadLocal.get()!!
+
+    fun isDeficitSettlement(transaction: TransactionRecord): Boolean {
+        if (transaction.type != TransactionType.SETTLEMENT) return false
+        if (transaction.amount < 0) return true
+        if (transaction.partyId == null && transaction.cashBoxId != null) {
+            val descLower = transaction.description.lowercase()
+            return descLower.contains("عجز") ||
+                descLower.contains("نقص") ||
+                descLower.contains("deficit") ||
+                descLower.contains("shortage")
+        }
+        return false
+    }
 
     /**
      * Converts a single operational transaction into a balanced double-entry voucher
@@ -228,27 +242,53 @@ object DoubleEntryEngine {
 
             TransactionType.SETTLEMENT -> {
                 val targetName = partyName ?: cashBoxName
-                // Dr/Cr adjustment to Equity
-                lines.add(
-                    JournalLineItem(
-                        journalEntryId = 0,
-                        accountCategory = AccountCategory.EQUITY,
-                        accountName = "تسويات وفروقات أرصدة",
-                        debit = if (amount >= 0) amount else 0.0,
-                        credit = if (amount < 0) -amount else 0.0,
-                        notes = "تسوية حساب $targetName"
+                val absAmount = kotlin.math.abs(amount)
+                if (partyName != null) {
+                    // Party balance adjustment: positive amount reduces debt/payable via Equity settlement
+                    lines.add(
+                        JournalLineItem(
+                            journalEntryId = 0,
+                            accountCategory = AccountCategory.EQUITY,
+                            accountName = "تسويات وفروقات أرصدة",
+                            debit = if (amount >= 0) absAmount else 0.0,
+                            credit = if (amount < 0) absAmount else 0.0,
+                            notes = "تسوية حساب $targetName"
+                        )
                     )
-                )
-                lines.add(
-                    JournalLineItem(
-                        journalEntryId = 0,
-                        accountCategory = if (partyType == PartyType.SUPPLIER) AccountCategory.LIABILITY else AccountCategory.ASSET,
-                        accountName = if (partyName != null) "طرف: $partyName" else "صندوق: $cashBoxName",
-                        debit = if (amount < 0) -amount else 0.0,
-                        credit = if (amount >= 0) amount else 0.0,
-                        notes = desc
+                    lines.add(
+                        JournalLineItem(
+                            journalEntryId = 0,
+                            accountCategory = if (partyType == PartyType.SUPPLIER) AccountCategory.LIABILITY else AccountCategory.ASSET,
+                            accountName = "طرف: $partyName",
+                            debit = if (amount < 0) absAmount else 0.0,
+                            credit = if (amount >= 0) absAmount else 0.0,
+                            notes = desc
+                        )
                     )
-                )
+                } else {
+                    // Cash box reconciliation: surplus increases cash (Dr Cash / Cr Equity), deficit decreases cash (Dr Equity / Cr Cash)
+                    val isDeficit = isDeficitSettlement(transaction)
+                    lines.add(
+                        JournalLineItem(
+                            journalEntryId = 0,
+                            accountCategory = AccountCategory.EQUITY,
+                            accountName = "تسويات وفروقات أرصدة",
+                            debit = if (isDeficit) absAmount else 0.0,
+                            credit = if (!isDeficit) absAmount else 0.0,
+                            notes = "تسوية حساب $targetName"
+                        )
+                    )
+                    lines.add(
+                        JournalLineItem(
+                            journalEntryId = 0,
+                            accountCategory = AccountCategory.ASSET,
+                            accountName = "صندوق: $cashBoxName",
+                            debit = if (!isDeficit) absAmount else 0.0,
+                            credit = if (isDeficit) absAmount else 0.0,
+                            notes = desc
+                        )
+                    )
+                }
             }
             TransactionType.PRODUCT_SALE -> {
                 val customerName = partyName ?: "عميل نقدي"

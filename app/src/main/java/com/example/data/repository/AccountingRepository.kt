@@ -263,14 +263,14 @@ class AccountingRepository(val database: AppDatabase) {
         return defaultCurrencies.first { it.isDefault }
     }
 
-    suspend fun addCurrency(currency: AppCurrency): Long {
+    suspend fun addCurrency(currency: AppCurrency): Long = database.withTransaction {
         if (currency.isDefault) {
             currencyDao.clearDefaultFlags()
         }
-        return currencyDao.insert(currency)
+        currencyDao.insert(currency)
     }
 
-    suspend fun updateCurrency(currency: AppCurrency) {
+    suspend fun updateCurrency(currency: AppCurrency) = database.withTransaction {
         if (currency.isDefault) {
             currencyDao.clearDefaultFlags()
         }
@@ -284,7 +284,7 @@ class AccountingRepository(val database: AppDatabase) {
         }
     }
 
-    suspend fun deleteCurrency(currency: AppCurrency) {
+    suspend fun deleteCurrency(currency: AppCurrency) = database.withTransaction {
         currencyDao.delete(currency)
         val remaining = currencyDao.getAllCurrencies()
         if (remaining.isNotEmpty() && remaining.none { it.isDefault }) {
@@ -349,14 +349,14 @@ class AccountingRepository(val database: AppDatabase) {
         return newBox.copy(id = id)
     }
 
-    suspend fun addCashBox(cashBox: CashBox): Long {
+    suspend fun addCashBox(cashBox: CashBox): Long = database.withTransaction {
         if (cashBox.isDefault) {
             cashBoxDao.clearDefaultFlags()
         }
-        return cashBoxDao.insert(cashBox)
+        cashBoxDao.insert(cashBox)
     }
 
-    suspend fun updateCashBox(cashBox: CashBox) {
+    suspend fun updateCashBox(cashBox: CashBox) = database.withTransaction {
         if (cashBox.isDefault) {
             cashBoxDao.clearDefaultFlags()
         }
@@ -374,7 +374,13 @@ class AccountingRepository(val database: AppDatabase) {
         cashBoxDao.setBalance(boxId, newBalance)
     }
 
-    suspend fun deleteCashBox(cashBox: CashBox) = cashBoxDao.delete(cashBox)
+    suspend fun deleteCashBox(cashBox: CashBox) = database.withTransaction {
+        cashBoxDao.delete(cashBox)
+        val remaining = cashBoxDao.getAllCashBoxes()
+        if (remaining.isNotEmpty() && remaining.none { it.isDefault }) {
+            cashBoxDao.setDefault(remaining.first().id)
+        }
+    }
 
     suspend fun addParty(party: Party): Long = partyDao.insert(party)
     suspend fun updateParty(party: Party) = partyDao.update(party)
@@ -466,22 +472,24 @@ class AccountingRepository(val database: AppDatabase) {
         actualPhysicalBalance: Double,
         note: String = "تسوية جرد فعلي",
         timestamp: Long = System.currentTimeMillis()
-    ): TransactionRecord? {
-        val cashBox = cashBoxDao.getCashBoxById(cashBoxId) ?: return null
+    ): TransactionRecord? = database.withTransaction {
+        val cashBox = cashBoxDao.getCashBoxById(cashBoxId) ?: return@withTransaction null
         val diff = actualPhysicalBalance - cashBox.balance
-        if (abs(diff) < 0.001) return null
+        if (abs(diff) < 0.001) return@withTransaction null
 
+        val defaultCurrency = currencyDao.getDefaultCurrency()?.symbol?.ifBlank { "ر.ي" } ?: "ر.ي"
+        val cleanNote = note.trim().ifBlank { "تسوية جرد فعلي" }
         val record = TransactionRecord(
             type = TransactionType.SETTLEMENT,
             amount = abs(diff),
             cashBoxId = cashBoxId,
-            description = "$note: فارق ${if (diff > 0) "فائض" else "عجز"} بقيمة ${String.format("%.2f", abs(diff))}",
-            currency = "",
+            description = "$cleanNote: فارق ${if (diff > 0) "فائض" else "عجز"} بقيمة ${String.format(java.util.Locale.ENGLISH, "%.2f", abs(diff))}",
+            currency = defaultCurrency,
             timestamp = timestamp
         )
-        val id = recordTransaction(record)
+        val id = recordTransactionInternal(record)
         cashBoxDao.setBalance(cashBoxId, actualPhysicalBalance)
-        return record.copy(id = id)
+        record.copy(id = id)
     }
 
     /**
@@ -489,29 +497,33 @@ class AccountingRepository(val database: AppDatabase) {
      */
     suspend fun recordTransaction(transaction: TransactionRecord): Long {
         return database.withTransaction {
-            val txId = transactionDao.insert(transaction)
-            val savedTx = transaction.copy(id = txId)
-            applyBalanceChanges(savedTx, isRevert = false)
-
-            val cashBox = savedTx.cashBoxId?.let { cashBoxDao.getCashBoxById(it) }
-            val targetBox = savedTx.targetCashBoxId?.let { cashBoxDao.getCashBoxById(it) }
-            val party = savedTx.partyId?.let { partyDao.getPartyById(it) }
-
-            val (jEntry, lines) = com.example.domain.DoubleEntryEngine.createJournalEntryForTransaction(
-                transaction = savedTx,
-                cashBoxName = cashBox?.name ?: "الصندوق الرئيسي",
-                targetCashBoxName = targetBox?.name,
-                partyName = party?.name,
-                partyType = party?.type,
-                currencySymbol = savedTx.currency.ifBlank { "ر.ي" }
-            )
-
-            val jEntryId = journalEntryDao.insertEntry(jEntry)
-            val updatedLines = lines.map { it.copy(journalEntryId = jEntryId) }
-            journalEntryDao.insertLineItems(updatedLines)
-
-            txId
+            recordTransactionInternal(transaction)
         }
+    }
+
+    private suspend fun recordTransactionInternal(transaction: TransactionRecord): Long {
+        val txId = transactionDao.insert(transaction)
+        val savedTx = transaction.copy(id = txId)
+        applyBalanceChanges(savedTx, isRevert = false)
+
+        val cashBox = savedTx.cashBoxId?.let { cashBoxDao.getCashBoxById(it) }
+        val targetBox = savedTx.targetCashBoxId?.let { cashBoxDao.getCashBoxById(it) }
+        val party = savedTx.partyId?.let { partyDao.getPartyById(it) }
+
+        val (jEntry, lines) = com.example.domain.DoubleEntryEngine.createJournalEntryForTransaction(
+            transaction = savedTx,
+            cashBoxName = cashBox?.name ?: "الصندوق الرئيسي",
+            targetCashBoxName = targetBox?.name,
+            partyName = party?.name,
+            partyType = party?.type,
+            currencySymbol = savedTx.currency.ifBlank { "ر.ي" }
+        )
+
+        val jEntryId = journalEntryDao.insertEntry(jEntry)
+        val updatedLines = lines.map { it.copy(journalEntryId = jEntryId) }
+        journalEntryDao.insertLineItems(updatedLines)
+
+        return txId
     }
 
     /**
@@ -746,7 +758,14 @@ class AccountingRepository(val database: AppDatabase) {
             }
             TransactionType.SETTLEMENT -> {
                 tx.partyId?.let { partyDao.updateBalance(it, -amount) }
-                tx.cashBoxId?.let { cashBoxDao.updateBalance(it, amount) }
+                tx.cashBoxId?.let {
+                    val cashDelta = if (tx.partyId == null && com.example.domain.DoubleEntryEngine.isDeficitSettlement(tx)) {
+                        -abs(tx.amount) * multiplier
+                    } else {
+                        amount
+                    }
+                    cashBoxDao.updateBalance(it, cashDelta)
+                }
             }
             TransactionType.PRODUCT_SALE -> {
                 if (tx.cashBoxId != null) {
@@ -967,6 +986,15 @@ class AccountingRepository(val database: AppDatabase) {
     suspend fun getMovementsForProductList(productId: Long): List<InventoryMovement> =
         inventoryMovementDao.getAllMovements().filter { it.productId == productId }
 
+    private suspend fun generateNextInvoiceNumberInternal(prefix: String): String {
+        val maxSeq = invoiceDao.getAllInvoices()
+            .asSequence()
+            .filter { it.invoiceNumber.startsWith(prefix) }
+            .mapNotNull { it.invoiceNumber.removePrefix(prefix).toIntOrNull() }
+            .maxOrNull() ?: 1000
+        return "$prefix${maxSeq + 1}"
+    }
+
     // ==================== MULTI-ITEM SALES & PURCHASE INVOICES ====================
     suspend fun recordSaleInvoice(
         lines: List<InvoiceLineDraft>,
@@ -1005,9 +1033,8 @@ class AccountingRepository(val database: AppDatabase) {
             else -> PaymentStatus.PARTIAL
         }
 
-        val defaultCurrency = currencyDao.getDefaultCurrency()?.symbol ?: "ر.ي"
-        val existingCount = invoiceDao.getAllInvoices().size
-        val invoiceNumber = "SL-${1001 + existingCount}"
+        val defaultCurrency = currencyDao.getDefaultCurrency()?.symbol?.ifBlank { "ر.ي" } ?: "ر.ي"
+        val invoiceNumber = generateNextInvoiceNumberInternal("SL-")
 
         var totalCogs = 0.0
         val resolvedLines = mutableListOf<InvoiceLineItem>()
@@ -1160,9 +1187,8 @@ class AccountingRepository(val database: AppDatabase) {
             else -> PaymentStatus.PARTIAL
         }
 
-        val defaultCurrency = currencyDao.getDefaultCurrency()?.symbol ?: "ر.ي"
-        val existingCount = invoiceDao.getAllInvoices().size
-        val invoiceNumber = "PR-${1001 + existingCount}"
+        val defaultCurrency = currencyDao.getDefaultCurrency()?.symbol?.ifBlank { "ر.ي" } ?: "ر.ي"
+        val invoiceNumber = generateNextInvoiceNumberInternal("PR-")
 
         val discountRatio = if (subtotal > 0.001) totalAmount / subtotal else 1.0
         val resolvedLines = mutableListOf<InvoiceLineItem>()

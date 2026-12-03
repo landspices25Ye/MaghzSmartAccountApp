@@ -29,7 +29,7 @@ object AccountingAuditEngine {
                 anomalies.add(
                     FinancialAnomaly(
                         title = "رصيد مكشوف في ${box.name}",
-                        description = "رصيد الصندوق سالب (${String.format("%.2f", box.balance)}). هذا يشير لوجود عمليات صرف دون تسجيل مقبوضات مسبقة.",
+                        description = "رصيد الصندوق سالب (${String.format(java.util.Locale.ENGLISH, "%.2f", box.balance)}). هذا يشير لوجود عمليات صرف دون تسجيل مقبوضات مسبقة.",
                         severity = AnomalySeverity.HIGH,
                         targetType = "CASH_BOX",
                         targetId = box.id,
@@ -49,7 +49,7 @@ object AccountingAuditEngine {
             anomalies.add(
                 FinancialAnomaly(
                     title = "عدم توازن القيود المحاسبية العامة",
-                    description = "إجمالي المدين (${String.format("%.2f", totalDebit)}) لا يساوي إجمالي الدائن (${String.format("%.2f", totalCredit)}). الفارق: ${String.format("%.2f", diff)}.",
+                    description = "إجمالي المدين (${String.format(java.util.Locale.ENGLISH, "%.2f", totalDebit)}) لا يساوي إجمالي الدائن (${String.format(java.util.Locale.ENGLISH, "%.2f", totalCredit)}). الفارق: ${String.format(java.util.Locale.ENGLISH, "%.2f", diff)}.",
                     severity = AnomalySeverity.HIGH,
                     targetType = "SYSTEM",
                     suggestedFix = "إجراء إعادة ترحيل تلقائي أو مراجعة القيود اليدوية غير المتوازنة."
@@ -89,7 +89,7 @@ object AccountingAuditEngine {
                 anomalies.add(
                     FinancialAnomaly(
                         title = "رصيد دائن للعميل ${party.name}",
-                        description = "العميل دفع أكثر من المستحق عليه برصيد دائن قدره ${String.format("%.2f", abs(party.balance))}.",
+                        description = "العميل دفع أكثر من المستحق عليه برصيد دائن قدره ${String.format(java.util.Locale.ENGLISH, "%.2f", abs(party.balance))}.",
                         severity = AnomalySeverity.LOW,
                         targetType = "PARTY",
                         targetId = party.id,
@@ -100,7 +100,7 @@ object AccountingAuditEngine {
                 anomalies.add(
                     FinancialAnomaly(
                         title = "دفعة مقدمة غير مسواة للمورد ${party.name}",
-                        description = "تم سداد مبالغ للمورد تزيد عن الفواتير المسجلة بمقدار ${String.format("%.2f", abs(party.balance))}.",
+                        description = "تم سداد مبالغ للمورد تزيد عن الفواتير المسجلة بمقدار ${String.format(java.util.Locale.ENGLISH, "%.2f", abs(party.balance))}.",
                         severity = AnomalySeverity.LOW,
                         targetType = "PARTY",
                         targetId = party.id,
@@ -136,7 +136,7 @@ object AccountingAuditEngine {
                 anomalies.add(
                     FinancialAnomaly(
                         title = "عجز كمية في $whName ($pName)",
-                        description = "رصيد الصنف [$pName] في $whName سالب (${String.format("%.2f", ws.quantity)}).",
+                        description = "رصيد الصنف [$pName] في $whName سالب (${String.format(java.util.Locale.ENGLISH, "%.2f", ws.quantity)}).",
                         severity = AnomalySeverity.HIGH,
                         targetType = "WAREHOUSE",
                         targetId = ws.warehouseId,

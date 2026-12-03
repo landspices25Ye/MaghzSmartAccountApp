@@ -41,7 +41,7 @@ fun TransferCashDialog(
     val isEnglish = LocalIsEnglish.current
     val cashBoxes by viewModel.cashBoxes.collectAsStateWithLifecycle()
     val defaultCurrency by viewModel.defaultCurrency.collectAsStateWithLifecycle()
-    val defaultSymbol = AppStrings.tr(isEnglish, "ر.س", "SAR")
+    val defaultSymbol = AppStrings.tr(isEnglish, "ر.ي", "YER")
     val currencySymbol = defaultCurrency?.symbol?.ifBlank { defaultSymbol } ?: defaultSymbol
 
     var fromBoxId by remember(cashBoxes) {

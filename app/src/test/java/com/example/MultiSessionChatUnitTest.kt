@@ -85,20 +85,19 @@ class MultiSessionChatUnitTest {
         sqliteDb.execSQL(
             "INSERT INTO `ai_chat_messages` VALUES ('m3', 'إليك ملخص المبيعات للشهر', 0, 3000, 1, 'QUERY', NULL, NULL)"
         )
+        sqliteDb.version = 8
         sqliteDb.close()
 
         val helper = FrameworkSQLiteOpenHelperFactory().create(
             SupportSQLiteOpenHelper.Configuration.builder(context)
                 .name(dbFile.absolutePath)
-                .callback(object : SupportSQLiteOpenHelper.Callback(9) {
+                .callback(object : SupportSQLiteOpenHelper.Callback(8) {
                     override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {}
                     override fun onUpgrade(
                         db: androidx.sqlite.db.SupportSQLiteDatabase,
                         oldVersion: Int,
                         newVersion: Int
-                    ) {
-                        AppDatabase.MIGRATION_8_9.migrate(db)
-                    }
+                    ) {}
                 })
                 .build()
         )
@@ -187,40 +186,44 @@ class MultiSessionChatUnitTest {
     }
 
     @Test
-    fun viewModel_newChatSwitchAndDeleteActiveSession_switchesCleanly() = runBlocking(Dispatchers.Main) {
+    fun viewModel_newChatSwitchAndDeleteActiveSession_switchesCleanly() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val viewModel = AccountingViewModel(app)
 
-        val firstId = withTimeout(5000) {
-            viewModel.activeChatSessionId.first { it.isNotBlank() }
+        suspend fun awaitIdleUntil(timeoutMs: Long = 10_000, predicate: suspend () -> Boolean) {
+            withTimeout(timeoutMs) {
+                while (!predicate()) {
+                    org.robolectric.shadows.ShadowLooper.idleMainLooper()
+                    kotlinx.coroutines.delay(25)
+                }
+            }
         }
+
+        awaitIdleUntil { viewModel.activeChatSessionId.value.isNotBlank() }
+        val firstId = viewModel.activeChatSessionId.value
         assertTrue(firstId.isNotBlank())
 
         viewModel.startNewChatSession()
-        val secondId = withTimeout(5000) {
-            viewModel.activeChatSessionId.first { it.isNotBlank() && it != firstId }
-        }
+        awaitIdleUntil { viewModel.activeChatSessionId.value.let { it.isNotBlank() && it != firstId } }
+        val secondId = viewModel.activeChatSessionId.value
         assertNotEquals(firstId, secondId)
         assertEquals(secondId, viewModel.activeChatSessionId.value)
 
         viewModel.switchChatSession(firstId)
-        val switchedId = withTimeout(5000) {
-            viewModel.activeChatSessionId.first { it == firstId }
-        }
-        assertEquals(firstId, switchedId)
+        awaitIdleUntil { viewModel.activeChatSessionId.value == firstId }
+        assertEquals(firstId, viewModel.activeChatSessionId.value)
 
         viewModel.renameChatSession(firstId, "محادثة الفواتير")
-        val sessionsAfterRename = withTimeout(5000) {
-            repository.allChatSessions.first { list ->
-                list.any { it.id == firstId && it.title == "محادثة الفواتير" }
-            }
+        var sessionsAfterRename: List<com.example.data.model.AiChatSessionEntity> = emptyList()
+        awaitIdleUntil {
+            sessionsAfterRename = repository.getAllChatSessionsList()
+            sessionsAfterRename.any { it.id == firstId && it.title == "محادثة الفواتير" }
         }
         assertTrue(sessionsAfterRename.any { it.id == firstId && it.title == "محادثة الفواتير" })
 
         viewModel.deleteChatSession(firstId)
-        val fallbackId = withTimeout(5000) {
-            viewModel.activeChatSessionId.first { it.isNotBlank() && it != firstId }
-        }
+        awaitIdleUntil { viewModel.activeChatSessionId.value.let { it.isNotBlank() && it != firstId } }
+        val fallbackId = viewModel.activeChatSessionId.value
         assertNotEquals(firstId, fallbackId)
         assertFalse(fallbackId.isBlank())
     }

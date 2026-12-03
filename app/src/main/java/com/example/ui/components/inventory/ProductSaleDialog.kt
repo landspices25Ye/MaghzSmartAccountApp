@@ -70,7 +70,7 @@ fun ProductSaleDialog(
     cashBoxes: List<CashBox>,
     warehouses: List<Warehouse> = emptyList(),
     warehouseStocks: List<WarehouseStock> = emptyList(),
-    currencySymbol: String = "ر.س",
+    currencySymbol: String = "ر.ي",
     onDismiss: () -> Unit,
     onConfirm: (
         quantity: Double,

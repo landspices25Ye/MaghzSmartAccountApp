@@ -34,7 +34,7 @@ fun AddPartyDialog(
     onConfirm: (name: String, type: PartyType, phone: String, initialBalance: Double, notes: String) -> Unit
 ) {
     val isEnglish = LocalIsEnglish.current
-    val effectiveCurrency = currencySymbol.ifBlank { AppStrings.tr(isEnglish, "ر.س", "SAR") }
+    val effectiveCurrency = currencySymbol.ifBlank { AppStrings.tr(isEnglish, "ر.ي", "YER") }
     var name by remember { mutableStateOf("") }
     var selectedType by remember { mutableStateOf(initialType) }
     var phone by remember { mutableStateOf("") }

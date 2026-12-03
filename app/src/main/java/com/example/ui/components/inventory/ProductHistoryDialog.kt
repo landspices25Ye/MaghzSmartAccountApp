@@ -54,7 +54,7 @@ import java.util.Locale
 fun ProductHistoryDialog(
     product: Product,
     movements: List<InventoryMovement>,
-    currencySymbol: String = "ر.س",
+    currencySymbol: String = "ر.ي",
     onDismiss: () -> Unit
 ) {
     val isEnglish = LocalIsEnglish.current

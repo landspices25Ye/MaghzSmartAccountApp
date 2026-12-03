@@ -68,7 +68,7 @@ import java.text.DecimalFormat
 fun AddEditProductDialog(
     productToEdit: Product? = null,
     warehouses: List<Warehouse> = emptyList(),
-    currencySymbol: String = "ر.س",
+    currencySymbol: String = "ر.ي",
     onDismiss: () -> Unit,
     onConfirm: (
         name: String,

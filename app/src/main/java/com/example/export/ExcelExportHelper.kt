@@ -26,9 +26,12 @@ import java.util.Locale
 
 object ExcelExportHelper {
 
-    private val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ENGLISH)
-    private val fileDateFormat = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ENGLISH)
-    private val currencyFormat = DecimalFormat("#,##0.##")
+    private val dateFormatThreadLocal = ThreadLocal.withInitial { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ENGLISH) }
+    private val fileDateFormatThreadLocal = ThreadLocal.withInitial { SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ENGLISH) }
+    private val currencyFormatThreadLocal = ThreadLocal.withInitial { DecimalFormat("#,##0.##") }
+    private val dateFormat: SimpleDateFormat get() = dateFormatThreadLocal.get()!!
+    private val fileDateFormat: SimpleDateFormat get() = fileDateFormatThreadLocal.get()!!
+    private val currencyFormat: DecimalFormat get() = currencyFormatThreadLocal.get()!!
 
     private fun resolveIsEnglish(context: Context): Boolean {
         val prefs = LanguagePreferences(context)

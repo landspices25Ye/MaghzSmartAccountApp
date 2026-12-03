@@ -36,9 +36,12 @@ data class ChatReportExecutionResult(
 object ChatReportEngine {
 
     private const val MAX_STORED_TABLE_ROWS = 500
-    private val fmt = DecimalFormat("#,##0.##")
-    private val dateTimeFmt = SimpleDateFormat("yy/MM/dd HH:mm", Locale.ENGLISH)
-    private val shortDateFmt = SimpleDateFormat("yyyy/MM/dd", Locale.ENGLISH)
+    private val fmtThreadLocal = ThreadLocal.withInitial { DecimalFormat("#,##0.##") }
+    private val dateTimeFmtThreadLocal = ThreadLocal.withInitial { SimpleDateFormat("yy/MM/dd HH:mm", Locale.ENGLISH) }
+    private val shortDateFmtThreadLocal = ThreadLocal.withInitial { SimpleDateFormat("yyyy/MM/dd", Locale.ENGLISH) }
+    private val fmt: DecimalFormat get() = fmtThreadLocal.get()!!
+    private val dateTimeFmt: SimpleDateFormat get() = dateTimeFmtThreadLocal.get()!!
+    private val shortDateFmt: SimpleDateFormat get() = shortDateFmtThreadLocal.get()!!
 
     suspend fun executeReport(
         intent: ParsedAccountingIntent,

@@ -200,12 +200,11 @@ abstract class AppDatabase : RoomDatabase() {
                             (SELECT SUBSTR(TRIM(text), 1, 80) FROM `ai_chat_messages` ORDER BY timestamp DESC LIMIT 1),
                             ''
                         ),
-                        COUNT(*),
-                        MIN(timestamp),
-                        MAX(timestamp),
+                        (SELECT COUNT(*) FROM `ai_chat_messages`),
+                        (SELECT MIN(timestamp) FROM `ai_chat_messages`),
+                        (SELECT MAX(timestamp) FROM `ai_chat_messages`),
                         0
-                    FROM `ai_chat_messages`
-                    HAVING COUNT(*) > 0
+                    WHERE EXISTS (SELECT 1 FROM `ai_chat_messages`)
                     """.trimIndent()
                 )
             }

@@ -54,7 +54,8 @@ object LocalDatabaseBackupManager {
     private const val ROOM_DB_NAME = "smart_accountant.db"
     private val SQLITE_MAGIC = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
 
-    private val fileDateFormat = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ENGLISH)
+    private val fileDateFormatThreadLocal = ThreadLocal.withInitial { SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ENGLISH) }
+    private val fileDateFormat: SimpleDateFormat get() = fileDateFormatThreadLocal.get()!!
 
     fun getBackupsDirectory(context: Context): File {
         val dir = File(context.filesDir, "backups")

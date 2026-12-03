@@ -24,13 +24,21 @@ class GeminiAccountingService(
         .writeTimeout(30, TimeUnit.SECONDS)
         .build()
 
-    private fun sanitizeJsonString(raw: String): String {
-        return raw.trim()
+    internal fun sanitizeJsonString(raw: String): String {
+        val trimmed = raw.trim()
             .removePrefix("```json")
             .removePrefix("```JSON")
             .removePrefix("```")
             .removeSuffix("```")
             .trim()
+        if (trimmed.startsWith("{") || trimmed.startsWith("[")) return trimmed
+        val firstBrace = trimmed.indexOf('{')
+        val lastBrace = trimmed.lastIndexOf('}')
+        return if (firstBrace in 0 until lastBrace) {
+            trimmed.substring(firstBrace, lastBrace + 1).trim()
+        } else {
+            trimmed
+        }
     }
 
     private fun executeRequestWithRetry(request: Request, maxRetries: Int = 2): String? {
@@ -487,21 +495,22 @@ class GeminiAccountingService(
                 .build()
 
             val start = System.currentTimeMillis()
-            val response = client.newCall(request).execute()
-            val latency = System.currentTimeMillis() - start
+            client.newCall(request).execute().use { response ->
+                val latency = System.currentTimeMillis() - start
 
-            if (!response.isSuccessful) {
-                val errBody = response.body?.string() ?: ""
-                val errorMsg = try {
-                    val j = JSONObject(errBody)
-                    j.optJSONObject("error")?.optString("message") ?: "رمز الخطأ: ${response.code}"
-                } catch (e: Exception) {
-                    "رمز الخطأ: ${response.code}"
+                if (!response.isSuccessful) {
+                    val errBody = response.body?.string() ?: ""
+                    val errorMsg = try {
+                        val j = JSONObject(errBody)
+                        j.optJSONObject("error")?.optString("message") ?: "رمز الخطأ: ${response.code}"
+                    } catch (e: Exception) {
+                        "رمز الخطأ: ${response.code}"
+                    }
+                    return@withContext Result.failure(Exception(errorMsg))
                 }
-                return@withContext Result.failure(Exception(errorMsg))
-            }
 
-            Result.success("تم الاتصال بنجاح بنموذج $model خلال ${latency}ms ✓")
+                return@withContext Result.success("تم الاتصال بنجاح بنموذج $model خلال ${latency}ms ✓")
+            }
         } catch (e: Exception) {
             Result.failure(Exception("فشل الاتصال: ${e.localizedMessage}"))
         }
@@ -549,10 +558,7 @@ class GeminiAccountingService(
                 .post(requestBody)
                 .build()
 
-            val response = client.newCall(request).execute()
-            if (!response.isSuccessful) return@withContext null
-
-            val respBody = response.body?.string() ?: return@withContext null
+            val respBody = executeRequestWithRetry(request) ?: return@withContext null
             val jsonResp = JSONObject(respBody)
             val candidates = jsonResp.optJSONArray("candidates") ?: return@withContext null
             val candidate = candidates.optJSONObject(0) ?: return@withContext null
@@ -651,11 +657,8 @@ class GeminiAccountingService(
             val url = "https://generativelanguage.googleapis.com/v1beta/models/$selectedModel:generateContent?key=$apiKey"
 
             val request = Request.Builder().url(url).post(requestBody).build()
-            val response = client.newCall(request).execute()
+            val respBody = executeRequestWithRetry(request) ?: return@withContext null
 
-            if (!response.isSuccessful) return@withContext null
-
-            val respBody = response.body?.string() ?: return@withContext null
             val jsonRoot = JSONObject(respBody)
             val candidates = jsonRoot.optJSONArray("candidates") ?: return@withContext null
             if (candidates.length() == 0) return@withContext null
@@ -664,12 +667,12 @@ class GeminiAccountingService(
             val parts = candidate.getJSONObject("content").getJSONArray("parts")
             val rawText = parts.getJSONObject(0).getString("text")
 
-            val parsedJson = JSONObject(rawText)
+            val parsedJson = JSONObject(sanitizeJsonString(rawText))
             val summary = parsedJson.optString("directivesSummary", "تمت معالجة وتفكيك التوجيهات بنجاح")
             val commandsArray = parsedJson.optJSONArray("commands") ?: JSONArray()
             val commandList = mutableListOf<String>()
             for (i in 0 until commandsArray.length()) {
-                val cmd = commandsArray.getString(i).trim()
+                val cmd = commandsArray.optString(i, "").trim()
                 if (cmd.isNotBlank()) {
                     commandList.add(cmd)
                 }

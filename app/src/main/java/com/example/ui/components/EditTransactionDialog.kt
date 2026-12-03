@@ -78,7 +78,7 @@ fun EditTransactionDialog(
     parties: List<Party>,
     categories: List<ExpenseCategory> = emptyList(),
     currencies: List<AppCurrency> = emptyList(),
-    defaultCurrencySymbol: String = "ر.س",
+    defaultCurrencySymbol: String = "ر.ي",
     onDismiss: () -> Unit,
     onConfirm: (updatedTransaction: TransactionRecord) -> Unit
 ) {
@@ -312,7 +312,7 @@ fun EditTransactionDialog(
                                     )
                                 }
                             } else {
-                                listOf("ر.س", "$", "ر.ي", "ج.م", "د.إ", "د.ك").forEach { sym ->
+                                listOf("ر.ي", "ر.س", "$", "ج.م", "د.إ", "د.ك").forEach { sym ->
                                     DropdownMenuItem(
                                         text = { Text(sym) },
                                         onClick = {
@@ -650,7 +650,7 @@ fun EditTransactionDialog(
         parties = parties,
         categories = categories,
         currencies = currencies,
-        defaultCurrencySymbol = defaultCurrency?.symbol?.ifBlank { "ر.س" } ?: "ر.س",
+        defaultCurrencySymbol = defaultCurrency?.symbol?.ifBlank { "ر.ي" } ?: "ر.ي",
         onDismiss = onDismiss,
         onConfirm = { updated ->
             viewModel.updateTransaction(transaction, updated) { success ->

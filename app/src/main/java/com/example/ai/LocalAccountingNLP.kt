@@ -285,7 +285,7 @@ object LocalAccountingNLP {
         )
         val isReadOnlyQuerySignal = looksLikeReportOrQuery ||
             lowerText.contains("؟") || lowerText.contains("?") ||
-            matchesAny(
+            matchesWordTrigger(
                 lowerText,
                 listOf(
                     "ما هي", "ما هو", "ماهي", "ماهو", "وش ", "ايش ", "شو ",
@@ -1577,7 +1577,7 @@ object LocalAccountingNLP {
 
         val hasInquiryTrigger = !isGreetingOnly && (
             lowerText.contains("؟") || lowerText.contains("?") ||
-                matchesAny(
+                matchesWordTrigger(
                     lowerText,
                     listOf(
                         "كم ", "كم؟", "كم عدد", "ما هي", "ما هو", "ماهي", "ماهو", "وش ", "ايش ", "شو ",
@@ -1616,9 +1616,9 @@ object LocalAccountingNLP {
 
         val fallbackSearchKeyword = if (hasInquiryTrigger && normalizedPaperRef.isBlank()) extractSearchKeywordFromQuery(reportTextClean) else null
 
-        if (hasInquiryTrigger && (hasAccountingDomainNoun || !fallbackSearchKeyword.isNullOrBlank() || normalizedPaperRef.isNotBlank() || refOnlyFlag || extractedInvoiceNums != null)) {
+        if (hasInquiryTrigger && (hasAccountingDomainNoun || !fallbackSearchKeyword.isNullOrBlank() || normalizedPaperRef.isNotBlank() || refOnlyFlag)) {
             val voucherTypesInFallback = detectRequestedVoucherTypes(lowerText)
-            val isExplicitInvoiceInFallback = AccountingTaxonomy.isExplicitInvoiceQuery(lowerText) || extractedInvoiceNums != null
+            val isExplicitInvoiceInFallback = AccountingTaxonomy.isExplicitInvoiceQuery(lowerText)
             val isVoucherInFallback = !isExplicitInvoiceInFallback && (
                 extractedVoucherNum != null ||
                     voucherTypesInFallback.isNotEmpty() ||
@@ -2275,5 +2275,19 @@ object LocalAccountingNLP {
             }
             .take(3)
         return tokens.joinToString(" ").trim().takeIf { it.length >= 2 }
+    }
+
+    private fun matchesWordTrigger(lowerText: String, triggers: List<String>): Boolean {
+        return triggers.any { trigger ->
+            val trimmed = trigger.trim()
+            if (trimmed.isEmpty()) return@any false
+            val requireWordEnd = trigger.endsWith(" ")
+            val pattern = if (requireWordEnd) {
+                "(?:^|[\\s،,.؟?!:/-])${Regex.escape(trimmed)}(?=\\s|$|[؟?!،,.])"
+            } else {
+                "(?:^|[\\s،,.؟?!:/-])${Regex.escape(trimmed)}"
+            }
+            Regex(pattern).containsMatchIn(lowerText)
+        }
     }
 }

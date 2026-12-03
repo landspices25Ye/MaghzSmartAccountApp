@@ -62,7 +62,7 @@ import java.util.Locale
 @Composable
 fun DailyOverviewSection(
     transactions: List<TransactionRecord>,
-    currencySymbol: String = "ر.س",
+    currencySymbol: String = "ر.ي",
     modifier: Modifier = Modifier
 ) {
     val isEnglish = LocalIsEnglish.current

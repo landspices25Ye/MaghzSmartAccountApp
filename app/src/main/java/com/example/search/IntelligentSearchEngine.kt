@@ -38,8 +38,10 @@ data class SearchSummary(
 
 object IntelligentSearchEngine {
 
-    private val dateFormatYmd = SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH)
-    private val dateFormatDmy = SimpleDateFormat("dd/MM/yyyy", Locale.ENGLISH)
+    private val dateFormatYmdThreadLocal = ThreadLocal.withInitial { SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH) }
+    private val dateFormatDmyThreadLocal = ThreadLocal.withInitial { SimpleDateFormat("dd/MM/yyyy", Locale.ENGLISH) }
+    private val dateFormatYmd: SimpleDateFormat get() = dateFormatYmdThreadLocal.get()!!
+    private val dateFormatDmy: SimpleDateFormat get() = dateFormatDmyThreadLocal.get()!!
 
     private val arabicMonths = listOf(
         "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",

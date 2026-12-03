@@ -529,6 +529,7 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
             if (tx != null) {
                 _operationFeedback.value = "تمت تسوية رصيد الصندوق بنجاح وتوليد قيد التسوية"
                 refreshFinancialStatements()
+                com.example.data.backup.LocalDatabaseBackupManager.checkAndTriggerAutoBackup(getApplication(), repository)
             } else {
                 _operationFeedback.value = "رصيد الصندوق مطابق للجرد الفعلي ولا يحتاج لتسوية"
             }
@@ -1107,24 +1108,31 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
 
     // Cash Boxes Operations
     fun addCashBox(name: String, initialBalance: Double, note: String, isDefault: Boolean = false) {
+        val cleanName = name.trim()
+        if (cleanName.isBlank()) return
         viewModelScope.launch {
+            val effectiveCurrency = defaultCurrency.value?.symbol?.ifBlank { "ر.ي" } ?: "ر.ي"
             val box = CashBox(
-                name = name.trim(),
-                balance = initialBalance,
+                name = cleanName,
+                // Start at 0.0 when posting an opening INCOME voucher so applyBalanceChanges doesn't double-count
+                balance = if (initialBalance > 0.0) 0.0 else initialBalance,
                 isDefault = isDefault,
                 note = note.trim()
             )
             val boxId = repository.addCashBox(box)
-            if (initialBalance != 0.0) {
+            if (initialBalance > 0.0) {
                 val tx = TransactionRecord(
                     type = TransactionType.INCOME,
                     amount = initialBalance,
                     cashBoxId = boxId,
+                    currency = effectiveCurrency,
                     description = "رصيد افتتاحي للصندوق",
                     timestamp = System.currentTimeMillis()
                 )
                 repository.recordTransaction(tx)
             }
+            refreshFinancialStatements()
+            com.example.data.backup.LocalDatabaseBackupManager.checkAndTriggerAutoBackup(getApplication(), repository)
             _operationFeedback.value = "تمت إضافة الخزينة/الصندوق بنجاح"
         }
     }
@@ -1136,9 +1144,11 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         isDefault: Boolean,
         adjustedBalance: Double? = null
     ) {
+        val cleanName = newName.trim()
+        if (cleanName.isBlank()) return
         viewModelScope.launch {
             val updated = box.copy(
-                name = newName.trim(),
+                name = cleanName,
                 note = newNote.trim(),
                 isDefault = isDefault
             )
@@ -1147,6 +1157,7 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
             if (adjustedBalance != null && adjustedBalance != box.balance) {
                 repository.setCashBoxBalance(box.id, adjustedBalance)
             }
+            refreshFinancialStatements()
             _operationFeedback.value = "تم تعديل بيانات الصندوق بنجاح"
         }
     }
@@ -1159,16 +1170,28 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun transferBetweenBoxes(fromBoxId: Long, toBoxId: Long, amount: Double, note: String) {
+        if (amount <= 0.0 || fromBoxId <= 0L || toBoxId <= 0L || fromBoxId == toBoxId) {
+            _operationFeedback.value = if (isEnglish()) {
+                "Please select two distinct cash boxes and a valid amount"
+            } else {
+                "يرجى اختيار صندوقين مختلفين ومبلغ تحويل أكبر من صفر"
+            }
+            return
+        }
         viewModelScope.launch {
+            val effectiveCurrency = defaultCurrency.value?.symbol?.ifBlank { "ر.ي" } ?: "ر.ي"
             val tx = TransactionRecord(
                 type = TransactionType.TRANSFER,
                 amount = amount,
                 cashBoxId = fromBoxId,
                 targetCashBoxId = toBoxId,
-                description = if (note.isNotBlank()) note else "تحويل بين الصناديق",
+                currency = effectiveCurrency,
+                description = if (note.isNotBlank()) note.trim() else "تحويل بين الصناديق",
                 timestamp = System.currentTimeMillis()
             )
             repository.recordTransaction(tx)
+            refreshFinancialStatements()
+            com.example.data.backup.LocalDatabaseBackupManager.checkAndTriggerAutoBackup(getApplication(), repository)
             _operationFeedback.value = "تم تحويل المبلغ بنجاح"
         }
     }
@@ -1180,18 +1203,22 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                 return@launch
             }
             repository.deleteCashBox(box)
+            refreshFinancialStatements()
             _operationFeedback.value = "تم حذف الصندوق"
         }
     }
 
     // Parties Operations
     fun addParty(name: String, type: PartyType, phone: String, initialBalance: Double, notes: String) {
+        val cleanName = name.trim()
+        if (cleanName.isBlank()) return
         viewModelScope.launch {
+            val effectiveCurrency = defaultCurrency.value?.symbol?.ifBlank { "ر.ي" } ?: "ر.ي"
             val party = Party(
-                name = name.trim(),
+                name = cleanName,
                 type = type,
                 phone = phone.trim(),
-                balance = 0.0,
+                balance = if (initialBalance > 0) 0.0 else initialBalance,
                 notes = notes.trim()
             )
             val partyId = repository.addParty(party)
@@ -1201,11 +1228,14 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                     type = txType,
                     amount = initialBalance,
                     partyId = partyId,
+                    currency = effectiveCurrency,
                     description = "رصيد افتتاحي سابق",
                     timestamp = System.currentTimeMillis()
                 )
                 repository.recordTransaction(tx)
             }
+            refreshFinancialStatements()
+            com.example.data.backup.LocalDatabaseBackupManager.checkAndTriggerAutoBackup(getApplication(), repository)
             _operationFeedback.value = "تمت إضافة ${if (type == PartyType.CUSTOMER) "العميل" else "المورد"} بنجاح"
         }
     }
@@ -1217,9 +1247,11 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         newNotes: String,
         adjustedBalance: Double? = null
     ) {
+        val cleanName = newName.trim()
+        if (cleanName.isBlank()) return
         viewModelScope.launch {
             val updated = party.copy(
-                name = newName.trim(),
+                name = cleanName,
                 phone = newPhone.trim(),
                 notes = newNotes.trim()
             )
@@ -1228,6 +1260,7 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
             if (adjustedBalance != null && adjustedBalance != party.balance) {
                 repository.setPartyBalance(party.id, adjustedBalance)
             }
+            refreshFinancialStatements()
             _operationFeedback.value = "تم تعديل بيانات ${if (party.type == PartyType.CUSTOMER) "العميل" else "المورد"} بنجاح"
         }
     }
@@ -1235,6 +1268,7 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
     fun deleteParty(party: Party) {
         viewModelScope.launch {
             repository.deleteParty(party)
+            refreshFinancialStatements()
             _operationFeedback.value = "تم حذف الطرف بنجاح"
         }
     }

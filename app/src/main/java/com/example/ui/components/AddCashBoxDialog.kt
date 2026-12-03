@@ -11,6 +11,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -34,7 +35,7 @@ fun AddCashBoxDialog(
     onConfirm: (name: String, initialBalance: Double, note: String) -> Unit
 ) {
     val isEnglish = LocalIsEnglish.current
-    val currencyLabel = AppStrings.tr(isEnglish, "ريال", "SAR")
+    val currencyLabel = AppStrings.tr(isEnglish, "ريال يمني", "YER")
     var name by remember { mutableStateOf("") }
     var initialBalanceText by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
@@ -119,8 +120,8 @@ fun TransferCashDialog(
     onConfirm: (fromBoxId: Long, toBoxId: Long, amount: Double, note: String) -> Unit
 ) {
     val isEnglish = LocalIsEnglish.current
-    val currencySymbol = AppStrings.tr(isEnglish, "ر.س", "SAR")
-    val currencyWord = AppStrings.tr(isEnglish, "ريال", "SAR")
+    val currencySymbol = AppStrings.tr(isEnglish, "ر.ي", "YER")
+    val currencyWord = AppStrings.tr(isEnglish, "ريال يمني", "YER")
     var fromBoxId by remember { mutableStateOf(cashBoxes.firstOrNull()?.id ?: 0L) }
     var toBoxId by remember { mutableStateOf(cashBoxes.getOrNull(1)?.id ?: cashBoxes.firstOrNull()?.id ?: 0L) }
     var amountText by remember { mutableStateOf("") }
@@ -158,7 +159,7 @@ fun TransferCashDialog(
                         label = { Text(AppStrings.tr(isEnglish, "من صندوق (المصدر)", "From Cash Box (Source)")) },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = fromExpanded) },
                         modifier = Modifier
-                            .menuAnchor()
+                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
                             .fillMaxWidth()
                     )
                     ExposedDropdownMenu(
@@ -189,7 +190,7 @@ fun TransferCashDialog(
                         label = { Text(AppStrings.tr(isEnglish, "إلى صندوق (المستلم)", "To Cash Box (Destination)")) },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = toExpanded) },
                         modifier = Modifier
-                            .menuAnchor()
+                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
                             .fillMaxWidth()
                     )
                     ExposedDropdownMenu(

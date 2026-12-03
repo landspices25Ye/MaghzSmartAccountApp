@@ -64,7 +64,7 @@ fun TransactionCardItem(
     boxName: String?,
     timeString: String,
     currencyFormat: DecimalFormat,
-    defaultCurrencySymbol: String = "ر.س",
+    defaultCurrencySymbol: String = "ر.ي",
     onClick: (() -> Unit)? = null,
     onEdit: (() -> Unit)? = null,
     onDelete: () -> Unit,
