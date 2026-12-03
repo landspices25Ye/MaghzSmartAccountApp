@@ -482,7 +482,7 @@ object ArabicDateParser {
 
         val dateInfo = extractDateInfo(trimmed, nowMillis)
         val withoutDate = dateInfo.strippedText
-            .replace(Regex("""\b(?:ريال سعودي|ريال|ر\.س|دولار|SAR|USD|YER|EGP|AED)\b""", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("""\b(?:ريال يمني|ريال سعودي|ريال|ر\.ي|ر\.س|دولار|SAR|USD|YER|EGP|AED)\b""", RegexOption.IGNORE_CASE), " ")
             .replace("$", " ")
             .trim()
 

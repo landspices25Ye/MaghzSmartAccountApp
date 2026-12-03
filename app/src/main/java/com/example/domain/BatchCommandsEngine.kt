@@ -451,7 +451,7 @@ object BatchCommandsEngine {
         cashBoxes: List<CashBox>,
         expenseCategories: List<ExpenseCategory>,
         currencies: List<AppCurrency>,
-        currencySymbol: String = "ر.س",
+        currencySymbol: String = "ر.ي",
         retryFailedOnly: Boolean = false,
         enforceInternalVerification: Boolean = true,
         leaveConflictingUnexecutedForReview: Boolean = false,

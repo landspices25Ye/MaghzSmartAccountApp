@@ -19,7 +19,7 @@ val LocalIsEnglish = compositionLocalOf { false }
 fun TransactionType.displayTitle(isEnglish: Boolean): String = if (!isEnglish) titleAr else when (this) {
     TransactionType.CUSTOMER_RECEIPT -> "Customer Receipt Voucher"
     TransactionType.SUPPLIER_PAYMENT -> "Supplier Payment Voucher"
-    TransactionType.CUSTOMER_NEW_DEBIT -> "Customer Credit Debit"
+    TransactionType.CUSTOMER_NEW_DEBIT -> "Opening Balance"
     TransactionType.SUPPLIER_NEW_CREDIT -> "Supplier Payable Credit"
     TransactionType.EXPENSE -> "Expense Voucher"
     TransactionType.INCOME -> "Cash Income Voucher"
@@ -116,6 +116,7 @@ fun ChatReportKind.displayTitle(isEnglish: Boolean): String = if (!isEnglish) ti
     ChatReportKind.PRODUCT_PARTY_MOVEMENTS -> "Product Trade by Party"
     ChatReportKind.TRIAL_BALANCE_AUDIT -> "General Trial Balance & Audit"
     ChatReportKind.VOUCHERS_REPORT -> "Vouchers & Receipts Register"
+    ChatReportKind.SMART_ANALYTICS -> "Smart Financial & Trade Analytics"
     ChatReportKind.CUSTOM_LEDGER -> "Custom Ledger Report"
 }
 

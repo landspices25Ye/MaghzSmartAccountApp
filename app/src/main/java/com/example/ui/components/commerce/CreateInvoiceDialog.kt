@@ -91,7 +91,7 @@ fun CreateInvoiceDialog(
     warehouseStocks: List<WarehouseStock>,
     parties: List<Party>,
     cashBoxes: List<CashBox>,
-    currencySymbol: String = "ر.س",
+    currencySymbol: String = "ر.ي",
     onDismiss: () -> Unit,
     onConfirm: (
         lines: List<InvoiceLineDraft>,

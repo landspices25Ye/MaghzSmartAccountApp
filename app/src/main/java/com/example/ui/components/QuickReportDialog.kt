@@ -64,7 +64,7 @@ fun QuickReportDialog(
     onDismiss: () -> Unit
 ) {
     val isEnglish = LocalIsEnglish.current
-    val currencyLabel = AppStrings.tr(isEnglish, "ر.س", "SAR")
+    val currencyLabel = AppStrings.tr(isEnglish, "ر.ي", "YER")
     val customers = remember(parties) { parties.filter { it.type == PartyType.CUSTOMER } }
     val suppliers = remember(parties) { parties.filter { it.type == PartyType.SUPPLIER } }
 

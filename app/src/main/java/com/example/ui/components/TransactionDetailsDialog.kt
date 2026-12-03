@@ -76,7 +76,7 @@ fun TransactionDetailsDialog(
     transaction: TransactionRecord,
     party: Party?,
     cashBox: CashBox?,
-    currencySymbol: String = "ر.س",
+    currencySymbol: String = "ر.ي",
     onEdit: (() -> Unit)? = null,
     onDelete: () -> Unit,
     onDismiss: () -> Unit
@@ -99,7 +99,7 @@ fun TransactionDetailsDialog(
         TransactionType.TRANSFER ->
             AppStrings.tr(isEnglish, "إشعار تحويل نقدية", "Cash Transfer Notice") to Color(0xFF00897B)
         TransactionType.CUSTOMER_NEW_DEBIT ->
-            AppStrings.tr(isEnglish, "سند قيد مبيعات (ذمة مدينة)", "Customer Debit Note") to MoneyDebtBlue
+            AppStrings.tr(isEnglish, "سند رصيد افتتاحي عميل", "Customer Opening Balance Voucher") to MoneyDebtBlue
         TransactionType.SUPPLIER_NEW_CREDIT ->
             AppStrings.tr(isEnglish, "سند قيد مشتريات (ذمة دائنة)", "Supplier Credit Note") to Color(0xFFC2185B)
         TransactionType.SETTLEMENT ->

@@ -17,6 +17,7 @@ enum class ChatReportKind(val titleAr: String) {
     PRODUCT_PARTY_MOVEMENTS("تقرير حركة الأصناف مع العملاء والموردين"),
     TRIAL_BALANCE_AUDIT("ميزان المراجعة والتدقيق المالي"),
     VOUCHERS_REPORT("تقرير وسجل السندات"),
+    SMART_ANALYTICS("التحليل المالي والتجاري الذكي"),
     CUSTOM_LEDGER("تقرير قيود وعمليات مخصص");
 
     companion object {
@@ -90,7 +91,7 @@ data class ChatReportPayload(
     val subtitle: String,
     val dateRangeLabel: String,
     val generatedAtMillis: Long = System.currentTimeMillis(),
-    val currencySymbol: String = "ر.س",
+    val currencySymbol: String = "ر.ي",
     val kpis: List<ChatReportKpi> = emptyList(),
     val highlights: List<String> = emptyList(),
     val breakdownTitle: String? = null,
@@ -126,7 +127,8 @@ data class ChatReportPayload(
     val searchKeyword: String? = null,
     val referenceFilter: String? = null,
     val hasReferenceOnly: Boolean = false,
-    val sortBy: String? = null
+    val sortBy: String? = null,
+    val invoiceNumberFilter: String? = null
 ) {
     fun toJsonString(): String {
         val root = JSONObject()
@@ -251,6 +253,7 @@ data class ChatReportPayload(
         referenceFilter?.let { root.put("referenceFilter", it) }
         if (hasReferenceOnly) root.put("hasReferenceOnly", true)
         sortBy?.let { root.put("sortBy", it) }
+        invoiceNumberFilter?.let { root.put("invoiceNumberFilter", it) }
 
         return root.toString()
     }
@@ -403,7 +406,7 @@ data class ChatReportPayload(
                     subtitle = root.optString("subtitle"),
                     dateRangeLabel = root.optString("dateRangeLabel"),
                     generatedAtMillis = root.optLong("generatedAtMillis", System.currentTimeMillis()),
-                    currencySymbol = root.optString("currencySymbol", "ر.س"),
+                    currencySymbol = root.optString("currencySymbol", "ر.ي"),
                     kpis = kpis,
                     highlights = highlights,
                     breakdownTitle = root.optString("breakdownTitle").takeIf { it.isNotBlank() },
@@ -439,7 +442,8 @@ data class ChatReportPayload(
                     searchKeyword = root.optString("searchKeyword").takeIf { it.isNotBlank() },
                     referenceFilter = root.optString("referenceFilter").takeIf { it.isNotBlank() },
                     hasReferenceOnly = root.optBoolean("hasReferenceOnly", false),
-                    sortBy = root.optString("sortBy").takeIf { it.isNotBlank() }
+                    sortBy = root.optString("sortBy").takeIf { it.isNotBlank() },
+                    invoiceNumberFilter = root.optString("invoiceNumberFilter").takeIf { it.isNotBlank() }
                 )
             } catch (_: Exception) {
                 null

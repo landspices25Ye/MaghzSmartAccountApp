@@ -63,8 +63,8 @@ fun ExpenseCategoriesDialog(
     val isEnglish = LocalIsEnglish.current
     val categories by viewModel.expenseCategories.collectAsStateWithLifecycle()
     val defaultCurrency by viewModel.defaultCurrency.collectAsStateWithLifecycle()
-    val currencySymbol = defaultCurrency?.symbol?.ifBlank { AppStrings.tr(isEnglish, "ر.س", "SAR") }
-        ?: AppStrings.tr(isEnglish, "ر.س", "SAR")
+    val currencySymbol = defaultCurrency?.symbol?.ifBlank { AppStrings.tr(isEnglish, "ر.ي", "YER") }
+        ?: AppStrings.tr(isEnglish, "ر.ي", "YER")
     val numberFormat = remember { DecimalFormat("#,##0.##") }
 
     var showAddEditDialog by remember { mutableStateOf(false) }

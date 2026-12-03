@@ -98,8 +98,9 @@ fun AiChatScreen(viewModel: AccountingViewModel) {
     val currencies by viewModel.currencies.collectAsStateWithLifecycle()
     val chatBatchSnapshots by viewModel.chatBatchSnapshots.collectAsStateWithLifecycle()
     val defaultCurrency by viewModel.defaultCurrency.collectAsStateWithLifecycle()
-    val fallbackCurrency = AppStrings.tr(isEnglish, "ر.س", "SAR")
+    val fallbackCurrency = AppStrings.tr(isEnglish, "ر.ي", "YER")
     val currencySymbol = defaultCurrency?.symbol?.ifBlank { fallbackCurrency } ?: fallbackCurrency
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     var inputText by remember { mutableStateOf("") }
     var showQuickPrompts by remember(activeSessionId) { mutableStateOf(messages.size <= 1) }
@@ -108,6 +109,7 @@ fun AiChatScreen(viewModel: AccountingViewModel) {
     var showMemoryDialog by remember { mutableStateOf(false) }
     var showClearChatDialog by remember { mutableStateOf(false) }
     var showVoiceDialog by remember { mutableStateOf(false) }
+    var showMicPermissionDialog by remember { mutableStateOf(false) }
     var showBatchDialog by remember { mutableStateOf(false) }
     var showVisualAnalyticsDialog by remember { mutableStateOf(false) }
     var selectedTransactionForDetails by remember { mutableStateOf<TransactionRecord?>(null) }
@@ -190,7 +192,13 @@ fun AiChatScreen(viewModel: AccountingViewModel) {
                         viewModel.sendAiMessage(textToSend)
                         showQuickPrompts = false
                     },
-                    onVoiceClick = { showVoiceDialog = true },
+                    onVoiceClick = {
+                        if (com.example.ui.components.hasMicrophonePermission(context)) {
+                            showVoiceDialog = true
+                        } else {
+                            showMicPermissionDialog = true
+                        }
+                    },
                     isThinking = isThinking,
                     showQuickPrompts = showQuickPrompts,
                     onToggleQuickPrompts = { showQuickPrompts = !showQuickPrompts }
@@ -320,6 +328,13 @@ fun AiChatScreen(viewModel: AccountingViewModel) {
         VoiceTransactionDialog(
             viewModel = viewModel,
             onDismiss = { showVoiceDialog = false }
+        )
+    }
+
+    if (showMicPermissionDialog) {
+        com.example.ui.components.MicrophonePermissionDialog(
+            onDismiss = { showMicPermissionDialog = false },
+            onPermissionGranted = { showVoiceDialog = true }
         )
     }
 

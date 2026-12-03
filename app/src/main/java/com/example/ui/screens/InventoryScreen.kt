@@ -100,7 +100,7 @@ fun InventoryScreen(
     val parties by viewModel.parties.collectAsStateWithLifecycle()
     val cashBoxes by viewModel.cashBoxes.collectAsStateWithLifecycle()
     val defaultCurrency by viewModel.defaultCurrency.collectAsStateWithLifecycle()
-    val currencySymbol = defaultCurrency?.symbol?.ifBlank { AppStrings.tr(isEnglish, "ر.س", "SAR") } ?: AppStrings.tr(isEnglish, "ر.س", "SAR")
+    val currencySymbol = defaultCurrency?.symbol?.ifBlank { AppStrings.tr(isEnglish, "ر.ي", "YER") } ?: AppStrings.tr(isEnglish, "ر.ي", "YER")
 
     val totalCostValue by viewModel.totalInventoryCostValue.collectAsStateWithLifecycle()
     val totalSellingValue by viewModel.totalInventorySellingValue.collectAsStateWithLifecycle()

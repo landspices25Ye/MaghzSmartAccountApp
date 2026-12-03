@@ -96,8 +96,8 @@ fun BatchCommandsDialog(
     val conflictToast by viewModel.conflictToastMessage.collectAsStateWithLifecycle()
     val isEnglish = LocalIsEnglish.current
     val defaultCurrency by viewModel.defaultCurrency.collectAsStateWithLifecycle()
-    val currencySymbol = defaultCurrency?.symbol?.ifBlank { AppStrings.tr(isEnglish, "ر.س", "SAR") }
-        ?: AppStrings.tr(isEnglish, "ر.س", "SAR")
+    val currencySymbol = defaultCurrency?.symbol?.ifBlank { AppStrings.tr(isEnglish, "ر.ي", "YER") }
+        ?: AppStrings.tr(isEnglish, "ر.ي", "YER")
 
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
@@ -117,7 +117,7 @@ fun BatchCommandsDialog(
                 In Main Warehouse on credit:
                 Purchased 10 Arabic Specialty Coffee at 50 from supplier Coffee Co
                 Sold 4 Arabic Specialty Coffee to customer Khaled at 85
-                Spent 85 SAR fuel expense from Main Cash Box
+                Spent 85 YER fuel expense from Main Cash Box
                 """.trimIndent()
             } else {
                 """

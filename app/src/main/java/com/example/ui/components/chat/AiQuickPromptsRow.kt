@@ -25,8 +25,8 @@ fun AiQuickPromptsRow(
     val prompts = if (isEnglish) {
         listOf(
             "🧾 Vouchers Report (Receipts & Payments)",
-            "📊 Cash & Debt Charts",
-            "📦 Inventory & Warehouse Movements",
+            "🧠 Smart Executive Analytics",
+            "📦 Stock & Item Movements",
             "🔄 Product Trade by Party",
             "🛍️ Sales & Purchases Report",
             "⚡ Batch Commands",
@@ -43,8 +43,8 @@ fun AiQuickPromptsRow(
     } else {
         listOf(
             "🧾 تقرير السندات (قبض وصرف)",
-            "📊 تحليلات الصناديق والديون",
-            "📦 حركة المخزون والمستودعات",
+            "🧠 التحليل المالي والتجاري الذكي",
+            "📦 حركة صنف والمخزون والمستودعات",
             "🔄 حركة الأصناف مع الموردين والعملاء",
             "🛍️ تقرير المبيعات والمشتريات",
             "⚡ تنفيذ حزمة أوامر",

@@ -39,7 +39,7 @@ object PdfExportHelper {
         parties: Map<Long, Party>,
         cashBoxes: Map<Long, CashBox>,
         title: String? = null,
-        currencySymbol: String = "ر.س",
+        currencySymbol: String = "ر.ي",
         sortOrder: ReportSortOrder = ReportSortOrder.OLDEST,
         isEnglish: Boolean = resolveIsEnglish(activity)
     ) {
@@ -71,7 +71,7 @@ object PdfExportHelper {
         totalInflow: Double,
         totalOutflow: Double,
         netBalance: Double,
-        currencySymbol: String = "ر.س",
+        currencySymbol: String = "ر.ي",
         sortOrder: ReportSortOrder = ReportSortOrder.OLDEST,
         isEnglish: Boolean = resolveIsEnglish(activity)
     ) {
@@ -101,7 +101,7 @@ object PdfExportHelper {
         party: Party,
         transactions: List<TransactionRecord>,
         cashBoxes: Map<Long, CashBox>,
-        currencySymbol: String = "ر.س",
+        currencySymbol: String = "ر.ي",
         sortOrder: ReportSortOrder = ReportSortOrder.OLDEST,
         isEnglish: Boolean = resolveIsEnglish(activity)
     ) {
@@ -124,7 +124,7 @@ object PdfExportHelper {
         activity: Activity,
         parties: List<Party>,
         transactions: List<TransactionRecord>,
-        currencySymbol: String = "ر.س",
+        currencySymbol: String = "ر.ي",
         isEnglish: Boolean = resolveIsEnglish(activity)
     ) {
         val prefs = CompanyProfilePreferences(activity)
@@ -144,7 +144,7 @@ object PdfExportHelper {
         transaction: TransactionRecord,
         party: Party?,
         cashBox: CashBox?,
-        currencySymbol: String = "ر.س",
+        currencySymbol: String = "ر.ي",
         isEnglish: Boolean = resolveIsEnglish(activity)
     ) {
         val prefs = CompanyProfilePreferences(activity)
@@ -183,7 +183,7 @@ object PdfExportHelper {
         activity: Activity,
         trialBalance: List<com.example.data.model.TrialBalanceRow>,
         summary: com.example.data.model.FinancialStatementSummary?,
-        currencySymbol: String = "ر.س",
+        currencySymbol: String = "ر.ي",
         isEnglish: Boolean = resolveIsEnglish(activity)
     ) {
         val prefs = CompanyProfilePreferences(activity)
@@ -440,7 +440,7 @@ object PdfExportHelper {
         filterPillsHtml: String = "",
         isEnglish: Boolean = false
     ): String {
-        val defaultAppName = AppStrings.tr(isEnglish, "محاسبي الذكي", "Smart Accountant")
+        val defaultAppName = AppStrings.tr(isEnglish, "شركة المغز للتجارة", "Al-Maghz Trading Co.")
         val displayCompanyName = profile.companyName.ifBlank { defaultAppName }
         val taglineText = profile.tagline.ifBlank {
             if (profile.companyName.isNotBlank()) {
@@ -493,7 +493,7 @@ object PdfExportHelper {
     }
 
     private fun buildFooterHtml(profile: CompanyProfile, isEnglish: Boolean = false): String {
-        val defaultOrg = AppStrings.tr(isEnglish, "محاسبي الذكي", "Smart Accountant")
+        val defaultOrg = AppStrings.tr(isEnglish, "شركة المغز للتجارة", "Al-Maghz Trading Co.")
         val org = profile.companyName.ifBlank { defaultOrg }
         val customNote = profile.footerNote.takeIf { it.isNotBlank() }?.let {
             "<div style=\"font-weight: bold; color: #0D6B42; margin-bottom: 3px;\">${escapeHtml(it)}</div>"
@@ -530,7 +530,7 @@ object PdfExportHelper {
         totalInflow: Double,
         totalOutflow: Double,
         netBalance: Double,
-        currencySymbol: String = "ر.س",
+        currencySymbol: String = "ر.ي",
         companyProfile: CompanyProfile = CompanyProfile(),
         logoDataUri: String? = null,
         sortOrder: ReportSortOrder = ReportSortOrder.OLDEST,
@@ -735,7 +735,7 @@ object PdfExportHelper {
         parties: Map<Long, Party>,
         cashBoxes: Map<Long, CashBox>,
         title: String,
-        currencySymbol: String = "ر.س",
+        currencySymbol: String = "ر.ي",
         companyProfile: CompanyProfile = CompanyProfile(),
         logoDataUri: String? = null,
         sortOrder: ReportSortOrder = ReportSortOrder.OLDEST,
@@ -764,7 +764,7 @@ object PdfExportHelper {
         party: Party,
         transactions: List<TransactionRecord>,
         cashBoxes: Map<Long, CashBox>,
-        currencySymbol: String = "ر.س",
+        currencySymbol: String = "ر.ي",
         companyProfile: CompanyProfile = CompanyProfile(),
         logoDataUri: String? = null,
         sortOrder: ReportSortOrder = ReportSortOrder.OLDEST,
@@ -1141,9 +1141,9 @@ object PdfExportHelper {
                 AppStrings.tr(isEnglish, "الطرف المستفيد / المحول إليه", "Beneficiary / Target")
             )
             TransactionType.CUSTOMER_NEW_DEBIT -> Triple(
-                AppStrings.tr(isEnglish, "سند قيد مبيعات / ذمة مدينة", "Customer Receivable Voucher"),
+                AppStrings.tr(isEnglish, "سند رصيد افتتاحي / عميل", "Customer Opening Balance Voucher"),
                 "#1976D2",
-                AppStrings.tr(isEnglish, "قيد على حساب العميل", "Debited Customer Account")
+                AppStrings.tr(isEnglish, "رصيد افتتاحي على العميل", "Debited Customer Account")
             )
             TransactionType.SUPPLIER_NEW_CREDIT -> Triple(
                 AppStrings.tr(isEnglish, "سند قيد مشتريات / ذمة دائنة", "Supplier Payable Voucher"),
@@ -1176,7 +1176,7 @@ object PdfExportHelper {
         val categoryStr = tx.category.ifBlank { AppStrings.tr(isEnglish, "عام", "General") }
         val refValue = tx.referenceNumber.ifBlank { "-" }
 
-        val defaultOrg = AppStrings.tr(isEnglish, "محاسبي الذكي", "Smart Accountant")
+        val defaultOrg = AppStrings.tr(isEnglish, "شركة المغز للتجارة", "Al-Maghz Trading Co.")
         val orgName = companyProfile.companyName.ifBlank { defaultOrg }
         val orgTagline = companyProfile.tagline.ifBlank { AppStrings.tr(isEnglish, "النظام المحاسبي المتكامل", "Integrated Accounting System") }
         val orgContact = listOfNotNull(

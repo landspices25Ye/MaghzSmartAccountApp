@@ -91,7 +91,7 @@ fun TransactionsScreen(viewModel: AccountingViewModel) {
     val currencies by viewModel.currencies.collectAsStateWithLifecycle()
     val expenseCategories by viewModel.expenseCategories.collectAsStateWithLifecycle()
     val defaultCurrency by viewModel.defaultCurrency.collectAsStateWithLifecycle()
-    val currencySymbol = defaultCurrency?.symbol?.ifBlank { AppStrings.tr(isEnglish, "ر.س", "SAR") } ?: AppStrings.tr(isEnglish, "ر.س", "SAR")
+    val currencySymbol = defaultCurrency?.symbol?.ifBlank { AppStrings.tr(isEnglish, "ر.ي", "YER") } ?: AppStrings.tr(isEnglish, "ر.ي", "YER")
     val journalEntriesWithLines by viewModel.journalEntriesWithLines.collectAsStateWithLifecycle()
 
     var activeTab by remember { mutableIntStateOf(0) } // 0: Transactions, 1: Journal

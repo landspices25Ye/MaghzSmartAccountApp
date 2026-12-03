@@ -254,9 +254,9 @@ abstract class AppDatabase : RoomDatabase() {
 
                                 // Seed Currencies
                                 val defaultCurrencies = listOf(
-                                    AppCurrency(code = "SAR", name = "ريال سعودي", symbol = "ر.س", isDefault = true),
+                                    AppCurrency(code = "YER", name = "ريال يمني", symbol = "ر.ي", isDefault = true),
+                                    AppCurrency(code = "SAR", name = "ريال سعودي", symbol = "ر.س", isDefault = false),
                                     AppCurrency(code = "USD", name = "دولار أمريكي", symbol = "$", isDefault = false),
-                                    AppCurrency(code = "YER", name = "ريال يمني", symbol = "ر.ي", isDefault = false),
                                     AppCurrency(code = "EGP", name = "جنيه مصري", symbol = "ج.م", isDefault = false),
                                     AppCurrency(code = "AED", name = "درهم إماراتي", symbol = "د.إ", isDefault = false),
                                     AppCurrency(code = "KWD", name = "دينار كويتي", symbol = "د.ك", isDefault = false),

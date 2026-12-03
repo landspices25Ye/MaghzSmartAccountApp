@@ -1,0 +1,999 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>دليل الاستخدام الشامل والتعليمي | تطبيق محاسبي الذكي</title>
+  <meta name="description" content="الدليل التعليمي الشامل لتطبيق محاسبي الذكي: شرح خطوة بخطوة بالصور ولقطات الشاشة لكيفية إدارة الصناديق والمبيعات والمخزون، واستخدام المساعد الصوتي والذكاء الاصطناعي وإصدار التقارير." />
+  <meta name="keywords" content="دليل محاسبي الذكي, شرح تطبيق محاسبة, تعليم المحاسبة بالذكاء الاصطناعي, فواتير المبيعات, إدارة المخزون, كشف حساب, تقارير PDF" />
+  <meta name="theme-color" content="#03140e" />
+
+  <!-- Google Fonts: Cairo + IBM Plex Sans Arabic -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800;900&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./guide.css" />
+</head>
+<body class="guide-page">
+  <a class="skip-link" href="#guide-content">تخطي إلى محتوى الدليل</a>
+
+  <!-- Reading Scroll Progress -->
+  <div class="scroll-progress" id="scrollProgress" aria-hidden="true"></div>
+
+  <!-- Ambient Glow Background -->
+  <div class="ambient-bg" aria-hidden="true">
+    <span class="orb orb-emerald"></span>
+    <span class="orb orb-gold"></span>
+    <span class="grid-overlay"></span>
+  </div>
+
+  <!-- Sticky Glassmorphic Header -->
+  <header class="site-header" id="siteHeader">
+    <div class="container header-inner">
+      <a href="./index.html" class="brand" aria-label="محاسبي الذكي - الرئيسية">
+        <div class="brand-logo-wrap">
+          <img
+            src="../app/src/main/res/drawable/splash_hero_art_1790544309720.jpg"
+            alt="شعار تطبيق محاسبي الذكي"
+            class="brand-logo-img"
+            onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';"
+          />
+          <span class="brand-logo-fallback" aria-hidden="true">م</span>
+        </div>
+        <div class="brand-text">
+          <span class="brand-name">محاسبي الذكي <span class="verified-dot" title="موثوق">✓</span></span>
+          <span class="brand-sub">الدليل التعليمي الشامل</span>
+        </div>
+      </a>
+
+      <nav class="desktop-nav" aria-label="التنقل الرئيسي">
+        <a href="./index.html" class="nav-link">🏠 الرئيسية</a>
+        <a href="./index.html#demo" class="nav-link">⚡ المحاكاة الحية</a>
+        <a href="#ch1" class="nav-link">الفلسفة المحاسبية</a>
+        <a href="#ch3" class="nav-link">المساعد الذكي</a>
+        <a href="#ch6" class="nav-link">المخزون والفواتير</a>
+        <a href="#ch8" class="nav-link">التقارير</a>
+      </nav>
+
+      <div class="header-actions">
+        <button
+          type="button"
+          class="icon-btn"
+          id="themeToggleBtn"
+          aria-label="تبديل المظهر الفاتح والداكن"
+          title="تبديل المظهر"
+        >
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"></path>
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"></path>
+          </svg>
+        </button>
+
+        <a href="../.build-outputs/app-debug.apk" download class="btn btn-primary btn-sm">
+          <span>تنزيل APK</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+            <path d="M19 12H5m6-7l-7 7 7 7"></path>
+          </svg>
+        </a>
+
+        <button
+          type="button"
+          class="icon-btn mobile-menu-btn"
+          id="mobileMenuBtn"
+          aria-label="فتح القائمة"
+          aria-expanded="false"
+          aria-controls="mobileDrawer"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+            <path d="M4 6h16M4 12h16M4 18h16"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Mobile Navigation Drawer -->
+    <div class="mobile-drawer" id="mobileDrawer" hidden>
+      <a href="./index.html" class="mobile-nav-link">🏠 صفحة الهبوط الرئيسية</a>
+      <a href="#ch1" class="mobile-nav-link">📖 1. الفلسفة ونظرة عامة</a>
+      <a href="#ch2" class="mobile-nav-link">⚡ 2. التهيئة الأولى في 3 دقائق</a>
+      <a href="#ch3" class="mobile-nav-link">🤖 3. المساعد الصوتي والذكاء الاصطناعي</a>
+      <a href="#ch4" class="mobile-nav-link">🏦 4. الصناديق والبنوك والمطابقة</a>
+      <a href="#ch5" class="mobile-nav-link">👥 5. العملاء والموردون والديون</a>
+      <a href="#ch6" class="mobile-nav-link">📦 6. الفواتير والمخزون والمستودعات</a>
+      <a href="#ch7" class="mobile-nav-link">⚖️ 7. المعاملات والقيود المزدوجة</a>
+      <a href="#ch8" class="mobile-nav-link">📊 8. التقارير وتصدير PDF / Excel</a>
+      <a href="#ch9" class="mobile-nav-link">🛡️ 9. الأمان والنسخ الاحتياطي المشفر</a>
+      <a href="#ch10" class="mobile-nav-link">💡 10. الأسئلة الشائعة وتصحيح الأخطاء</a>
+    </div>
+  </header>
+
+  <!-- HERO SECTION OF THE GUIDE -->
+  <section class="guide-hero">
+    <div class="container guide-hero-inner">
+      <div class="guide-badge-row">
+        <span class="guide-badge">📚 الدليل الرسمي التفاعلي المعتمد</span>
+        <span class="guide-badge" style="background:rgba(245,158,11,0.12); color:var(--gold-bright); border-color:rgba(245,158,11,0.3);">
+          ⚡ مدعوم بلقطات الشاشة والشرح البصري
+        </span>
+      </div>
+
+      <h1 class="guide-title">
+        دليل استخدام تطبيق <span class="text-gradient-emerald">محاسبي الذكي</span><br />
+        <span class="text-gradient-gold">من الصفر حتى الاحتراف الكامل</span>
+      </h1>
+
+      <p class="guide-subtitle">
+        مرجع شامل ومفصّل يشرح كل شاشة وميزة في التطبيق بأسلوب مبسط مدعوم بالصور ولقطات الشاشة التوضيحية، والنماذج العملية للأوامر الصوتية، لمساعدتك في ضبط تجارتك وأموالك بدقة متناهية ودون الحاجة لأي خلفية محاسبية مسبقة.
+      </p>
+
+      <div class="guide-stats-strip">
+        <div class="guide-stat-item">
+          <span>⏱️ وقت القراءة:</span>
+          <strong>8 - 10 دقائق</strong>
+        </div>
+        <div class="guide-stat-item">
+          <span>📱 نظام التشغيل:</span>
+          <strong>Android 8.0+</strong>
+        </div>
+        <div class="guide-stat-item">
+          <span>🎙️ لغات الإدخال:</span>
+          <strong>العامية العربية والفصحى</strong>
+        </div>
+        <div class="guide-stat-item">
+          <span>🔒 نمط البيانات:</span>
+          <strong>محلي 100% مع تشفير AES-256</strong>
+        </div>
+      </div>
+
+      <div class="guide-actions-row">
+        <a href="#ch1" class="btn btn-primary">
+          <span>ابدأ قراءة الدليل الآن</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+            <path d="M19 12H5m6-7l-7 7 7 7"></path>
+          </svg>
+        </a>
+        <button type="button" class="btn btn-glass" id="printGuideBtn">
+          <span>🖨️ طباعة / حفظ كـ PDF</span>
+        </button>
+        <a href="./index.html#demo" class="btn btn-glass">
+          <span>⚡ تجربة المحاكاة التفاعلية</span>
+        </a>
+      </div>
+
+      <!-- Quick Search Bar -->
+      <div class="guide-search-wrapper">
+        <label for="guideSearchInput" class="sr-only">ابحث داخل دليل الاستخدام</label>
+        <input
+          type="text"
+          id="guideSearchInput"
+          class="guide-search-input"
+          placeholder="ابحث عن أي ميزة، شاشة، أو أمر صوتي (مثال: إنشاء فاتورة، جرد الصندوق، تحويل مخزني)..."
+          autocomplete="off"
+        />
+        <span class="guide-search-icon" aria-hidden="true">🔍</span>
+        <span class="guide-search-kbd" aria-hidden="true">Ctrl + K</span>
+      </div>
+      <div id="guideSearchCount" class="guide-search-count-text" style="margin-top:8px; font-size:0.82rem; color:var(--text-muted);" aria-live="polite"></div>
+
+      <!-- Category Filter Pills -->
+      <div class="guide-chips-bar" role="tablist" aria-label="تصفية حسب الأقسام">
+        <button type="button" class="guide-chip active" data-category="all">🌟 كل الفصول (10)</button>
+        <button type="button" class="guide-chip" data-category="setup">⚡ البدء والإعدادات</button>
+        <button type="button" class="guide-chip" data-category="ai">🤖 المساعد والذكاء الاصطناعي</button>
+        <button type="button" class="guide-chip" data-category="cash">🏦 الصناديق والديون</button>
+        <button type="button" class="guide-chip" data-category="trade">📦 المبيعات والمخزون</button>
+        <button type="button" class="guide-chip" data-category="reports">📊 التقارير والقوائم</button>
+        <button type="button" class="guide-chip" data-category="security">🛡️ الأمان والنسخ</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- MAIN DOCUMENTATION LAYOUT -->
+  <main id="guide-content" class="guide-main-grid">
+
+    <!-- STICKY TABLE OF CONTENTS SIDEBAR -->
+    <aside class="guide-toc-sticky" aria-label="فهرس دليل الاستخدام">
+      <div class="guide-toc-head">
+        <span class="guide-toc-title">📑 فهرس المحتويات</span>
+        <span class="guide-progress-badge">0 / 10 مكتمل</span>
+      </div>
+
+      <ol class="guide-toc-list">
+        <li class="guide-toc-item active">
+          <a href="#ch1">
+            <span class="guide-toc-num">01</span>
+            <span>نظرة عامة والفلسفة المحاسبية</span>
+          </a>
+        </li>
+        <li class="guide-toc-item">
+          <a href="#ch2">
+            <span class="guide-toc-num">02</span>
+            <span>التهيئة الأولى وإعداد المنشأة</span>
+          </a>
+        </li>
+        <li class="guide-toc-item">
+          <a href="#ch3">
+            <span class="guide-toc-num">03</span>
+            <span>المساعد الذكي والأوامر الصوتية</span>
+          </a>
+        </li>
+        <li class="guide-toc-item">
+          <a href="#ch4">
+            <span class="guide-toc-num">04</span>
+            <span>إدارة الصناديق والبنوك والمطابقة</span>
+          </a>
+        </li>
+        <li class="guide-toc-item">
+          <a href="#ch5">
+            <span class="guide-toc-num">05</span>
+            <span>العملاء والموردون وجدولة الديون</span>
+          </a>
+        </li>
+        <li class="guide-toc-item">
+          <a href="#ch6">
+            <span class="guide-toc-num">06</span>
+            <span>الفواتير والمخزون والمستودعات</span>
+          </a>
+        </li>
+        <li class="guide-toc-item">
+          <a href="#ch7">
+            <span class="guide-toc-num">07</span>
+            <span>المعاملات ودفتر القيود المزدوجة</span>
+          </a>
+        </li>
+        <li class="guide-toc-item">
+          <a href="#ch8">
+            <span class="guide-toc-num">08</span>
+            <span>التقارير المالية وتصدير PDF / Excel</span>
+          </a>
+        </li>
+        <li class="guide-toc-item">
+          <a href="#ch9">
+            <span class="guide-toc-num">09</span>
+            <span>الأمان، البصمة والنسخ المشفر</span>
+          </a>
+        </li>
+        <li class="guide-toc-item">
+          <a href="#ch10">
+            <span class="guide-toc-num">10</span>
+            <span>نصائح ذهبية وحل المشكلات</span>
+          </a>
+        </li>
+      </ol>
+    </aside>
+
+    <!-- CONTENT BODY AREA -->
+    <div class="guide-content-area">
+
+      <!-- CHAPTER 1: OVERVIEW & PHILOSOPHY -->
+      <article id="ch1" class="guide-chapter" data-category="setup">
+        <header class="chapter-header">
+          <div class="chapter-meta-row">
+            <span class="chapter-number-pill">الفصل الأول</span>
+            <span class="chapter-read-time">⏱️ دقيقة واحدة للقراءة</span>
+          </div>
+          <h2 class="chapter-title">نظرة عامة على التطبيق والفلسفة المحاسبية الذكية</h2>
+          <p class="chapter-summary">
+            تعرّف على البنية الأساسية لتطبيق «محاسبي الذكي» وكيف يجمع بين القوة الصارمة للمحاسبة القانونية (القيد المزدوج) وبساطة الاستخدام المعتمدة على الذكاء الاصطناعي التوليدي.
+          </p>
+        </header>
+
+        <!-- Screenshot 1: Overview Showcase -->
+        <div class="chapter-visual-wrapper" title="اضغط للتكبير">
+          <img
+            src="../app/src/main/res/drawable/landing_hero_showcase_1795718230675.jpg"
+            alt="لقطة شاشة لشاشة لوحة القيادة ومؤشرات السيولة في تطبيق محاسبي الذكي"
+            class="chapter-visual-img"
+          />
+          <div class="chapter-visual-caption">
+            <span>📱 <strong>شاشة لوحة القيادة المركزية (Dashboard):</strong> توفر نظرة بانورامية فورية على السيولة النقدية، الصحة المالية، ومعدل كفاية السيولة.</span>
+            <span class="chapter-visual-zoom-tip">🔍 تكبير</span>
+          </div>
+        </div>
+
+        <h3>لماذا «محاسبي الذكي» مختلف؟</h3>
+        <p>
+          في البرامج المحاسبية التقليدية، يُطلب من المستخدم معرفة الفرق الدقيق بين «المدين» و«الدائن»، وإدخال أرقام الحسابات وتفاصيل دليل الحسابات يدوياً. هذا التعقيد يؤدي في معظم المشاريع الصغيرة والتجارات الفردية إلى إهمال التسجيل أو حدوث أخطاء فادحة في أرصدة الصناديق.
+        </p>
+
+        <div class="guide-callout tip">
+          <span class="guide-callout-icon">💡</span>
+          <div>
+            <strong>فلسفة النظام المبتكرة:</strong>
+            أنت تتحدث أو تكتب بلغتك اليومية المعتادة (مثل: «بعت 5 كراتين عصير بـ 300 كاش ودفعت 50 بنزين»)، ويتولى محرك التطبيق تحليل الجملة، استخراج الأطراف، وفصل العمليات وإنشاء القيود المزدوجة المتوازنة 100% ومطابقة المخزون والصناديق آلياً خلف الكواليس.
+          </div>
+        </div>
+
+        <div class="guide-table-wrap">
+          <table class="guide-table">
+            <thead>
+              <tr>
+                <th>المعيار</th>
+                <th>المحاسبة التقليدية</th>
+                <th>محاسبي الذكي</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>طريقة التسجيل</strong></td>
+                <td>كتابة يدوية مطولة واختيار شجرة حسابات معقدة</td>
+                <td>أمر صوتي أو رسالة نصية واحدة بالعامية أو الفصحى</td>
+              </tr>
+              <tr>
+                <td><strong>القيد المزدوج</strong></td>
+                <td>يتطلب محاسباً متخصصاً لضبط التوازن</td>
+                <td>آلي وتلقائي 100% فور حفظ أي عملية أو فاتورة</td>
+              </tr>
+              <tr>
+                <td><strong>الاعتماد على الإنترنت</strong></td>
+                <td>معظم الأنظمة السحابية تتوقف تماماً عند انقطاع الشبكة</td>
+                <td>يعمل محلياً (Offline-First) بالكامل مع تشفير محلي</td>
+              </tr>
+              <tr>
+                <td><strong>تصدير التقارير</strong></td>
+                <td>تنسيقات جامدة ومعقدة يصعب تخصيصها</td>
+                <td>ملفات PDF مع الشعار والختم وجداول Excel جاهزة بلمسة</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <footer class="chapter-footer-checklist">
+          <label class="checklist-label">
+            <input type="checkbox" class="checklist-checkbox" data-chapter="ch1" />
+            <span>قرأت وفهمت الفلسفة المحاسبية الذكية</span>
+          </label>
+          <div class="chapter-nav-links">
+            <a href="#ch2" class="chapter-nav-btn">التالي: التهيئة الأولى ⬅️</a>
+          </div>
+        </footer>
+      </article>
+
+      <!-- CHAPTER 2: QUICK START & INITIAL SETUP -->
+      <article id="ch2" class="guide-chapter" data-category="setup">
+        <header class="chapter-header">
+          <div class="chapter-meta-row">
+            <span class="chapter-number-pill">الفصل الثاني</span>
+            <span class="chapter-read-time">⏱️ دقيقة ونصف للقراءة</span>
+          </div>
+          <h2 class="chapter-title">التهيئة الأولى وإعداد هوية المنشأة في 3 دقائق</h2>
+          <p class="chapter-summary">
+            خطوات بسيطة وسريعة لتجهيز التطبيق ليعكس نشاطك التجاري أو حساباتك الشخصية بدقة متناهية من اليوم الأول.
+          </p>
+        </header>
+
+        <div class="guide-steps-list">
+          <div class="guide-step-card">
+            <span class="guide-step-number">1</span>
+            <div class="guide-step-content">
+              <h4 class="guide-step-title">ضبط بروفايل المنشأة أو الحساب الشخصي</h4>
+              <p class="guide-step-desc">
+                من الزر العلوي أو قائمة الإعدادات، اختر <strong>«ملف المنشأة»</strong>. أدخل اسم مؤسستك، رقم السجل التجاري، الرقم الضريبي، ورقم الهاتف. يمكنك أيضاً رفع شعار المنشأة والختم الرسمي ليظهرا تلقائياً على كافة الفواتير وكشوف الحسابات المصدّرة بصيغة PDF.
+              </p>
+            </div>
+          </div>
+
+          <div class="guide-step-card">
+            <span class="guide-step-number">2</span>
+            <div class="guide-step-content">
+              <h4 class="guide-step-title">تحديد العملة الأساسية وأسعار الصرف</h4>
+              <p class="guide-step-desc">
+                يدعم التطبيق الريال السعودي (SAR)، الجنيه المصري (EGP)، الدرهم الإماراتي (AED)، الدينار الكويتي (KWD)، الدولار الأمريكي (USD) وغيرها من العملات. حدد عملتك الافتراضية، ويمكنك إضافة أسعار الصرف إذا كنت تتعامل بصناديق متعددة العملات.
+              </p>
+            </div>
+          </div>
+
+          <div class="guide-step-card">
+            <span class="guide-step-number">3</span>
+            <div class="guide-step-content">
+              <h4 class="guide-step-title">إنشاء الصندوق الأولي والرصيد الافتتاحي</h4>
+              <p class="guide-step-desc">
+                أنشئ «الصندوق الرئيسي» أو «الخزينة النقدية» وأدخل الرصيد الموجود بين يديك حالياً كرصيد افتتاحي. كما يمكنك إنشاء حساب إضافي لـ «الحساب البنكي التجاري» أو «عهدة المبيعات».
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div class="guide-callout info">
+          <span class="guide-callout-icon">ℹ️</span>
+          <div>
+            <strong>نصيحة هامة للرصيد الافتتاحي:</strong>
+            إذا بدأت برصيد نقدي حالي في درج المحل (مثلاً 10,000 ريال)، أدخله كرصيد افتتاحي في الصندوق، وسيقوم النظام آلياً بإثباته في رأس المال ضمن حقوق الملكية في الميزانية العمومية.
+          </div>
+        </div>
+
+        <footer class="chapter-footer-checklist">
+          <label class="checklist-label">
+            <input type="checkbox" class="checklist-checkbox" data-chapter="ch2" />
+            <span>أكملت خطوات التهيئة وإعداد المنشأة</span>
+          </label>
+          <div class="chapter-nav-links">
+            <a href="#ch1" class="chapter-nav-btn">➡️ السابق</a>
+            <a href="#ch3" class="chapter-nav-btn">التالي: المساعد الذكي ⬅️</a>
+          </div>
+        </footer>
+      </article>
+
+      <!-- CHAPTER 3: AI & VOICE ASSISTANT -->
+      <article id="ch3" class="guide-chapter" data-category="ai">
+        <header class="chapter-header">
+          <div class="chapter-meta-row">
+            <span class="chapter-number-pill">الفصل الثالث</span>
+            <span class="chapter-read-time">⏱️ دقيقتان للقراءة</span>
+          </div>
+          <h2 class="chapter-title">المساعد الذكي والأوامر الصوتية والنصية (Gemini + Local NLP)</h2>
+          <p class="chapter-summary">
+            تعرّف على كيفية الاستفادة من أقوى ميزة في التطبيق: التحدث بصوتك أو كتابة أوامر مجمعة في ثوانٍ، وفهم العاميات وكشف التعارضات الحسابية.
+          </p>
+        </header>
+
+        <!-- Screenshot 2: AI Voice Assistant -->
+        <div class="chapter-visual-wrapper" title="اضغط للتكبير">
+          <img
+            src="../app/src/main/res/drawable/landing_voice_ai_1795718231798.jpg"
+            alt="المساعد الصوتي والذكاء الاصطناعي لتحليل العمليات المالية في محاسبي الذكي"
+            class="chapter-visual-img"
+          />
+          <div class="chapter-visual-caption">
+            <span>🎙️ <strong>المساعد الصوتي الذكي:</strong> يتعرف على الجمل المركبة، يفككها إلى عمليات مستقلة، ويتحقق من توازن القيود ومنع أخطاء التسجيل.</span>
+            <span class="chapter-visual-zoom-tip">🔍 تكبير</span>
+          </div>
+        </div>
+
+        <h3>كيف يعمل المحرك الهجين للذكاء الاصطناعي؟</h3>
+        <p>
+          يحتوي التطبيق على نظام معالجة لغوية ذكي فائق السرعة يعمل بطريقتين متكاملتين:
+        </p>
+        <ul>
+          <li><strong>محرك الذكاء الاصطناعي المحلي (Local Accounting NLP):</strong> يعمل على الهاتف مباشرة حتى بدون اتصال بالإنترنت، ويفهم الصيغ المالية والأرقام والتواريخ والأطراف في أجزاء من الثانية.</li>
+          <li><strong>محرك الذكاء السحابي المتقدم (Gemini Accounting Service):</strong> يقوم بالتحليل الدلالي المعقد للأوامر الطويلة جداً، ويقترح حلولاً للتعارضات، ويدعم الدردشة المحاسبية التوليدية.</li>
+        </ul>
+
+        <h3>نماذج أوامر صوتية جاهزة للتجربة (اضغط لنسخ الأمر):</h3>
+
+        <div class="voice-prompt-box">
+          <div class="voice-prompt-text">
+            <span class="voice-prompt-mic">🎙️</span>
+            <span>«بعت 3 شاشات سامسونج لشركة الرواد بـ 4500 كاش ودفعت 150 بنزين للسيارة»</span>
+          </div>
+          <button type="button" class="copy-prompt-btn" data-copy="بعت 3 شاشات سامسونج لشركة الرواد بـ 4500 كاش ودفعت 150 بنزين للسيارة">
+            <span>نسخ الأمر</span>
+          </button>
+        </div>
+
+        <div class="voice-prompt-box">
+          <div class="voice-prompt-text">
+            <span class="voice-prompt-mic">🎙️</span>
+            <span>«استلمت دفعة 3000 ريال من العميل محمد وأودعتها في الحساب البنكي التجاري»</span>
+          </div>
+          <button type="button" class="copy-prompt-btn" data-copy="استلمت دفعة 3000 ريال من العميل محمد وأودعتها في الحساب البنكي التجاري">
+            <span>نسخ الأمر</span>
+          </button>
+        </div>
+
+        <div class="voice-prompt-box">
+          <div class="voice-prompt-text">
+            <span class="voice-prompt-mic">🎙️</span>
+            <span>«اشتريت مواد أولية بـ 8500 آجل من مصنع البركة للمستودع الرئيسي»</span>
+          </div>
+          <button type="button" class="copy-prompt-btn" data-copy="اشتريت مواد أولية بـ 8500 آجل من مصنع البركة للمستودع الرئيسي">
+            <span>نسخ الأمر</span>
+          </button>
+        </div>
+
+        <div class="guide-callout warning">
+          <span class="guide-callout-icon">🛡️</span>
+          <div>
+            <strong>كشف التعارضات والتدقيق الداخلي (Conflict Analyzer):</strong>
+            إذا قلت مثلاً: «دفعت 5000 من الصندوق الرئيسي» ورصيد الصندوق الفعلي فيه 2000 فقط، سينبهك المساعد فوراً لوجود عجز نقدي محتمل ولن يمرر العملية إلا بعد موافقتك الصريحة أو اختيار صندوق آخر.
+          </div>
+        </div>
+
+        <footer class="chapter-footer-checklist">
+          <label class="checklist-label">
+            <input type="checkbox" class="checklist-checkbox" data-chapter="ch3" />
+            <span>جربت المساعد الصوتي وفهمت طريقة عمله</span>
+          </label>
+          <div class="chapter-nav-links">
+            <a href="#ch2" class="chapter-nav-btn">➡️ السابق</a>
+            <a href="#ch4" class="chapter-nav-btn">التالي: الصناديق والبنوك ⬅️</a>
+          </div>
+        </footer>
+      </article>
+
+      <!-- CHAPTER 4: CASH BOXES & RECONCILIATION -->
+      <article id="ch4" class="guide-chapter" data-category="cash">
+        <header class="chapter-header">
+          <div class="chapter-meta-row">
+            <span class="chapter-number-pill">الفصل الرابع</span>
+            <span class="chapter-read-time">⏱️ دقيقة ونصف للقراءة</span>
+          </div>
+          <h2 class="chapter-title">إدارة الصناديق النقدية والحسابات البنكية والمطابقة</h2>
+          <p class="chapter-summary">
+            كيف تتابع حركة كل ريال في خزينتك أو حساباتك البنكية، وتجري التحويلات اللحظية ومطابقة الجرد الفعلي.
+          </p>
+        </header>
+
+        <h3>1. شاشة الصناديق والبنوك (Cash Boxes Hub)</h3>
+        <p>
+          تتيح لك هذه الشاشة تقسيم أموالك بحسب مكان حفظها الفعلي:
+        </p>
+        <ul>
+          <li><strong>خزينة المحل / النقدية:</strong> للعمليات النقدية اليومية السريعة.</li>
+          <li><strong>الحساب البنكي / الشبكة (POS):</strong> للمدفوعات عبر بطاقات مدى وفيزا والتحويلات البنكية.</li>
+          <li><strong>عهد الموظفين والمناديب:</strong> لتسليم مبالغ نقدية للمندوب أو السائق ومتابعة مصروفاته بشكل مستقل.</li>
+        </ul>
+
+        <h3>2. التحويل بين الصناديق (Cash Transfer)</h3>
+        <p>
+          عند نقل نقدية من درج المحل لإيداعها في الحساب البنكي، لا تحتاج لإنشاء عمليتي صرف وقبض منفصلتين! اضغط زر <strong>«تحويل بين الصناديق»</strong>، واختر الصندوق المصدر والصندوق المستلم والمبلغ، وسيقوم النظام آلياً بإنشاء القيد المزدوج:
+        </p>
+        <div class="guide-callout info">
+          <span class="guide-callout-icon">⚖️</span>
+          <div>
+            <strong>أثر قيد التحويل:</strong>
+            <code>مدين: الحساب البنكي (+المبلغ) | دائن: الصندوق الرئيسي (-المبلغ)</code>
+            دون أن يتأثر إجمالي ثروتك أو تظهر كإيراد أو مصروف وهمي!
+          </div>
+        </div>
+
+        <h3>3. مطابقة الرصيد والجرد الدوري (Reconciliation)</h3>
+        <p>
+          في نهاية اليوم أو الأسبوع، افتح نافذة <strong>«جرد ومطابقة الصندوق»</strong> وأدخل المبلغ الذي عددته بيدك في الخزينة:
+        </p>
+        <ul>
+          <li>إذا كان الرصيد الفعلي مطابقاً للرصيد الدفتري، يتم ختم الصندوق باللون الأخضر.</li>
+          <li>إذا كان هناك زيادة أو عجز، يُظهر التطبيق فرق المبلغ بدقة ويسألك عما إذا كنت تريد تسوية الفارق في حساب «عجز أو زيادة نقدية» لضمان دقة القوائم المالية.</li>
+        </ul>
+
+        <footer class="chapter-footer-checklist">
+          <label class="checklist-label">
+            <input type="checkbox" class="checklist-checkbox" data-chapter="ch4" />
+            <span>تعلمت إدارة الصناديق والتحويل والمطابقة</span>
+          </label>
+          <div class="chapter-nav-links">
+            <a href="#ch3" class="chapter-nav-btn">➡️ السابق</a>
+            <a href="#ch5" class="chapter-nav-btn">التالي: العملاء والموردون ⬅️</a>
+          </div>
+        </footer>
+      </article>
+
+      <!-- CHAPTER 5: PARTIES & DEBT SCHEDULING -->
+      <article id="ch5" class="guide-chapter" data-category="cash">
+        <header class="chapter-header">
+          <div class="chapter-meta-row">
+            <span class="chapter-number-pill">الفصل الخامس</span>
+            <span class="chapter-read-time">⏱️ دقيقة ونصف للقراءة</span>
+          </div>
+          <h2 class="chapter-title">العملاء والموردون وإدارة الديون والتحصيل الذكي</h2>
+          <p class="chapter-summary">
+            وداعاً للدفاتر الورقية ونسيان الذمم والديون. راقب من لك ومن عليك مع كشوف حساب تفصيلية وتذكيرات آلية.
+          </p>
+        </header>
+
+        <h3>تصنيف الأطراف في النظام:</h3>
+        <p>
+          يُميّز التطبيق بدقة بين صنفين أساسيين من المتعاملين:
+        </p>
+        <ul>
+          <li><strong>العملاء (ذمم مدينة - لنا):</strong> الأشخاص أو الشركات التي اشترت منك بالآجل، ويظهر رصيدهم باللون الأخضر كأصل مستحق القبض.</li>
+          <li><strong>الموردون (ذمم دائنة - علينا):</strong> الموردون والمصانع الذين اشتريت منهم بضاعة بالآجل، ويظهر رصيدهم باللون البرتقالي/الأحمر كالتزام يجب سداده.</li>
+        </ul>
+
+        <h3>كشف حساب الطرف الفوري (Statement of Account)</h3>
+        <p>
+          بالضغط على أي بطاقة عميل أو مورد، يفتح لك سجل تاريخي تفصيلي يضم:
+        </p>
+        <ol>
+          <li>تاريخ ووقت كل فاتورة أو دفعة مسجلة.</li>
+          <li>طريقة الدفع (كاش، تحويل بنكي، فاتورة آجلة).</li>
+          <li>الرصيد التراكمي المتحرك بعد كل حركة.</li>
+          <li>زر <strong>«تصدير كشف حساب PDF»</strong> لإرساله للعميل عبر واتساب أو البريد بضغطة زر واحدة.</li>
+        </ol>
+
+        <div class="guide-callout tip">
+          <span class="guide-callout-icon">🔔</span>
+          <div>
+            <strong>تذكيرات التحصيل والسداد الآلية:</strong>
+            يمكنك تفعيل خيار <strong>«تذكير التحصيل»</strong> وتحديد موعد السداد، وسيقوم التطبيق بإرسال إشعار محلي على هاتفك في التاريخ المحدد لتذكيرك بمتابعة العميل دون أن يفوتك أي استحقاق مالي.
+          </div>
+        </div>
+
+        <footer class="chapter-footer-checklist">
+          <label class="checklist-label">
+            <input type="checkbox" class="checklist-checkbox" data-chapter="ch5" />
+            <span>فهمت متابعة الديون وتصدير كشوف الحساب</span>
+          </label>
+          <div class="chapter-nav-links">
+            <a href="#ch4" class="chapter-nav-btn">➡️ السابق</a>
+            <a href="#ch6" class="chapter-nav-btn">التالي: الفواتير والمخزون ⬅️</a>
+          </div>
+        </footer>
+      </article>
+
+      <!-- CHAPTER 6: INVOICES & WAREHOUSES -->
+      <article id="ch6" class="guide-chapter" data-category="trade">
+        <header class="chapter-header">
+          <div class="chapter-meta-row">
+            <span class="chapter-number-pill">الفصل السادس</span>
+            <span class="chapter-read-time">⏱️ دقيقتان للقراءة</span>
+          </div>
+          <h2 class="chapter-title">الفواتير، المبيعات والمشتريات والمستودعات المتعددة</h2>
+          <p class="chapter-summary">
+            دورة تجارية متكاملة لحركة البضاعة: من إضافة الأصناف والباركود، إلى إنشاء الفواتير واحتساب مجمل الربح والتحويل بين الفروع.
+          </p>
+        </header>
+
+        <!-- Screenshot 3: Inventory & Invoices -->
+        <div class="chapter-visual-wrapper" title="اضغط للتكبير">
+          <img
+            src="../app/src/main/res/drawable/guide_inventory_invoice_1796182072840.jpg"
+            alt="لقطة شاشة لإنشاء فاتورة مبيعات ومتابعة أصناف المخزون في تطبيق محاسبي الذكي"
+            class="chapter-visual-img"
+          />
+          <div class="chapter-visual-caption">
+            <span>📦 <strong>شاشة الفواتير والمستودعات:</strong> إنشاء الفاتورة، إضافة المنتجات بالكميات، احتساب ضريبة القيمة المضافة ومجمل الربح والتحويل بين المستودعات.</span>
+            <span class="chapter-visual-zoom-tip">🔍 تكبير</span>
+          </div>
+        </div>
+
+        <h3>خطوات إصدار فاتورة مبيعات جديدة:</h3>
+        <div class="guide-steps-list">
+          <div class="guide-step-card">
+            <span class="guide-step-number">1</span>
+            <div class="guide-step-content">
+              <h4 class="guide-step-title">اختيار العميل ونوع الفاتورة</h4>
+              <p class="guide-step-desc">
+                اختر العميل من القائمة أو أضف عميلاً جديداً مباشرة. حدد نوع الفاتورة: <strong>«نقدية (كاش)»</strong> ليتم إيداع القيمة في الصندوق فوراً، أو <strong>«آجلة (على الحساب)»</strong> لتضاف لمديونية العميل.
+              </p>
+            </div>
+          </div>
+
+          <div class="guide-step-card">
+            <span class="guide-step-number">2</span>
+            <div class="guide-step-content">
+              <h4 class="guide-step-title">إضافة الأصناف واختيار المستودع</h4>
+              <p class="guide-step-desc">
+                اختر المنتجات المراد بيعها والكميات. يعرض لك التطبيق سعر البيع الافتراضي وتكلفة الصنف لحساب هامش الربح لحظياً. حدد المستودع الذي ستخرج منه البضاعة (مثل: المستودع الرئيسي أو فرع المعرض).
+              </p>
+            </div>
+          </div>
+
+          <div class="guide-step-card">
+            <span class="guide-step-number">3</span>
+            <div class="guide-step-content">
+              <h4 class="guide-step-title">الخصم المخزني والقيد المزدوج الآلي</h4>
+              <p class="guide-step-desc">
+                بمجرد الضغط على <strong>«حفظ الفاتورة»</strong>، يقوم النظام بثلاث حركات مترابطة في نفس اللحظة:
+                <br />✓ خصم الكميات من رصيد المستودع المختار.
+                <br />✓ إثبات إيراد المبيعات وتكلفة البضاعة المباعة (COGS).
+                <br />✓ تحديث رصيد الصندوق أو ذمة العميل.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <h3>التحويل المخزني بين الفروع (Warehouse Transfer)</h3>
+        <p>
+          إذا كان لديك أكثر من فرع أو مستودع، يمكنك نقل البضاعة بسهولة من خلال خيار <strong>«تحويل مخزني»</strong>، واختيار المستودع المصدر والمستودع المستلم، ليتم خصمها من الأول وإضافتها للثاني مع حفظ سجل الحركة بالكامل.
+        </p>
+
+        <footer class="chapter-footer-checklist">
+          <label class="checklist-label">
+            <input type="checkbox" class="checklist-checkbox" data-chapter="ch6" />
+            <span>أتقنت دورة المبيعات والمخزون والفواتير</span>
+          </label>
+          <div class="chapter-nav-links">
+            <a href="#ch5" class="chapter-nav-btn">➡️ السابق</a>
+            <a href="#ch7" class="chapter-nav-btn">التالي: دفتر القيود ⬅️</a>
+          </div>
+        </footer>
+      </article>
+
+      <!-- CHAPTER 7: TRANSACTIONS & DOUBLE-ENTRY ENGINE -->
+      <article id="ch7" class="guide-chapter" data-category="trade">
+        <header class="chapter-header">
+          <div class="chapter-meta-row">
+            <span class="chapter-number-pill">الفصل السابع</span>
+            <span class="chapter-read-time">⏱️ دقيقة واحدة للقراءة</span>
+          </div>
+          <h2 class="chapter-title">المعاملات اليومية ودفتر القيود المزدوجة الآلية</h2>
+          <p class="chapter-summary">
+            سجل العمليات اليومي والتاريخي، تصفية الحركات، والاطلاع على دفتر اليومية العامة (Journal Entries).
+          </p>
+        </header>
+
+        <h3>تصفية وبحث متقدم في المعاملات</h3>
+        <p>
+          تحتوي شاشة المعاملات على شريط أدوات تصفية ذكي يمكنك من فرز العمليات حسب:
+        </p>
+        <ul>
+          <li><strong>الفترة الزمنية:</strong> اليوم، آخر 7 أيام، هذا الشهر، أو نطاق تاريخ مخصص.</li>
+          <li><strong>نوع العملية:</strong> قبض (إيراد)، صرف (مصروف)، تحويل، أو تسوية.</li>
+          <li><strong>الصندوق أو الحساب:</strong> عرض حركات صندوق محدد بشكل مستقل.</li>
+          <li><strong>الأطراف والتصنيفات:</strong> متابعة مصروفات الإيجار، الرواتب، أو مشتريات مورد معين.</li>
+        </ul>
+
+        <h3>عرض دفتر اليومية العامة (Journal Entries View)</h3>
+        <p>
+          لمن يرغب في التدقيق المحاسبي المتقدم، يوفر التطبيق شاشة <strong>«عرض قيود اليومية»</strong> التي تعرض كل عملية بترجمتها المحاسبية الدقيقة: رقم القيد، التاريخ، الحسابات المدينة، الحسابات الدائنة، والمبالغ المتطابقة تماماً.
+        </p>
+
+        <footer class="chapter-footer-checklist">
+          <label class="checklist-label">
+            <input type="checkbox" class="checklist-checkbox" data-chapter="ch7" />
+            <span>اطلعت على شاشة المعاملات ودفتر القيود</span>
+          </label>
+          <div class="chapter-nav-links">
+            <a href="#ch6" class="chapter-nav-btn">➡️ السابق</a>
+            <a href="#ch8" class="chapter-nav-btn">التالي: التقارير وتصدير PDF ⬅️</a>
+          </div>
+        </footer>
+      </article>
+
+      <!-- CHAPTER 8: FINANCIAL REPORTS & EXPORTS -->
+      <article id="ch8" class="guide-chapter" data-category="reports">
+        <header class="chapter-header">
+          <div class="chapter-meta-row">
+            <span class="chapter-number-pill">الفصل الثامن</span>
+            <span class="chapter-read-time">⏱️ دقيقتان للقراءة</span>
+          </div>
+          <h2 class="chapter-title">التقارير المالية والتحليلات وتصدير PDF و Excel</h2>
+          <p class="chapter-summary">
+            قوائم مالية متوافقة مع المعايير المحاسبية، رسوم بيانية تفاعلية، وتصدير فوري لكشوفات أنيقة جاهزة للطباعة والمشاركة.
+          </p>
+        </header>
+
+        <!-- Screenshot 4: Reports & Analytics -->
+        <div class="chapter-visual-wrapper" title="اضغط للتكبير">
+          <img
+            src="../app/src/main/res/drawable/guide_reports_export_1796182085380.jpg"
+            alt="لقطة شاشة للتقارير المالية وقائمة الدخل وتصدير PDF في تطبيق محاسبي الذكي"
+            class="chapter-visual-img"
+          />
+          <div class="chapter-visual-caption">
+            <span>📊 <strong>التقارير والقوائم المالية:</strong> قائمة الدخل، توزيع المصروفات، مؤشر النمو، ومخططات Recharts التفاعلية مع زر التصدير الفوري إلى PDF و Excel.</span>
+            <span class="chapter-visual-zoom-tip">🔍 تكبير</span>
+          </div>
+        </div>
+
+        <h3>القوائم المالية المدعومة في التطبيق:</h3>
+        <div class="guide-steps-list">
+          <div class="guide-step-card">
+            <span class="guide-step-number">📊</span>
+            <div class="guide-step-content">
+              <h4 class="guide-step-title">1. قائمة الدخل (Income Statement / Profit &amp; Loss)</h4>
+              <p class="guide-step-desc">
+                توضح إجمالي إيرادات المبيعات مطروحاً منها تكلفة البضاعة المباعة للوصول إلى <strong>«مجمل الربح»</strong>، ثم خصم المصروفات التشغيلية والعمومية للوصول إلى <strong>«صافي الربح الفعلي»</strong> مع مقارنة نسبة النمو الشهرية.
+              </p>
+            </div>
+          </div>
+
+          <div class="guide-step-card">
+            <span class="guide-step-number">🏛️</span>
+            <div class="guide-step-content">
+              <h4 class="guide-step-title">2. الميزانية العمومية (Balance Sheet)</h4>
+              <p class="guide-step-desc">
+                تعرض الموقف المالي في أي لحظة: <strong>الأصول</strong> (نقدية الصناديق + البنوك + قيمة المخزون الحالي بالتكلفة + ديون العملاء)، في مقابل <strong>الالتزامات</strong> (مستحقات الموردين) و<strong>حقوق الملكية</strong> (رأس المال + الأرباح المرحلة).
+              </p>
+            </div>
+          </div>
+
+          <div class="guide-step-card">
+            <span class="guide-step-number">📈</span>
+            <div class="guide-step-content">
+              <h4 class="guide-step-title">3. مؤشر الصحة المالية وكفاية السيولة (Cash Runway)</h4>
+              <p class="guide-step-desc">
+                خوارزمية ذكية تحلل متوسط مصروفاتك الشهرية وتقارنها بالسيولة المتاحة لتخبرك بعدد الأشهر التي يستطيع عملك الاستمرار فيها بأمان دون الحاجة لتمويل خارجي.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <h3>ميزات التصدير والمشاركة:</h3>
+        <ul>
+          <li><strong>تصدير PDF عالي الدقة:</strong> مستند رسمي جاهز للطباعة يتضمن اسم منشأتك، شعارك المرفوع، أرقام السجل والضريبة، وترويسة ملونة بختم وتوقيع المحاسب.</li>
+          <li><strong>تصدير Excel (.xlsx):</strong> جداول بيانات مرتبة تحتوي على كافة الحركات والأرقام بصيغة قابلة للمراجعة والتعديل على برامج Microsoft Excel أو Google Sheets.</li>
+        </ul>
+
+        <footer class="chapter-footer-checklist">
+          <label class="checklist-label">
+            <input type="checkbox" class="checklist-checkbox" data-chapter="ch8" />
+            <span>فهمت القوائم المالية وآلية تصدير PDF و Excel</span>
+          </label>
+          <div class="chapter-nav-links">
+            <a href="#ch7" class="chapter-nav-btn">➡️ السابق</a>
+            <a href="#ch9" class="chapter-nav-btn">التالي: الأمان والنسخ ⬅️</a>
+          </div>
+        </footer>
+      </article>
+
+      <!-- CHAPTER 9: SECURITY & BACKUP -->
+      <article id="ch9" class="guide-chapter" data-category="security">
+        <header class="chapter-header">
+          <div class="chapter-meta-row">
+            <span class="chapter-number-pill">الفصل التاسع</span>
+            <span class="chapter-read-time">⏱️ دقيقة ونصف للقراءة</span>
+          </div>
+          <h2 class="chapter-title">الأمان، قفل البصمة والنسخ الاحتياطي المشفر بـ AES-256</h2>
+          <p class="chapter-summary">
+            كيف تحمي بياناتك المالية من المتطفلين وتضمن عدم ضياع أي سجل في حال تغيير هاتفك أو تلفه.
+          </p>
+        </header>
+
+        <!-- Screenshot 5: Security & Backup -->
+        <div class="chapter-visual-wrapper" title="اضغط للتكبير">
+          <img
+            src="../app/src/main/res/drawable/landing_vault_security_1795718230469.jpg"
+            alt="الأمان والتشفير والنسخ الاحتياطي المشفر في تطبيق محاسبي الذكي"
+            class="chapter-visual-img"
+          />
+          <div class="chapter-visual-caption">
+            <span>🛡️ <strong>قلعة الأمان والخصوصية:</strong> تشفير محلي بـ AES-256، قفل بيومتري بالبصمة والوجه، ومزامنة النسخ الاحتياطي مع Google Drive.</span>
+            <span class="chapter-visual-zoom-tip">🔍 تكبير</span>
+          </div>
+        </div>
+
+        <h3>1. تفعيل القفل البيومتري (البصمة والوجه)</h3>
+        <p>
+          لحماية دفاتر حساباتك من أي شخص يمسك بهاتفك:
+        </p>
+        <ol>
+          <li>توجه إلى نافذة <strong>«إعدادات الأمان والقفل»</strong>.</li>
+          <li>فعّل خيار <strong>«قفل البصمة والوجه»</strong>.</li>
+          <li>حدد مهلة القفل التلقائي (فوري عند الخروج، أو بعد دقيقة واحدة).</li>
+          <li>عند إعادة فتح التطبيق، سيطلب منك التحقق البيومتري بواسطة مستشعر بصمة الهاتف أو بصمة الوجه.</li>
+        </ol>
+
+        <h3>2. النسخ الاحتياطي المحلي المشفر بـ AES-256</h3>
+        <p>
+          يوفّر التطبيق ميزة تصدير نسخة احتياطية كاملة من قاعدة البيانات المحلية:
+        </p>
+        <ul>
+          <li>يطلب منك إدخال <strong>كلمة مرور قوية</strong> لتشفير الملف.</li>
+          <li>يتم تشفير كافة الجداول والعمليات والصناديق باستخدام خوارزمية التشفير العسكرية <strong>AES-256-GCM</strong>.</li>
+          <li>يمكنك حفظ ملف النسخة الاحتياطية في مجلد التحميلات بهاتفك أو إرساله إلى بريدك الشخصي.</li>
+        </ul>
+
+        <h3>3. المزامنة الآمنة مع Google Drive والنسخ المجدول</h3>
+        <p>
+          يمكنك ربط حسابك في Google Drive ليقوم التطبيق بإنشاء نسخة احتياطية مشفرة مجدولة أسبوعياً أو يومياً، واستعادتها بلمسة واحدة إذا انتقلت لهاتف جديد.
+        </p>
+
+        <footer class="chapter-footer-checklist">
+          <label class="checklist-label">
+            <input type="checkbox" class="checklist-checkbox" data-chapter="ch9" />
+            <span>فعّلت الأمان وحفظت نسخة احتياطية</span>
+          </label>
+          <div class="chapter-nav-links">
+            <a href="#ch8" class="chapter-nav-btn">➡️ السابق</a>
+            <a href="#ch10" class="chapter-nav-btn">التالي: الأسئلة والنصائح ⬅️</a>
+          </div>
+        </footer>
+      </article>
+
+      <!-- CHAPTER 10: PRO TIPS & FAQS -->
+      <article id="ch10" class="guide-chapter" data-category="setup">
+        <header class="chapter-header">
+          <div class="chapter-meta-row">
+            <span class="chapter-number-pill">الفصل العاشر</span>
+            <span class="chapter-read-time">⏱️ دقيقة ونصف للقراءة</span>
+          </div>
+          <h2 class="chapter-title">نصائح ذهبية للاستخدام اليومي والأسئلة الشائعة</h2>
+          <p class="chapter-summary">
+            أفضل الممارسات المحاسبية اليومية، وطرق حل المشكلات الشائعة للحفاظ على دقة دفاتر حساباتك بنسبة 100%.
+          </p>
+        </header>
+
+        <h3>💡 5 نصائح ذهبية لرواد الأعمال والتجار:</h3>
+        <div class="guide-steps-list">
+          <div class="guide-step-card">
+            <span class="guide-step-number">⭐</span>
+            <div class="guide-step-content">
+              <h4 class="guide-step-title">1. سجّل العملية فور حدوثها بالصوت</h4>
+              <p class="guide-step-desc">
+                لا تؤجل تسجيل العمليات لآخر اليوم. بمجرد استلام النقد أو دفع المصروف، اضغط زر الميكروفون وتحدث لمدة ثانيتين فقط؛ التسجيل اللحظي يمنع نسيان أي بند.
+              </p>
+            </div>
+          </div>
+
+          <div class="guide-step-card">
+            <span class="guide-step-number">⭐</span>
+            <div class="guide-step-content">
+              <h4 class="guide-step-title">2. افصل مصاريفك الشخصية عن التجارة</h4>
+              <p class="guide-step-desc">
+                أنشئ بنداً خاصاً اسمه «مسحوبات شخصية» إذا سحبت مالاً من الصندوق لمصروفك المنزلي، حتى لا تختلط المصاريف الشخصية بمصروفات التجارة وتشوّه مؤشر الأرباح الحقيقية.
+              </p>
+            </div>
+          </div>
+
+          <div class="guide-step-card">
+            <span class="guide-step-number">⭐</span>
+            <div class="guide-step-content">
+              <h4 class="guide-step-title">3. استخدم خاصية الأوامر المجمعة (Batch)</h4>
+              <p class="guide-step-desc">
+                إذا قمت بعدة مشتريات أو مبيعات متتالية، اكتبها كلها في رسالة واحدة مفصولة بحرف الواو، وسيقوم المساعد بتفكيكها إلى قيود منفصلة فوراً.
+              </p>
+            </div>
+          </div>
+
+          <div class="guide-step-card">
+            <span class="guide-step-number">⭐</span>
+            <div class="guide-step-content">
+              <h4 class="guide-step-title">4. طابق نقدية الصندوق أسبوعياً</h4>
+              <p class="guide-step-desc">
+                قم بجرد الصندوق والمطابقة الدفترية مرة أسبوعياً على الأقل؛ لاكتشاف أي فرق مبكراً قبل تراكم العمليات.
+              </p>
+            </div>
+          </div>
+
+          <div class="guide-step-card">
+            <span class="guide-step-number">⭐</span>
+            <div class="guide-step-content">
+              <h4 class="guide-step-title">5. احفظ نسخة احتياطية مشفرة بانتظام</h4>
+              <p class="guide-step-desc">
+                احتفظ بنسخة مشفرة على حسابك السحابي لتكون أموالك وتاريخك التجاري في أمان تام دائماً.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div class="guide-callout info">
+          <span class="guide-callout-icon">❓</span>
+          <div>
+            <strong>ماذا أفعل إذا أخطأت في تسجيل عملية أو اسم طرف؟</strong>
+            بكل بساطة، افتح شاشة <strong>«المعاملات»</strong>، واضغط على بطاقة العملية المراد تصحيحها، واختر <strong>«تعديل»</strong> أو <strong>«حذف»</strong>. سيقوم التطبيق بعكس القيد المزدوج القديم وإعادة حساب رصيد الصندوق والمخزون وحساب العميل بدقة تامة دون أي تكرار.
+          </div>
+        </div>
+
+        <footer class="chapter-footer-checklist">
+          <label class="checklist-label">
+            <input type="checkbox" class="checklist-checkbox" data-chapter="ch10" />
+            <span>أنهيت قراءة كامل دليل الاستخدام الرسمي 🎉</span>
+          </label>
+          <div class="chapter-nav-links">
+            <a href="#ch9" class="chapter-nav-btn">➡️ السابق</a>
+            <a href="./index.html" class="chapter-nav-btn">🏠 العودة للصفحة الرئيسية</a>
+          </div>
+        </footer>
+      </article>
+
+    </div>
+  </main>
+
+  <!-- FLOATING ACTION BUTTON (MOBILE BACK TO TOP) -->
+  <button type="button" class="guide-mobile-fab" id="mobileGuideFab" aria-label="الصعود لأعلى الصفحة">
+    ⬆️
+  </button>
+
+  <!-- LIGHTBOX IMAGE ZOOM MODAL -->
+  <div class="guide-lightbox" id="guideLightbox" role="dialog" aria-modal="true" aria-label="تكبير لقطة الشاشة">
+    <button type="button" class="guide-lightbox-close" id="lightboxClose" aria-label="إغلاق التكبير">✕</button>
+    <img src="" alt="" class="guide-lightbox-img" id="lightboxImg" />
+    <p class="guide-lightbox-caption" id="lightboxCaption"></p>
+  </div>
+
+  <!-- SITE FOOTER -->
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <strong>محاسبي الذكي</strong>
+        <span>الدليل التعليمي الرسمي الشامل • إصدار 2026</span>
+      </div>
+      <div class="footer-links">
+        <a href="./index.html">الصفحة الرئيسية</a>
+        <a href="./index.html#demo">المحاكاة الحية</a>
+        <a href="#ch1">أعلى الدليل</a>
+        <a href="../.build-outputs/app-debug.apk" download>تنزيل APK</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="./guide.js" defer></script>
+</body>
+</html>

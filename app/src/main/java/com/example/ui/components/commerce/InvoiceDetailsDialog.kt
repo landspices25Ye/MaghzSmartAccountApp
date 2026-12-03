@@ -59,7 +59,7 @@ import java.util.Locale
 @Composable
 fun InvoiceDetailsDialog(
     invoiceWithLines: InvoiceWithLines,
-    currencySymbol: String = "ر.س",
+    currencySymbol: String = "ر.ي",
     onDelete: () -> Unit,
     onDismiss: () -> Unit
 ) {

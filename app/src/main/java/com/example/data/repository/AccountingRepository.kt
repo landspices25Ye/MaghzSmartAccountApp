@@ -249,9 +249,9 @@ class AccountingRepository(val database: AppDatabase) {
         if (existing != null) return existing
 
         val defaultCurrencies = listOf(
-            AppCurrency(code = "SAR", name = "ريال سعودي", symbol = "ر.س", isDefault = true),
+            AppCurrency(code = "YER", name = "ريال يمني", symbol = "ر.ي", isDefault = true),
+            AppCurrency(code = "SAR", name = "ريال سعودي", symbol = "ر.س", isDefault = false),
             AppCurrency(code = "USD", name = "دولار أمريكي", symbol = "$", isDefault = false),
-            AppCurrency(code = "YER", name = "ريال يمني", symbol = "ر.ي", isDefault = false),
             AppCurrency(code = "EGP", name = "جنيه مصري", symbol = "ج.م", isDefault = false),
             AppCurrency(code = "AED", name = "درهم إماراتي", symbol = "د.إ", isDefault = false),
             AppCurrency(code = "KWD", name = "دينار كويتي", symbol = "د.ك", isDefault = false),
@@ -260,7 +260,7 @@ class AccountingRepository(val database: AppDatabase) {
             AppCurrency(code = "EUR", name = "يورو", symbol = "€", isDefault = false)
         )
         defaultCurrencies.forEach { currencyDao.insert(it) }
-        return defaultCurrencies.first()
+        return defaultCurrencies.first { it.isDefault }
     }
 
     suspend fun addCurrency(currency: AppCurrency): Long {
@@ -503,7 +503,7 @@ class AccountingRepository(val database: AppDatabase) {
                 targetCashBoxName = targetBox?.name,
                 partyName = party?.name,
                 partyType = party?.type,
-                currencySymbol = savedTx.currency.ifBlank { "ر.س" }
+                currencySymbol = savedTx.currency.ifBlank { "ر.ي" }
             )
 
             val jEntryId = journalEntryDao.insertEntry(jEntry)
@@ -532,7 +532,7 @@ class AccountingRepository(val database: AppDatabase) {
 
             if (linkedInvoice != null) {
                 val mergedDesc = updatedTransaction.description.trim().ifBlank { existing.description }
-                val mergedCurrency = updatedTransaction.currency.ifBlank { existing.currency.ifBlank { "ر.س" } }
+                val mergedCurrency = updatedTransaction.currency.ifBlank { existing.currency.ifBlank { "ر.ي" } }
                 val mergedRef = com.example.data.model.ReferenceNumberUtils.normalizeReference(updatedTransaction.referenceNumber)
                 val merged = existing.copy(
                     description = mergedDesc,
@@ -610,7 +610,7 @@ class AccountingRepository(val database: AppDatabase) {
                 description = updatedTransaction.description.trim(),
                 referenceNumber = com.example.data.model.ReferenceNumberUtils.normalizeReference(updatedTransaction.referenceNumber),
                 category = if (updatedTransaction.type == TransactionType.EXPENSE) updatedTransaction.category.trim() else updatedTransaction.category.trim(),
-                currency = updatedTransaction.currency.ifBlank { existing.currency.ifBlank { "ر.س" } },
+                currency = updatedTransaction.currency.ifBlank { existing.currency.ifBlank { "ر.ي" } },
                 timestamp = updatedTransaction.timestamp
             )
             transactionDao.update(sanitized)
@@ -630,7 +630,7 @@ class AccountingRepository(val database: AppDatabase) {
                 targetCashBoxName = targetBox?.name,
                 partyName = party?.name,
                 partyType = party?.type,
-                currencySymbol = sanitized.currency.ifBlank { "ر.س" }
+                currencySymbol = sanitized.currency.ifBlank { "ر.ي" }
             )
             val jEntryId = journalEntryDao.insertEntry(jEntry)
             journalEntryDao.insertLineItems(lines.map { it.copy(journalEntryId = jEntryId) })
@@ -1005,7 +1005,7 @@ class AccountingRepository(val database: AppDatabase) {
             else -> PaymentStatus.PARTIAL
         }
 
-        val defaultCurrency = currencyDao.getDefaultCurrency()?.symbol ?: "ر.س"
+        val defaultCurrency = currencyDao.getDefaultCurrency()?.symbol ?: "ر.ي"
         val existingCount = invoiceDao.getAllInvoices().size
         val invoiceNumber = "SL-${1001 + existingCount}"
 
@@ -1160,7 +1160,7 @@ class AccountingRepository(val database: AppDatabase) {
             else -> PaymentStatus.PARTIAL
         }
 
-        val defaultCurrency = currencyDao.getDefaultCurrency()?.symbol ?: "ر.س"
+        val defaultCurrency = currencyDao.getDefaultCurrency()?.symbol ?: "ر.ي"
         val existingCount = invoiceDao.getAllInvoices().size
         val invoiceNumber = "PR-${1001 + existingCount}"
 

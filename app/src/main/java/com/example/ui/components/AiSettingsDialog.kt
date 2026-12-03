@@ -454,15 +454,15 @@ fun AiSettingsDialog(
                     AiPreferencesManager.AVAILABLE_MODELS.forEach { model ->
                         val isSelected = selectedModelId.trim().equals(model.id, ignoreCase = true)
                         val localizedBadge = if (isEnglish) when (model.id) {
-                            "gemini-3.5-flash" -> "Default & Recommended"
+                            "gemini-3.5-flash-lite" -> "Default & Recommended"
+                            "gemini-3.5-flash" -> "Balanced & Accurate"
                             "gemini-3.1-pro-preview" -> "Deep Reasoning"
-                            "gemini-3.1-flash-lite-preview" -> "Fast & Lightweight"
                             else -> model.badge
                         } else model.badge
                         val localizedDescription = if (isEnglish) when (model.id) {
-                            "gemini-3.5-flash" -> "Recommended default: ultra-fast and accurate for accounting entries, vouchers, and reports."
+                            "gemini-3.5-flash-lite" -> "Recommended default: ultra-lightweight and fast for instant accounting entries, vouchers, and reports."
+                            "gemini-3.5-flash" -> "Fast balanced model for complex accounting entries, invoicing, and inventory analysis."
                             "gemini-3.1-pro-preview" -> "Advanced reasoning model for deep financial analysis and advisory."
-                            "gemini-3.1-flash-lite-preview" -> "Ultra-lightweight model for instant simple transactions and quota efficiency."
                             else -> model.description
                         } else model.description
                         Card(

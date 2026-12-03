@@ -43,7 +43,7 @@ object ExcelExportHelper {
         reportTitle: String,
         isEnglish: Boolean = false
     ) {
-        val orgName = profile.companyName.ifBlank { AppStrings.tr(isEnglish, "محاسبي الذكي", "Smart Accountant") }
+        val orgName = profile.companyName.ifBlank { AppStrings.tr(isEnglish, "شركة المغز للتجارة", "Al-Maghz Trading Co.") }
         writer.write("${csvCell("$orgName - $reportTitle")}\n")
         if (profile.tagline.isNotBlank()) {
             writer.write("${csvCell(AppStrings.tr(isEnglish, "النشاط التجاري:", "Business Activity:"))},${csvCell(profile.tagline)}\n")
@@ -68,7 +68,7 @@ object ExcelExportHelper {
         if (profile.footerNote.isNotBlank()) {
             writer.write("${csvCell(AppStrings.tr(isEnglish, "ملاحظة التذييل:", "Footer Note:"))},${csvCell(profile.footerNote)}\n")
         }
-        val orgName = profile.companyName.ifBlank { AppStrings.tr(isEnglish, "محاسبي الذكي", "Smart Accountant") }
+        val orgName = profile.companyName.ifBlank { AppStrings.tr(isEnglish, "شركة المغز للتجارة", "Al-Maghz Trading Co.") }
         writer.write("${csvCell(AppStrings.tr(isEnglish, "تقرير صادر عن:", "Issued by:"))},${csvCell("$orgName • ${AppStrings.tr(isEnglish, "نظام محاسبي الذكي", "Smart Accountant System")}")}\n")
     }
 
@@ -85,7 +85,7 @@ object ExcelExportHelper {
         party: Party,
         transactions: List<TransactionRecord>,
         cashBoxes: Map<Long, CashBox>,
-        currencySymbol: String = "ر.س",
+        currencySymbol: String = "ر.ي",
         sortOrder: ReportSortOrder = ReportSortOrder.OLDEST,
         isEnglish: Boolean = resolveIsEnglish(context)
     ): File? {
@@ -274,7 +274,7 @@ object ExcelExportHelper {
         totalInflow: Double,
         totalOutflow: Double,
         netBalance: Double,
-        currencySymbol: String = "ر.س",
+        currencySymbol: String = "ر.ي",
         sortOrder: ReportSortOrder = ReportSortOrder.OLDEST,
         isEnglish: Boolean = resolveIsEnglish(context)
     ): File? {
@@ -410,7 +410,7 @@ object ExcelExportHelper {
         totalInflow: Double = 0.0,
         totalOutflow: Double = 0.0,
         netBalance: Double = 0.0,
-        currencySymbol: String = "ر.س",
+        currencySymbol: String = "ر.ي",
         sortOrder: ReportSortOrder = ReportSortOrder.OLDEST,
         isEnglish: Boolean = resolveIsEnglish(context)
     ): File? {
@@ -436,7 +436,7 @@ object ExcelExportHelper {
         context: Context,
         parties: List<Party>,
         transactions: List<TransactionRecord>,
-        currencySymbol: String = "ر.س",
+        currencySymbol: String = "ر.ي",
         isEnglish: Boolean = resolveIsEnglish(context)
     ): File? {
         try {
@@ -543,7 +543,7 @@ object ExcelExportHelper {
         context: Context,
         trialBalance: List<com.example.data.model.TrialBalanceRow>,
         summary: com.example.data.model.FinancialStatementSummary?,
-        currencySymbol: String = "ر.س",
+        currencySymbol: String = "ر.ي",
         isEnglish: Boolean = resolveIsEnglish(context)
     ): File? {
         try {

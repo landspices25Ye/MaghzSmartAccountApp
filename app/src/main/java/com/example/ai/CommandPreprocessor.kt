@@ -88,7 +88,7 @@ class CommandPreprocessor(
         existingCashBoxes: List<String> = emptyList(),
         availableExpenseCategories: List<String> = emptyList(),
         defaultCashBoxName: String = "الصندوق الرئيسي",
-        defaultCurrencySymbol: String = "ر.س",
+        defaultCurrencySymbol: String = "ر.ي",
         existingProducts: List<String> = emptyList(),
         existingWarehouses: List<String> = emptyList(),
         defaultWarehouseName: String = "المخزن الرئيسي",

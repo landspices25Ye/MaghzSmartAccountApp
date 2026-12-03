@@ -73,7 +73,7 @@ fun PartiesScreen(
     val isEnglish = LocalIsEnglish.current
     val parties by viewModel.parties.collectAsStateWithLifecycle()
     val defaultCurrency by viewModel.defaultCurrency.collectAsStateWithLifecycle()
-    val currencySymbol = defaultCurrency?.symbol?.ifBlank { AppStrings.tr(isEnglish, "ر.س", "SAR") } ?: AppStrings.tr(isEnglish, "ر.س", "SAR")
+    val currencySymbol = defaultCurrency?.symbol?.ifBlank { AppStrings.tr(isEnglish, "ر.ي", "YER") } ?: AppStrings.tr(isEnglish, "ر.ي", "YER")
 
     var selectedTabIndex by remember { mutableIntStateOf(0) } // 0: Customers, 1: Suppliers
     var searchQuery by remember { mutableStateOf("") }

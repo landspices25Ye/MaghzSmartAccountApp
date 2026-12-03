@@ -57,7 +57,7 @@ import java.util.Locale
 @Composable
 fun JournalEntriesView(
     entriesWithLines: List<JournalEntryWithLines>,
-    currencySymbol: String = "ر.س",
+    currencySymbol: String = "ر.ي",
     modifier: Modifier = Modifier
 ) {
     val isEnglish = LocalIsEnglish.current

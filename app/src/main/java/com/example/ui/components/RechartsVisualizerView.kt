@@ -26,7 +26,7 @@ import com.example.localization.LocalIsEnglish
 fun RechartsCashFlowWebView(
     data: List<DailyCashFlowPoint>,
     modifier: Modifier = Modifier,
-    currencySymbol: String = "ر.س"
+    currencySymbol: String = "ر.ي"
 ) {
     val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val isEnglish = LocalIsEnglish.current
@@ -49,7 +49,7 @@ fun RechartsCashFlowWebView(
 @Composable
 fun RechartsCashBoxesAnalyticsWebView(
     points: List<ChatReportCashBoxPoint>,
-    currencySymbol: String = "ر.س",
+    currencySymbol: String = "ر.ي",
     mode: RechartsChartMode = RechartsChartMode.BAR,
     height: Dp = 255.dp,
     modifier: Modifier = Modifier
@@ -78,7 +78,7 @@ fun RechartsDebtsAnalyticsWebView(
     points: List<ChatReportDebtPoint>,
     totalReceivables: Double,
     totalPayables: Double,
-    currencySymbol: String = "ر.س",
+    currencySymbol: String = "ر.ي",
     mode: RechartsChartMode = RechartsChartMode.BAR,
     height: Dp = 255.dp,
     modifier: Modifier = Modifier
@@ -110,7 +110,7 @@ fun RechartsComparisonAnalyticsWebView(
     points: List<ChatReportVisualSeriesPoint>,
     primaryLabel: String,
     secondaryLabel: String,
-    unitLabel: String = "ر.س",
+    unitLabel: String = "ر.ي",
     mode: RechartsChartMode = RechartsChartMode.BAR,
     height: Dp = 255.dp,
     modifier: Modifier = Modifier

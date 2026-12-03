@@ -7,7 +7,7 @@ import androidx.room.PrimaryKey
 enum class TransactionType(val titleAr: String) {
     CUSTOMER_RECEIPT("قبض من عميل"),
     SUPPLIER_PAYMENT("دفع لمورد"),
-    CUSTOMER_NEW_DEBIT("دين جديد على عميل"),
+    CUSTOMER_NEW_DEBIT("رصيد افتتاحي"),
     SUPPLIER_NEW_CREDIT("دين جديد من مورد"),
     EXPENSE("مصروف"),
     INCOME("إيراد نقدي"),

@@ -76,12 +76,15 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.R
 import com.example.data.local.CompanyProfile
+import com.example.data.local.CompanyProfilePreferences
 import com.example.localization.AppStrings
 import com.example.localization.LocalIsEnglish
 import com.example.ui.theme.MoneyExpenseRed
@@ -111,6 +114,9 @@ fun CompanyProfileDialog(
     var footerNote by rememberSaveable(savedProfile.footerNote) { mutableStateOf(savedProfile.footerNote) }
     var showLogoInReports by rememberSaveable(savedProfile.showLogoInReports) { mutableStateOf(savedProfile.showLogoInReports) }
     var logoPath by rememberSaveable(savedProfile.logoPath) { mutableStateOf(savedProfile.logoPath) }
+    var isDefaultLogoActive by remember(savedProfile) {
+        mutableStateOf(viewModel.isUsingDefaultCompanyLogo())
+    }
     var isProcessingLogo by remember { mutableStateOf(false) }
     var showQuickLogoStudio by rememberSaveable { mutableStateOf(false) }
 
@@ -124,6 +130,7 @@ fun CompanyProfileDialog(
             isProcessingLogo = false
             if (savedPath != null) {
                 logoPath = savedPath
+                isDefaultLogoActive = false
                 Toast.makeText(
                     context,
                     AppStrings.tr(isEnglish, "تم تحديث شعار الشركة بنجاح", "Company logo updated successfully"),
@@ -290,6 +297,15 @@ fun CompanyProfileDialog(
                                                     .padding(3.dp),
                                                 contentScale = ContentScale.Fit
                                             )
+                                        } else if (isDefaultLogoActive) {
+                                            Image(
+                                                painter = painterResource(id = R.drawable.img_company_logo_1796165439309),
+                                                contentDescription = AppStrings.tr(isEnglish, "شعار الشركة الافتراضي", "Default company logo"),
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .padding(3.dp),
+                                                contentScale = ContentScale.Fit
+                                            )
                                         } else {
                                             Icon(
                                                 imageVector = Icons.Default.Business,
@@ -304,7 +320,11 @@ fun CompanyProfileDialog(
                                 Column {
                                     Text(
                                         text = companyName.ifBlank {
-                                            AppStrings.tr(isEnglish, "محاسبي الذكي (اسم الشركة)", "Smart Accountant (Company Name)")
+                                            AppStrings.tr(
+                                                isEnglish,
+                                                CompanyProfilePreferences.DEFAULT_COMPANY_NAME,
+                                                "Al-Maghz Trading Co."
+                                            )
                                         },
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.sp,
@@ -376,7 +396,7 @@ fun CompanyProfileDialog(
                             }
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = if (logoBitmap != null) {
+                                text = if (logoBitmap != null || isDefaultLogoActive) {
                                     AppStrings.tr(isEnglish, "تغيير صورة الشعار", "Change Logo Image")
                                 } else {
                                     AppStrings.tr(isEnglish, "اختيار صورة من الجهاز", "Choose Image from Device")
@@ -386,11 +406,12 @@ fun CompanyProfileDialog(
                             )
                         }
 
-                        if (logoBitmap != null) {
+                        if (logoBitmap != null || isDefaultLogoActive) {
                             OutlinedButton(
                                 onClick = {
                                     viewModel.removeCompanyLogo()
                                     logoPath = ""
+                                    isDefaultLogoActive = false
                                     Toast.makeText(
                                         context,
                                         AppStrings.tr(isEnglish, "تمت إزالة الشعار", "Logo removed"),
@@ -410,6 +431,27 @@ fun CompanyProfileDialog(
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
+                        }
+                    }
+
+                    if (!isDefaultLogoActive) {
+                        TextButton(
+                            onClick = {
+                                viewModel.restoreDefaultCompanyLogo()
+                                logoPath = ""
+                                isDefaultLogoActive = true
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("restore_default_logo_button")
+                        ) {
+                            Text(
+                                text = AppStrings.tr(isEnglish, "استعادة شعار شركة المغز الافتراضي", "Restore Default Al-Maghz Logo"),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = PrimaryGreen
+                            )
                         }
                     }
 
@@ -460,7 +502,7 @@ fun CompanyProfileDialog(
                     value = companyName,
                     onValueChange = { companyName = it },
                     label = { Text(AppStrings.tr(isEnglish, "اسم الشركة أو المؤسسة", "Company or Business Name")) },
-                    placeholder = { Text(AppStrings.tr(isEnglish, "مثال: شركة النخبة للتجارة العامة", "e.g. Elite Trading Co.")) },
+                    placeholder = { Text(AppStrings.tr(isEnglish, "مثال: شركة المغز للتجارة", "e.g. Al-Maghz Trading Co.")) },
                     leadingIcon = { Icon(Icons.Default.Business, contentDescription = null) },
                     singleLine = true,
                     modifier = Modifier
@@ -472,7 +514,7 @@ fun CompanyProfileDialog(
                     value = tagline,
                     onValueChange = { tagline = it },
                     label = { Text(AppStrings.tr(isEnglish, "النشاط التجاري / الوصف المختصر", "Business Activity / Tagline")) },
-                    placeholder = { Text(AppStrings.tr(isEnglish, "مثال: تجارة الأجهزة الإلكترونية والتوريدات", "e.g. Electronics & Supplies")) },
+                    placeholder = { Text(AppStrings.tr(isEnglish, "مثال: تجارة عامة وتوريدات", "e.g. General Trading & Supplies")) },
                     leadingIcon = { Icon(Icons.Default.Storefront, contentDescription = null) },
                     singleLine = true,
                     modifier = Modifier
@@ -484,7 +526,7 @@ fun CompanyProfileDialog(
                     value = phone,
                     onValueChange = { phone = it },
                     label = { Text(AppStrings.tr(isEnglish, "رقم الهاتف / الجوال", "Phone / Mobile Number")) },
-                    placeholder = { Text(AppStrings.tr(isEnglish, "مثال: 0501234567", "e.g. +966501234567")) },
+                    placeholder = { Text(AppStrings.tr(isEnglish, "مثال: 967777781844", "e.g. +967777781844")) },
                     leadingIcon = { Icon(Icons.Default.Phone, contentDescription = null) },
                     singleLine = true,
                     modifier = Modifier
@@ -592,7 +634,9 @@ fun CompanyProfileDialog(
                     isProcessingLogo = true
                     val generatedPath = withContext(Dispatchers.IO) {
                         viewModel.generateCompanyLogo(
-                            companyName = companyName.ifBlank { AppStrings.tr(isEnglish, "محاسبي الذكي", "Smart Accountant") },
+                            companyName = companyName.ifBlank {
+                                AppStrings.tr(isEnglish, CompanyProfilePreferences.DEFAULT_COMPANY_NAME, "Al-Maghz Trading Co.")
+                            },
                             primaryColorArgb = colorArgb,
                             styleIndex = styleIndex
                         )
@@ -600,6 +644,7 @@ fun CompanyProfileDialog(
                     isProcessingLogo = false
                     if (generatedPath != null) {
                         logoPath = generatedPath
+                        isDefaultLogoActive = false
                         Toast.makeText(
                             context,
                             AppStrings.tr(isEnglish, "تم إنشاء وتطبيق شعار الشركة بنجاح", "Company logo generated and applied"),

@@ -1109,6 +1109,7 @@ private fun reportKindIcon(kind: ChatReportKind): ImageVector {
         ChatReportKind.PRODUCT_PARTY_MOVEMENTS -> Icons.Default.SyncAlt
         ChatReportKind.TRIAL_BALANCE_AUDIT -> Icons.Default.Verified
         ChatReportKind.VOUCHERS_REPORT -> Icons.AutoMirrored.Filled.ReceiptLong
+        ChatReportKind.SMART_ANALYTICS -> Icons.Default.Analytics
         ChatReportKind.CUSTOM_LEDGER -> Icons.Default.Analytics
     }
 }

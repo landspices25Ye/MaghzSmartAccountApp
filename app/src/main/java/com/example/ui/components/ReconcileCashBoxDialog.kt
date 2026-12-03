@@ -56,7 +56,7 @@ fun ReconcileCashBoxDialog(
     onConfirm: (physicalBalance: Double, note: String) -> Unit
 ) {
     val isEnglish = LocalIsEnglish.current
-    val resolvedSymbol = currencySymbol.ifBlank { AppStrings.tr(isEnglish, "ر.س", "SAR") }
+    val resolvedSymbol = currencySymbol.ifBlank { AppStrings.tr(isEnglish, "ر.ي", "YER") }
     val decimalFormat = remember { DecimalFormat("#,##0.##", DecimalFormatSymbols(Locale.ENGLISH)) }
     var physicalBalanceText by remember { mutableStateOf(cashBox.balance.toString()) }
     var note by remember(isEnglish) {

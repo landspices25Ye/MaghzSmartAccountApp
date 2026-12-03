@@ -25,7 +25,7 @@ object BatchConflictAnalyzer {
         warehouseStocks: List<WarehouseStock>,
         cashBoxes: List<CashBox>,
         parties: List<Party>,
-        defaultCurrencySymbol: String = "ر.س"
+        defaultCurrencySymbol: String = "ر.ي"
     ): List<BatchCommandItem> {
         val simProducts = products.toMutableList()
         val simWarehouses = warehouses.toMutableList()

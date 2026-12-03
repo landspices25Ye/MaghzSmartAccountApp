@@ -25,7 +25,7 @@ object RechartsHtmlTemplates {
 
     fun buildCashFlowRechartsHtml(
         data: List<DailyCashFlowPoint>,
-        currencySymbol: String = "ر.س",
+        currencySymbol: String = "ر.ي",
         isDarkTheme: Boolean = false,
         isEnglish: Boolean = false
     ): String {
@@ -90,7 +90,7 @@ object RechartsHtmlTemplates {
 
     fun buildCashBoxesRechartsHtml(
         points: List<ChatReportCashBoxPoint>,
-        currencySymbol: String = "ر.س",
+        currencySymbol: String = "ر.ي",
         mode: RechartsChartMode = RechartsChartMode.BAR,
         isDarkTheme: Boolean = false,
         isEnglish: Boolean = false
@@ -214,7 +214,7 @@ object RechartsHtmlTemplates {
         points: List<ChatReportDebtPoint>,
         totalReceivables: Double,
         totalPayables: Double,
-        currencySymbol: String = "ر.س",
+        currencySymbol: String = "ر.ي",
         mode: RechartsChartMode = RechartsChartMode.BAR,
         isDarkTheme: Boolean = false,
         isEnglish: Boolean = false
@@ -374,7 +374,7 @@ object RechartsHtmlTemplates {
         points: List<ChatReportVisualSeriesPoint>,
         primaryLabel: String,
         secondaryLabel: String,
-        unitLabel: String = "ر.س",
+        unitLabel: String = "ر.ي",
         mode: RechartsChartMode = RechartsChartMode.BAR,
         isDarkTheme: Boolean = false,
         isEnglish: Boolean = false
@@ -393,7 +393,7 @@ object RechartsHtmlTemplates {
             }
         }
         val payloadJson = safeJsonScriptPayload(array.toString())
-        val unitJson = JSONObject.quote(unitLabel.ifBlank { if (isEnglish) "SAR" else "ر.س" })
+        val unitJson = JSONObject.quote(unitLabel.ifBlank { if (isEnglish) "YER" else "ر.ي" })
         val primaryNameJson = JSONObject.quote(primaryLabel.ifBlank { if (isEnglish) "Primary Value" else "القيمة الأساسية" })
         val secondaryNameJson = JSONObject.quote(secondaryLabel.ifBlank { if (isEnglish) "Comparison" else "المقارنة" })
         val emptyCmpDonutMsg = JSONObject.quote(if (isEnglish) "No positive values for donut chart" else "لا توجد قيم موجبة لعرض التوزيع الدائري")

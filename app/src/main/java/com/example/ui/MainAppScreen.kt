@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
@@ -99,12 +100,16 @@ import com.example.ui.components.CurrenciesDialog
 import com.example.ui.components.DatabaseBackupDialog
 import com.example.ui.components.ExpenseCategoriesDialog
 import com.example.ui.components.LanguageSettingsDialog
+import com.example.ui.components.MicrophonePermissionDialog
+import com.example.ui.components.PermissionPreferences
 import com.example.ui.components.ReminderSettingsDialog
 import com.example.ui.components.RoomDriveSyncStatusBar
 import com.example.ui.components.ThemeSettingsDialog
 import com.example.ui.components.VoiceTransactionDialog
+import com.example.ui.components.hasMicrophonePermission
 import com.example.ui.components.batch.InternalVerificationConflictDialog
 import com.example.ui.landing.LandingDestination
+import com.example.ui.screens.AboutUsScreen
 import com.example.ui.screens.AiChatScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.FinanceHubScreen
@@ -149,10 +154,23 @@ fun MainAppScreen(
     var showLanguageDialog by remember { mutableStateOf(false) }
     var showCompanyProfileDialog by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var showLandingShowcase by remember { mutableStateOf(false) }
+    var showAboutUsScreen by remember { mutableStateOf(false) }
     var showTopMenu by remember { mutableStateOf(false) }
     var showConflictBatchInspectorDialog by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
+    val permPrefs = remember(context) { PermissionPreferences(context) }
+    var showMicPermissionDialog by remember { mutableStateOf(false) }
+    var openVoiceAfterMicGrant by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        if (!hasMicrophonePermission(context) && !permPrefs.hasPromptedMicOnLaunch) {
+            permPrefs.hasPromptedMicOnLaunch = true
+            openVoiceAfterMicGrant = false
+            showMicPermissionDialog = true
+        }
+    }
+
     val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
     val isEnglish = com.example.localization.LanguagePreferences.isEnglishActive(appLanguage, context)
     val layoutDir = if (isEnglish) LayoutDirection.Ltr else LayoutDirection.Rtl
@@ -290,7 +308,14 @@ fun MainAppScreen(
                                     }
 
                                     IconButton(
-                                        onClick = { showVoiceDialog = true },
+                                        onClick = {
+                                            if (hasMicrophonePermission(context)) {
+                                                showVoiceDialog = true
+                                            } else {
+                                                openVoiceAfterMicGrant = true
+                                                showMicPermissionDialog = true
+                                            }
+                                        },
                                         modifier = Modifier.testTag("topbar_voice_action_button")
                                     ) {
                                         Icon(Icons.Default.Mic, contentDescription = if (isEnglish) "Voice Entry" else "تسجيل بالصوت", tint = MaterialTheme.colorScheme.primary)
@@ -368,6 +393,12 @@ fun MainAppScreen(
                                             text = { Text(if (isEnglish) "✨ App Overview & Showcase" else "✨ صفحة الهبوط التعريفية بالتطبيق") },
                                             onClick = { showTopMenu = false; showLandingShowcase = true },
                                             leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = PrimaryGreen) }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(if (isEnglish) "ℹ️ About Us & Developer" else "ℹ️ من نحن والمطور") },
+                                            onClick = { showTopMenu = false; showAboutUsScreen = true },
+                                            leadingIcon = { Icon(Icons.Default.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                                            modifier = Modifier.testTag("menu_about_us")
                                         )
                                     }
                                 },
@@ -500,6 +531,21 @@ fun MainAppScreen(
                         if (showVoiceDialog) {
                             VoiceTransactionDialog(viewModel = viewModel, onDismiss = { showVoiceDialog = false })
                         }
+                        if (showMicPermissionDialog) {
+                            MicrophonePermissionDialog(
+                                onDismiss = {
+                                    showMicPermissionDialog = false
+                                    openVoiceAfterMicGrant = false
+                                },
+                                onPermissionGranted = {
+                                    val shouldOpenVoice = openVoiceAfterMicGrant
+                                    openVoiceAfterMicGrant = false
+                                    if (shouldOpenVoice) {
+                                        showVoiceDialog = true
+                                    }
+                                }
+                            )
+                        }
                         if (showCurrenciesDialog) {
                             CurrenciesDialog(viewModel = viewModel, onDismiss = { showCurrenciesDialog = false })
                         }
@@ -560,10 +606,23 @@ fun MainAppScreen(
                         showLandingShowcase = false
                         when (destination) {
                             LandingDestination.AI_CHAT -> currentScreen = Screen.AI_CHAT
-                            LandingDestination.VOICE_ENTRY -> showVoiceDialog = true
+                            LandingDestination.VOICE_ENTRY -> {
+                                if (hasMicrophonePermission(context)) {
+                                    showVoiceDialog = true
+                                } else {
+                                    openVoiceAfterMicGrant = true
+                                    showMicPermissionDialog = true
+                                }
+                            }
                             LandingDestination.DASHBOARD -> Unit
                         }
                     }
+                )
+            }
+
+            if (showAboutUsScreen) {
+                AboutUsScreen(
+                    onBack = { showAboutUsScreen = false }
                 )
             }
         }

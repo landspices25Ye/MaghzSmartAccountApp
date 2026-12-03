@@ -27,7 +27,7 @@ object DoubleEntryEngine {
         targetCashBoxName: String? = null,
         partyName: String? = null,
         partyType: PartyType? = null,
-        currencySymbol: String = "ر.س"
+        currencySymbol: String = "ر.ي"
     ): Pair<JournalEntry, List<JournalLineItem>> {
         val entryNumber = "JV-${entryDateFormat.format(Date(transaction.timestamp))}-${transaction.id}"
         val desc = transaction.description.ifBlank { transaction.type.titleAr }
@@ -107,7 +107,7 @@ object DoubleEntryEngine {
                         accountName = "ذمم مدينة: $customerName",
                         debit = amount,
                         credit = 0.0,
-                        notes = "تسجيل دين/مبيعات آجلة على العميل"
+                        notes = "تسجيل رصيد افتتاحي / ذمة مدينة على العميل"
                     )
                 )
                 // Cr: Sales / Revenue (Revenue +)
@@ -311,7 +311,7 @@ object DoubleEntryEngine {
         invoice: com.example.data.model.Invoice,
         cashBoxName: String = "الصندوق الرئيسي",
         partyName: String? = null,
-        currencySymbol: String = "ر.س"
+        currencySymbol: String = "ر.ي"
     ): Pair<JournalEntry, List<JournalLineItem>> {
         val entryNumber = "JV-SL-${entryDateFormat.format(Date(transaction.timestamp))}-${transaction.id}"
         val desc = transaction.description.ifBlank { "فاتورة مبيعات رقم ${invoice.invoiceNumber}" }
@@ -398,7 +398,7 @@ object DoubleEntryEngine {
         invoice: com.example.data.model.Invoice,
         cashBoxName: String = "الصندوق الرئيسي",
         partyName: String? = null,
-        currencySymbol: String = "ر.س"
+        currencySymbol: String = "ر.ي"
     ): Pair<JournalEntry, List<JournalLineItem>> {
         val entryNumber = "JV-PR-${entryDateFormat.format(Date(transaction.timestamp))}-${transaction.id}"
         val desc = transaction.description.ifBlank { "فاتورة مشتريات رقم ${invoice.invoiceNumber}" }

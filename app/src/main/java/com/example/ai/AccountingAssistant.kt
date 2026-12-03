@@ -96,7 +96,7 @@ class AccountingAssistant(
         val defaultBox = existingBoxes.firstOrNull { it.isDefault } ?: repository.ensureDefaultCashBox()
         val defaultWarehouse = resolvedWarehouses.firstOrNull { it.isDefault } ?: repository.ensureDefaultWarehouse()
         val defaultCurrency = existingCurrencies.firstOrNull { it.isDefault } ?: repository.ensureDefaultCurrencies()
-        val defaultCurrencySymbol = defaultCurrency.symbol.ifBlank { "ر.س" }
+        val defaultCurrencySymbol = defaultCurrency.symbol.ifBlank { "ر.ي" }
 
         val expandedInput = SessionContextResolver.expandContextualReferences(trimmed, sessionContext)
 
@@ -265,7 +265,7 @@ class AccountingAssistant(
         val defaultBox = existingBoxes.firstOrNull { it.isDefault } ?: repository.ensureDefaultCashBox()
         val defaultWarehouse = resolvedWarehouses.firstOrNull { it.isDefault } ?: repository.ensureDefaultWarehouse()
         val defaultCurrency = existingCurrencies.firstOrNull { it.isDefault } ?: repository.ensureDefaultCurrencies()
-        val defaultCurrencySymbol = defaultCurrency.symbol.ifBlank { "ر.س" }
+        val defaultCurrencySymbol = defaultCurrency.symbol.ifBlank { "ر.ي" }
         val categoryNames = existingCategories.map { it.name }
         val effectiveTimestamp = intent.transactionDateMillis ?: System.currentTimeMillis()
         val dateBadge = intent.transactionDateLabel?.let { " (بتاريخ $it)" } ?: ""
@@ -984,7 +984,7 @@ class AccountingAssistant(
         val defaultBox = existingBoxes.firstOrNull { it.isDefault } ?: repository.ensureDefaultCashBox()
         val defaultWarehouse = resolvedWarehouses.firstOrNull { it.isDefault } ?: repository.ensureDefaultWarehouse()
         val defaultCurrency = existingCurrencies.firstOrNull { it.isDefault } ?: repository.ensureDefaultCurrencies()
-        val defaultCurrencySymbol = defaultCurrency.symbol.ifBlank { "ر.س" }
+        val defaultCurrencySymbol = defaultCurrency.symbol.ifBlank { "ر.ي" }
         val categoryNames = existingCategories.map { it.name }
 
         val preprocessed = commandPreprocessor.processPrompt(

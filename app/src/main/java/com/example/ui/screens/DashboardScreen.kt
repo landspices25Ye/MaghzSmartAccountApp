@@ -66,8 +66,10 @@ fun DashboardScreen(
     val warehouseStocks by viewModel.warehouseStocks.collectAsStateWithLifecycle()
     val products by viewModel.products.collectAsStateWithLifecycle()
 
+    val dashContext = androidx.compose.ui.platform.LocalContext.current
     var showAddDialog by remember { mutableStateOf(false) }
     var showVoiceDialog by remember { mutableStateOf(false) }
+    var showMicPermissionDialog by remember { mutableStateOf(false) }
     var showTransferDialog by remember { mutableStateOf(false) }
     var showMemoryDialog by remember { mutableStateOf(false) }
     var showBudgetsDialog by remember { mutableStateOf(false) }
@@ -90,7 +92,13 @@ fun DashboardScreen(
             DashboardHeroBanner(
                 activeMemoriesCount = activeMemoriesCount,
                 onNavigateToAi = onNavigateToAi,
-                onVoiceClick = { showVoiceDialog = true },
+                onVoiceClick = {
+                    if (com.example.ui.components.hasMicrophonePermission(dashContext)) {
+                        showVoiceDialog = true
+                    } else {
+                        showMicPermissionDialog = true
+                    }
+                },
                 onMemoryClick = { showMemoryDialog = true }
             )
         }
@@ -239,6 +247,13 @@ fun DashboardScreen(
         VoiceTransactionDialog(
             viewModel = viewModel,
             onDismiss = { showVoiceDialog = false }
+        )
+    }
+
+    if (showMicPermissionDialog) {
+        com.example.ui.components.MicrophonePermissionDialog(
+            onDismiss = { showMicPermissionDialog = false },
+            onPermissionGranted = { showVoiceDialog = true }
         )
     }
 

@@ -49,7 +49,7 @@ fun AddTransactionDialog(
     parties: List<Party>,
     categories: List<ExpenseCategory> = emptyList(),
     currencies: List<AppCurrency> = emptyList(),
-    defaultCurrencySymbol: String = "ر.س",
+    defaultCurrencySymbol: String = "ر.ي",
     initialType: TransactionType = TransactionType.CUSTOMER_RECEIPT,
     initialPartyId: Long? = null,
     onDismiss: () -> Unit,
@@ -151,7 +151,7 @@ fun AddTransactionDialog(
                         FilterChip(
                             selected = selectedType == TransactionType.CUSTOMER_NEW_DEBIT,
                             onClick = { selectedType = TransactionType.CUSTOMER_NEW_DEBIT },
-                            label = { Text(AppStrings.tr(isEnglish, "دين على عميل", "Customer Debit")) },
+                            label = { Text(AppStrings.tr(isEnglish, "رصيد افتتاحي", "Opening Balance")) },
                             modifier = Modifier.weight(1f)
                         )
                         FilterChip(
@@ -227,7 +227,7 @@ fun AddTransactionDialog(
                                     )
                                 }
                             } else {
-                                listOf("ر.س", "$", "ر.ي", "ج.م", "د.إ", "د.ك").forEach { sym ->
+                                listOf("ر.ي", "ر.س", "$", "ج.م", "د.إ", "د.ك").forEach { sym ->
                                     DropdownMenuItem(
                                         text = { Text(sym) },
                                         onClick = {
@@ -441,7 +441,7 @@ fun AddTransactionDialog(
         parties = parties,
         categories = categories,
         currencies = currencies,
-        defaultCurrencySymbol = defaultCurrency?.symbol?.ifBlank { "ر.س" } ?: "ر.س",
+        defaultCurrencySymbol = defaultCurrency?.symbol?.ifBlank { "ر.ي" } ?: "ر.ي",
         initialType = initialType,
         initialPartyId = initialPartyId,
         onDismiss = onDismiss,

@@ -15,9 +15,11 @@ import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.util.Base64
+import com.example.R
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 
@@ -58,7 +60,7 @@ class CompanyProfilePreferences(context: Context) {
         val rawLogoPath = prefs.getString(KEY_LOGO_PATH, "").orEmpty()
         val validLogoPath = if (rawLogoPath.isNotBlank() && File(rawLogoPath).exists()) rawLogoPath else ""
         return CompanyProfile(
-            companyName = prefs.getString(KEY_COMPANY_NAME, "").orEmpty(),
+            companyName = prefs.getString(KEY_COMPANY_NAME, null) ?: DEFAULT_COMPANY_NAME,
             tagline = prefs.getString(KEY_TAGLINE, "").orEmpty(),
             phone = prefs.getString(KEY_PHONE, "").orEmpty(),
             email = prefs.getString(KEY_EMAIL, "").orEmpty(),
@@ -221,7 +223,10 @@ class CompanyProfilePreferences(context: Context) {
         }
         originalBitmap.recycle()
 
-        prefs.edit().putString(KEY_LOGO_PATH, targetFile.absolutePath).apply()
+        prefs.edit()
+            .putString(KEY_LOGO_PATH, targetFile.absolutePath)
+            .putBoolean(KEY_LOGO_MANUALLY_REMOVED, false)
+            .apply()
         _profileFlow.value = loadProfile()
         return targetFile.absolutePath
     }
@@ -270,25 +275,82 @@ class CompanyProfilePreferences(context: Context) {
         if (currentPath.isNotBlank()) {
             runCatching { File(currentPath).delete() }
         }
-        prefs.edit().remove(KEY_LOGO_PATH).apply()
+        prefs.edit()
+            .remove(KEY_LOGO_PATH)
+            .putBoolean(KEY_LOGO_MANUALLY_REMOVED, true)
+            .apply()
+        _profileFlow.value = loadProfile()
+    }
+
+    fun isUsingDefaultBundledLogo(): Boolean {
+        val profile = loadProfile()
+        return profile.logoPath.isBlank() && !prefs.getBoolean(KEY_LOGO_MANUALLY_REMOVED, false)
+    }
+
+    fun restoreDefaultLogo() {
+        val currentPath = prefs.getString(KEY_LOGO_PATH, "").orEmpty()
+        if (currentPath.isNotBlank()) {
+            runCatching { File(currentPath).delete() }
+        }
+        prefs.edit()
+            .remove(KEY_LOGO_PATH)
+            .putBoolean(KEY_LOGO_MANUALLY_REMOVED, false)
+            .apply()
         _profileFlow.value = loadProfile()
     }
 
     fun getLogoDataUri(): String? {
         val profile = loadProfile()
-        if (!profile.showLogoInReports || profile.logoPath.isBlank()) return null
-        val file = File(profile.logoPath)
-        if (!file.exists()) return null
+        if (!profile.showLogoInReports) return null
+
+        if (profile.logoPath.isNotBlank()) {
+            val file = File(profile.logoPath)
+            if (file.exists()) {
+                return try {
+                    val bytes = file.readBytes()
+                    val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                    "data:image/png;base64,$encoded"
+                } catch (_: Exception) {
+                    null
+                }
+            }
+        }
+
+        if (prefs.getBoolean(KEY_LOGO_MANUALLY_REMOVED, false)) {
+            return null
+        }
+
+        return decodeBundledDefaultLogoDataUri()
+    }
+
+    private fun decodeBundledDefaultLogoDataUri(): String? {
         return try {
-            val bytes = file.readBytes()
+            val raw = BitmapFactory.decodeResource(
+                appContext.resources,
+                R.drawable.img_company_logo_1796165439309
+            ) ?: return null
+            val scaled = if (raw.width > MAX_LOGO_DIM_PX || raw.height > MAX_LOGO_DIM_PX) {
+                val ratio = minOf(MAX_LOGO_DIM_PX.toFloat() / raw.width, MAX_LOGO_DIM_PX.toFloat() / raw.height)
+                val targetW = (raw.width * ratio).toInt().coerceAtLeast(1)
+                val targetH = (raw.height * ratio).toInt().coerceAtLeast(1)
+                Bitmap.createScaledBitmap(raw, targetW, targetH, true)
+            } else {
+                raw
+            }
+            val stream = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.PNG, 95, stream)
+            val bytes = stream.toByteArray()
+            if (scaled !== raw) scaled.recycle()
+            raw.recycle()
             val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
             "data:image/png;base64,$encoded"
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
         }
     }
 
     companion object {
+        const val DEFAULT_COMPANY_NAME = "شركة المغز للتجارة"
         private const val MAX_LOGO_DIM_PX = 360
         private const val PREFS_NAME = "smart_accountant_company_profile"
         private const val KEY_COMPANY_NAME = "company_name"
@@ -300,5 +362,6 @@ class CompanyProfilePreferences(context: Context) {
         private const val KEY_FOOTER_NOTE = "company_footer_note"
         private const val KEY_LOGO_PATH = "company_logo_path"
         private const val KEY_SHOW_LOGO_IN_REPORTS = "show_logo_in_reports"
+        private const val KEY_LOGO_MANUALLY_REMOVED = "logo_manually_removed"
     }
 }

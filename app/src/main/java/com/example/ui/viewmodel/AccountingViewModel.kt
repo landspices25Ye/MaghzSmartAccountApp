@@ -141,7 +141,7 @@ data class FinancialSummary(
     val owedToMe: Double = 0.0,      // ما لي عند العملاء
     val owedByMe: Double = 0.0,      // ما علي للموردين
     val netWorth: Double = 0.0,      // صافي الثروة
-    val currencySymbol: String = "ر.س"
+    val currencySymbol: String = "ر.ي"
 )
 
 data class FinancialHealth(
@@ -540,7 +540,7 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         val owedToMe = partyList.filter { it.type == PartyType.CUSTOMER && it.balance > 0 }.sumOf { it.balance }
         val owedByMe = partyList.filter { it.type == PartyType.SUPPLIER && it.balance > 0 }.sumOf { it.balance }
         val net = totalCash + owedToMe - owedByMe
-        val symbol = defCurr?.symbol?.ifBlank { "ر.س" } ?: "ر.س"
+        val symbol = defCurr?.symbol?.ifBlank { "ر.ي" } ?: "ر.ي"
         FinancialSummary(
             totalCash = totalCash,
             owedToMe = owedToMe,
@@ -1078,7 +1078,7 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             val defBox = defaultCashBox.value
             val effectiveBoxId = cashBoxId ?: defBox?.id
-            val defCurr = defaultCurrency.value?.symbol ?: "ر.س"
+            val defCurr = defaultCurrency.value?.symbol ?: "ر.ي"
             val effectiveCurrency = currency.ifBlank { defCurr }
             val normRef = com.example.data.model.ReferenceNumberUtils.normalizeReference(referenceNumber)
 
@@ -1396,6 +1396,12 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         companyProfilePreferences.removeLogo()
     }
 
+    fun isUsingDefaultCompanyLogo(): Boolean = companyProfilePreferences.isUsingDefaultBundledLogo()
+
+    fun restoreDefaultCompanyLogo() {
+        companyProfilePreferences.restoreDefaultLogo()
+    }
+
     // ==================== BATCH COMMANDS PIPELINE ====================
     fun parseBatchCommands(rawText: String) {
         if (rawText.isBlank()) return
@@ -1405,7 +1411,7 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
             _batchAnalysisProgress.value = "جاري تجهيز الأوامر وتقسيم الحزم..."
             _batchCoverageInfo.value = null
             try {
-                val defaultCurr = defaultCurrency.value?.symbol?.ifBlank { "ر.س" } ?: "ر.س"
+                val defaultCurr = defaultCurrency.value?.symbol?.ifBlank { "ر.ي" } ?: "ر.ي"
                 val defaultBox = defaultCashBox.value?.name ?: "الصندوق الرئيسي"
                 val defaultWh = defaultWarehouse.value?.name ?: "المخزن الرئيسي"
                 val categories = expenseCategories.value.map { it.name }
@@ -1472,7 +1478,7 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                 )
             } catch (e: Exception) {
                 e.printStackTrace()
-                val defaultCurr = defaultCurrency.value?.symbol?.ifBlank { "ر.س" } ?: "ر.س"
+                val defaultCurr = defaultCurrency.value?.symbol?.ifBlank { "ر.ي" } ?: "ر.ي"
                 val defaultBox = defaultCashBox.value?.name ?: "الصندوق الرئيسي"
                 val categories = expenseCategories.value.map { it.name }
                 val fallbackLines = com.example.domain.BatchCommandsEngine.splitBatchText(rawText)
@@ -1501,7 +1507,7 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     private fun reanalyzeBatchConflicts(updatedList: List<com.example.domain.BatchCommandItem>): List<com.example.domain.BatchCommandItem> {
-        val defaultCurr = defaultCurrency.value?.symbol?.ifBlank { "ر.س" } ?: "ر.س"
+        val defaultCurr = defaultCurrency.value?.symbol?.ifBlank { "ر.ي" } ?: "ر.ي"
         val analyzed = com.example.domain.BatchConflictAnalyzer.analyze(
             items = updatedList,
             products = products.value,
@@ -1598,7 +1604,7 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
     fun updateBatchItemText(id: String, newText: String) {
         val trimmed = newText.trim()
         if (trimmed.isBlank()) return
-        val defaultCurr = defaultCurrency.value?.symbol?.ifBlank { "ر.س" } ?: "ر.س"
+        val defaultCurr = defaultCurrency.value?.symbol?.ifBlank { "ر.ي" } ?: "ر.ي"
         val defaultBox = defaultCashBox.value?.name ?: "الصندوق الرئيسي"
         val defaultWh = warehouses.value.firstOrNull { it.isDefault }?.name ?: "المخزن الرئيسي"
         val categories = expenseCategories.value.map { it.name }
@@ -1653,7 +1659,7 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
             _isBatchExecuting.value = true
             _batchProgress.value = Pair(0, targetCount)
             try {
-                val currSymbol = defaultCurrency.value?.symbol?.ifBlank { "ر.س" } ?: "ر.س"
+                val currSymbol = defaultCurrency.value?.symbol?.ifBlank { "ر.ي" } ?: "ر.ي"
                 val enMode = isEnglish()
                 val summary = com.example.domain.BatchCommandsEngine.executeBatch(
                     items = items,

@@ -68,7 +68,7 @@ import java.text.DecimalFormat
 @Composable
 fun FinancialStatementsView(
     viewModel: AccountingViewModel,
-    currencySymbol: String = "ر.س",
+    currencySymbol: String = "ر.ي",
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current

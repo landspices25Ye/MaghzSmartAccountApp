@@ -1,21 +1,25 @@
 package com.example.ui.components
 
-import android.content.Context
-import android.content.pm.PackageManager
 import android.media.MediaRecorder
 import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,25 +29,33 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -63,30 +75,36 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ai.AndroidSpeechStreamManager
+import com.example.ai.SemanticOperationType
+import com.example.ai.VoiceAccountingContext
+import com.example.ai.VoiceRecognitionStatus
+import com.example.ai.VoiceStreamState
 import com.example.localization.AppStrings
 import com.example.localization.LocalIsEnglish
+import com.example.ui.theme.InfoCyan
 import com.example.ui.theme.MoneyExpenseRed
+import com.example.ui.theme.MoneyGold
+import com.example.ui.theme.MoneyIncomeGreen
 import com.example.ui.theme.PrimaryGreen
 import com.example.ui.viewmodel.AccountingViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
+import java.text.DecimalFormat
 import java.util.Locale
 
-private enum class VoiceSpeechStatus {
-    IDLE,
-    RECORDING,
-    TRANSCRIBING,
-    NO_AUDIO,
-    TRANSCRIBED,
-    PARSE_FAILED,
-    ERROR
+private enum class VoiceCaptureMode {
+    LIVE_SPEECH_STREAM,
+    AUDIO_MEMO_FALLBACK
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun VoiceTransactionDialog(
     viewModel: AccountingViewModel,
@@ -97,151 +115,80 @@ fun VoiceTransactionDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var inputQuery by remember { mutableStateOf("") }
-    var isProcessing by remember { mutableStateOf(false) }
+    val parties by viewModel.parties.collectAsStateWithLifecycle()
+    val cashBoxes by viewModel.cashBoxes.collectAsStateWithLifecycle()
+    val expenseCategories by viewModel.expenseCategories.collectAsStateWithLifecycle()
+    val products by viewModel.products.collectAsStateWithLifecycle()
+    val warehouses by viewModel.warehouses.collectAsStateWithLifecycle()
+    val defaultCurrency by viewModel.defaultCurrency.collectAsStateWithLifecycle()
+    val defaultCashBox by viewModel.defaultCashBox.collectAsStateWithLifecycle()
+    val currencySymbol = defaultCurrency?.symbol?.ifBlank { if (isEnglish) "YER" else "ر.ي" }
+        ?: if (isEnglish) "YER" else "ر.ي"
 
-    var isRecordingAudio by remember { mutableStateOf(false) }
-    var mediaRecorder by remember { mutableStateOf<MediaRecorder?>(null) }
-    var recordingFile by remember { mutableStateOf<File?>(null) }
+    val speechManager = remember(context) {
+        AndroidSpeechStreamManager(
+            context = context,
+            initialLanguageTag = if (isEnglish) "en-US" else "ar-SA"
+        )
+    }
+    val streamState by speechManager.streamState.collectAsStateWithLifecycle()
 
-    var speechStatus by remember { mutableStateOf(VoiceSpeechStatus.IDLE) }
-    var transcribedSnippet by remember { mutableStateOf("") }
-    var audioAmplitude by remember { mutableFloatStateOf(0.15f) }
-    var recordingSeconds by remember { mutableIntStateOf(0) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-
-    val liveSpeechStatusText = when (speechStatus) {
-        VoiceSpeechStatus.IDLE -> AppStrings.tr(
-            isEnglish,
-            "اضغط زر الميكروفون للتحدث بحرية دون انقطاع، ثم انقر لإيقاف التسجيل وتفريغه",
-            "Tap the microphone to speak continuously, then tap again to stop and transcribe"
-        )
-        VoiceSpeechStatus.RECORDING -> AppStrings.tr(
-            isEnglish,
-            "🔴 جاري التسجيل... تحدث بكل راحتك دون انقطاع ثم اضغط هنا للإيقاف والاعتماد",
-            "🔴 Recording... speak freely, then tap again to stop and submit"
-        )
-        VoiceSpeechStatus.TRANSCRIBING -> AppStrings.tr(
-            isEnglish,
-            "⏳ جاري تفريغ الصوت وتحويله إلى نص دقيق...",
-            "⏳ Transcribing audio into text..."
-        )
-        VoiceSpeechStatus.NO_AUDIO -> AppStrings.tr(
-            isEnglish,
-            "لم يتم التقاط صوت واضح، اضغط للتحدث مجدداً.",
-            "No clear audio was captured. Tap to try again."
-        )
-        VoiceSpeechStatus.TRANSCRIBED -> AppStrings.tr(
-            isEnglish,
-            "تم التفريغ بنجاح: '$transcribedSnippet'",
-            "Transcribed successfully: '$transcribedSnippet'"
-        )
-        VoiceSpeechStatus.PARSE_FAILED -> AppStrings.tr(
-            isEnglish,
-            "تعذر تحويل المقطع تلقائياً، يمكنك كتابة القيد في المربع أدناه.",
-            "Could not transcribe automatically. You can type your entry below."
-        )
-        VoiceSpeechStatus.ERROR -> AppStrings.tr(
-            isEnglish,
-            "حدث خطأ أثناء التفريغ.",
-            "An error occurred during transcription."
+    LaunchedEffect(parties, cashBoxes, expenseCategories, products, warehouses, currencySymbol, defaultCashBox) {
+        speechManager.updateAccountingContext(
+            VoiceAccountingContext(
+                parties = parties.map { it.name },
+                cashBoxes = cashBoxes.map { it.name },
+                categories = expenseCategories.map { it.name },
+                products = products.map { it.name },
+                warehouses = warehouses.map { it.name },
+                defaultCashBoxName = defaultCashBox?.name ?: "الصندوق الرئيسي",
+                defaultCurrency = currencySymbol
+            )
         )
     }
 
-    fun processSpeechInputAndAutoClose(input: String) {
-        if (input.isBlank()) return
-        inputQuery = input
-        isProcessing = false
-        errorMessage = null
+    var captureMode by remember(streamState.isSpeechApiAvailable) {
+        mutableStateOf(
+            if (streamState.isSpeechApiAvailable) VoiceCaptureMode.LIVE_SPEECH_STREAM
+            else VoiceCaptureMode.AUDIO_MEMO_FALLBACK
+        )
+    }
 
-        // Execute directly in viewModelScope so it never gets cancelled on dismiss
-        viewModel.processVoiceCommand(input)
+    var isProcessingMemo by remember { mutableStateOf(false) }
+    var isRecordingAudioMemo by remember { mutableStateOf(false) }
+    var mediaRecorder by remember { mutableStateOf<MediaRecorder?>(null) }
+    var recordingFile by remember { mutableStateOf<File?>(null) }
+    var memoAmplitude by remember { mutableFloatStateOf(0.15f) }
+    var recordingSeconds by remember { mutableIntStateOf(0) }
+    var memoError by remember { mutableStateOf<String?>(null) }
 
-        onSuccess(input)
+    var pendingStartAfterPermission by remember { mutableStateOf(false) }
+    var showMicPermissionPrompt by remember {
+        mutableStateOf(!hasMicrophonePermission(context))
+    }
+
+    val isLiveListening = captureMode == VoiceCaptureMode.LIVE_SPEECH_STREAM &&
+        (streamState.status == VoiceRecognitionStatus.LISTENING ||
+            streamState.status == VoiceRecognitionStatus.PARTIAL_STREAMING)
+    val isAnyRecordingActive = isLiveListening || isRecordingAudioMemo
+
+    fun submitCommandAndClose(command: String) {
+        val raw = command.trim()
+        if (raw.isBlank()) return
+        val normalizedCommand = if (!raw.contains(Regex("[0-9٠-٩]"))) {
+            com.example.ai.VoiceStreamSemanticProcessor.normalizeSpokenArabicNumbers(raw)
+        } else {
+            raw
+        }
+        if (isLiveListening) {
+            speechManager.stopListening()
+        }
+        viewModel.processVoiceCommand(normalizedCommand)
+        onSuccess(normalizedCommand)
         onDismiss()
     }
 
-    fun stopAudioRecordingAndTranscribe() {
-        if (!isRecordingAudio) return
-        isRecordingAudio = false
-        speechStatus = VoiceSpeechStatus.TRANSCRIBING
-        isProcessing = true
-        errorMessage = null
-
-        try {
-            mediaRecorder?.apply {
-                stop()
-                release()
-            }
-        } catch (e: Throwable) {
-            e.printStackTrace()
-        }
-        mediaRecorder = null
-
-        val file = recordingFile
-        if (file == null || !file.exists() || file.length() <= 0) {
-            isProcessing = false
-            speechStatus = VoiceSpeechStatus.NO_AUDIO
-            return
-        }
-
-        scope.launch {
-            try {
-                val text = viewModel.transcribeAudioFile(file, "audio/mp4")
-                if (!text.isNullOrBlank()) {
-                    inputQuery = text
-                    transcribedSnippet = text
-                    speechStatus = VoiceSpeechStatus.TRANSCRIBED
-                    processSpeechInputAndAutoClose(text)
-                } else {
-                    isProcessing = false
-                    speechStatus = VoiceSpeechStatus.PARSE_FAILED
-                    errorMessage = AppStrings.tr(
-                        isEnglish,
-                        "لم يتم التعرف على الصوت بدقة، يمكنك كتابته يدوياً.",
-                        "Speech could not be recognized clearly; you can type it manually."
-                    )
-                }
-            } catch (e: Throwable) {
-                isProcessing = false
-                speechStatus = VoiceSpeechStatus.ERROR
-                errorMessage = e.localizedMessage
-            }
-        }
-    }
-
-    // Permission launcher
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { isGranted ->
-        if (!isGranted) {
-            errorMessage = AppStrings.tr(
-                isEnglish,
-                "يرجى منح إذن الميكروفون لاستخدام التسجيل الصوتي.",
-                "Please grant microphone permission to use voice recording."
-            )
-        }
-    }
-
-    fun startContinuousAudioRecording() {
-        val hasPermission = ContextCompat.checkSelfPermission(
-            context,
-            android.Manifest.permission.RECORD_AUDIO
-        ) == PackageManager.PERMISSION_GRANTED
-
-        if (!hasPermission) {
-            try {
-                permissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
-            } catch (e: Throwable) {
-                errorMessage = AppStrings.tr(
-                    isEnglish,
-                    "يرجى السماح بالوصول للميكروفون من إعدادات جهازك.",
-                    "Please allow microphone access in your device settings."
-                )
-            }
-            return
-        }
-
+    fun startAudioMemoRecording() {
         try {
             val file = File(context.cacheDir, "recorded_voice_tx.m4a")
             if (file.exists()) file.delete()
@@ -262,13 +209,12 @@ fun VoiceTransactionDialog(
             recorder.start()
 
             mediaRecorder = recorder
-            isRecordingAudio = true
+            isRecordingAudioMemo = true
             recordingSeconds = 0
-            speechStatus = VoiceSpeechStatus.RECORDING
-            errorMessage = null
+            memoError = null
         } catch (e: Throwable) {
-            isRecordingAudio = false
-            errorMessage = AppStrings.tr(
+            isRecordingAudioMemo = false
+            memoError = AppStrings.tr(
                 isEnglish,
                 "تعذر تشغيل الميكروفون: ${e.localizedMessage ?: ""}",
                 "Could not start microphone: ${e.localizedMessage ?: ""}"
@@ -276,106 +222,204 @@ fun VoiceTransactionDialog(
         }
     }
 
-    // Cleanup on dispose
+    fun stopAudioMemoAndTranscribe() {
+        if (!isRecordingAudioMemo) return
+        isRecordingAudioMemo = false
+        isProcessingMemo = true
+        memoError = null
+
+        try {
+            mediaRecorder?.apply {
+                stop()
+                release()
+            }
+        } catch (_: Throwable) {
+        }
+        mediaRecorder = null
+
+        val file = recordingFile
+        if (file == null || !file.exists() || file.length() <= 0) {
+            isProcessingMemo = false
+            memoError = AppStrings.tr(
+                isEnglish,
+                "لم يتم التقاط صوت واضح، اضغط للتحدث مجدداً.",
+                "No clear audio was captured. Tap to try again."
+            )
+            return
+        }
+
+        scope.launch {
+            try {
+                val text = viewModel.transcribeAudioFile(file, "audio/mp4")
+                isProcessingMemo = false
+                if (!text.isNullOrBlank()) {
+                    speechManager.updateTextManually(text)
+                    submitCommandAndClose(text)
+                } else {
+                    memoError = AppStrings.tr(
+                        isEnglish,
+                        "لم يتم التعرف على الصوت بدقة، يمكنك التعديل يدوياً.",
+                        "Speech could not be recognized clearly; you can edit manually."
+                    )
+                }
+            } catch (e: Throwable) {
+                isProcessingMemo = false
+                memoError = e.localizedMessage
+            }
+        }
+    }
+
+    fun toggleMicCapture() {
+        if (captureMode == VoiceCaptureMode.LIVE_SPEECH_STREAM) {
+            if (isLiveListening) {
+                speechManager.stopListening()
+                return
+            }
+        } else {
+            if (isRecordingAudioMemo) {
+                stopAudioMemoAndTranscribe()
+                return
+            }
+        }
+
+        if (!hasMicrophonePermission(context)) {
+            pendingStartAfterPermission = true
+            showMicPermissionPrompt = true
+            return
+        }
+
+        if (captureMode == VoiceCaptureMode.LIVE_SPEECH_STREAM) {
+            memoError = null
+            speechManager.startListening(isEnglishUi = isEnglish)
+        } else {
+            startAudioMemoRecording()
+        }
+    }
+
     DisposableEffect(Unit) {
         onDispose {
+            speechManager.destroy()
             try {
-                if (isRecordingAudio) {
+                if (isRecordingAudioMemo) {
                     mediaRecorder?.stop()
                     mediaRecorder?.release()
                 }
-            } catch (e: Throwable) {
-                e.printStackTrace()
+            } catch (_: Throwable) {
             }
             mediaRecorder = null
         }
     }
 
-    // Timer & Live Amplitude Wave loop (Never stops on silence!)
-    LaunchedEffect(isRecordingAudio) {
-        if (isRecordingAudio) {
+    LaunchedEffect(isAnyRecordingActive) {
+        if (isAnyRecordingActive) {
             recordingSeconds = 0
-            while (isActive && isRecordingAudio) {
+            while (isActive && isAnyRecordingActive) {
                 delay(100)
                 recordingSeconds++
-                try {
-                    val maxAmp = mediaRecorder?.maxAmplitude ?: 0
-                    val norm = (maxAmp / 8000f).coerceIn(0.15f, 1.0f)
-                    audioAmplitude = norm
-                } catch (e: Throwable) {
-                    audioAmplitude = (0.2f + Math.random().toFloat() * 0.8f)
+                if (isRecordingAudioMemo) {
+                    memoAmplitude = try {
+                        ((mediaRecorder?.maxAmplitude ?: 0) / 8000f).coerceIn(0.15f, 1.0f)
+                    } catch (_: Throwable) {
+                        0.25f
+                    }
                 }
             }
         } else {
-            audioAmplitude = 0.15f
+            memoAmplitude = 0.15f
         }
     }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "pulse")
+    val activeAmplitude = if (isLiveListening) streamState.rmsNormalized else memoAmplitude
+    val infiniteTransition = rememberInfiniteTransition(label = "voice_pulse")
     val pulseScale by infiniteTransition.animateFloat(
         initialValue = 1f,
-        targetValue = if (isRecordingAudio) 1.25f else 1.05f,
+        targetValue = if (isAnyRecordingActive) 1.22f else 1.04f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 700, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 650, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "pulse_scale"
+        label = "voice_pulse_scale"
     )
+
+    val displayedError = memoError ?: streamState.errorMessage
 
     AlertDialog(
         onDismissRequest = {
-            if (isRecordingAudio) {
+            speechManager.cancelListening()
+            if (isRecordingAudioMemo) {
                 try {
                     mediaRecorder?.stop()
                     mediaRecorder?.release()
-                } catch (e: Throwable) {
-                    e.printStackTrace()
+                } catch (_: Throwable) {
                 }
                 mediaRecorder = null
-                isRecordingAudio = false
+                isRecordingAudioMemo = false
             }
             onDismiss()
         },
         confirmButton = {
-            if (isRecordingAudio) {
-                Button(
-                    onClick = { stopAudioRecordingAndTranscribe() },
-                    colors = ButtonDefaults.buttonColors(containerColor = MoneyExpenseRed)
-                ) {
-                    Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color.White)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        AppStrings.tr(isEnglish, "إيقاف واعتماد التسجيل", "Stop & Submit"),
-                        color = Color.White
-                    )
+            when {
+                isRecordingAudioMemo -> {
+                    Button(
+                        onClick = { stopAudioMemoAndTranscribe() },
+                        colors = ButtonDefaults.buttonColors(containerColor = MoneyExpenseRed),
+                        modifier = Modifier.testTag("voice_submit_button")
+                    ) {
+                        Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color.White)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(AppStrings.tr(isEnglish, "إيقاف وتفريغ", "Stop & Transcribe"), color = Color.White)
+                    }
                 }
-            } else if (inputQuery.isNotBlank() && !isProcessing) {
-                Button(
-                    onClick = { processSpeechInputAndAutoClose(inputQuery) },
-                    colors = ButtonDefaults.buttonColors(containerColor = PrimaryGreen)
-                ) {
-                    Text(
-                        AppStrings.tr(isEnglish, "تنفيذ ومعالجة القيد", "Process & Post Entry"),
-                        color = Color.White
-                    )
+                isLiveListening -> {
+                    Button(
+                        onClick = {
+                            val current = streamState.combinedTranscript
+                            speechManager.stopListening()
+                            if (current.isNotBlank()) {
+                                submitCommandAndClose(current)
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = MoneyExpenseRed),
+                        modifier = Modifier.testTag("voice_submit_button")
+                    ) {
+                        Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color.White)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            if (streamState.combinedTranscript.isNotBlank()) {
+                                AppStrings.tr(isEnglish, "إيقاف وتنفيذ", "Stop & Execute")
+                            } else {
+                                AppStrings.tr(isEnglish, "إيقاف الاستماع", "Stop Listening")
+                            },
+                            color = Color.White
+                        )
+                    }
+                }
+                streamState.combinedTranscript.isNotBlank() && !isProcessingMemo -> {
+                    Button(
+                        onClick = { submitCommandAndClose(streamState.combinedTranscript) },
+                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryGreen),
+                        modifier = Modifier.testTag("voice_submit_button")
+                    ) {
+                        Text(AppStrings.tr(isEnglish, "اعتماد وتنفيذ العملية", "Execute Operation"), color = Color.White)
+                    }
                 }
             }
         },
         dismissButton = {
             TextButton(onClick = {
-                if (isRecordingAudio) {
+                speechManager.cancelListening()
+                if (isRecordingAudioMemo) {
                     try {
                         mediaRecorder?.stop()
                         mediaRecorder?.release()
-                    } catch (e: Throwable) {
-                        e.printStackTrace()
+                    } catch (_: Throwable) {
                     }
                     mediaRecorder = null
-                    isRecordingAudio = false
+                    isRecordingAudioMemo = false
                 }
                 onDismiss()
             }) {
-                Text(AppStrings.tr(isEnglish, "إلغاء", "Cancel"))
+                Text(AppStrings.tr(isEnglish, "إغاء", "Cancel"))
             }
         },
         title = {
@@ -389,22 +433,27 @@ fun VoiceTransactionDialog(
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Mic,
+                        imageVector = Icons.Default.GraphicEq,
                         contentDescription = null,
                         tint = PrimaryGreen,
                         modifier = Modifier.size(24.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = AppStrings.tr(isEnglish, "التسجيل والإملاء الصوتي", "Voice Dictation & Entry"),
+                        text = AppStrings.tr(isEnglish, "البث الصوتي الذكي المباشر", "Real-Time Voice Stream"),
                         fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp
+                        fontSize = 16.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 IconButton(
-                    onClick = onDismiss,
+                    onClick = {
+                        speechManager.cancelListening()
+                        onDismiss()
+                    },
                     modifier = Modifier
-                        .size(48.dp)
+                        .minimumInteractiveComponentSize()
                         .testTag("close_voice_dialog_btn")
                 ) {
                     Icon(Icons.Default.Close, contentDescription = AppStrings.tr(isEnglish, "إغلاق", "Close"))
@@ -415,161 +464,255 @@ fun VoiceTransactionDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 2.dp),
+                    .verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Spacer(modifier = Modifier.height(6.dp))
-
-                // Microphone Action Circle & Wave Visualizer
-                Box(
-                    modifier = Modifier
-                        .size(90.dp)
-                        .scale(if (isRecordingAudio) pulseScale else 1f)
-                        .clip(CircleShape)
-                        .background(
-                            if (isRecordingAudio) MoneyExpenseRed.copy(alpha = 0.2f)
-                            else MaterialTheme.colorScheme.primaryContainer
-                        ),
-                    contentAlignment = Alignment.Center
+                // Capture Mode & Language Selector Row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(
+                    FilterChip(
+                        selected = captureMode == VoiceCaptureMode.LIVE_SPEECH_STREAM,
                         onClick = {
-                            if (isRecordingAudio) {
-                                stopAudioRecordingAndTranscribe()
-                            } else {
-                                startContinuousAudioRecording()
+                            if (!isAnyRecordingActive && streamState.isSpeechApiAvailable) {
+                                captureMode = VoiceCaptureMode.LIVE_SPEECH_STREAM
+                                memoError = null
                             }
                         },
-                        modifier = Modifier
-                            .size(68.dp)
-                            .clip(CircleShape)
-                            .background(if (isRecordingAudio) MoneyExpenseRed else PrimaryGreen)
-                            .testTag("voice_dialog_mic_button")
-                    ) {
-                        Icon(
-                            imageVector = if (isRecordingAudio) Icons.Default.Stop else Icons.Default.Mic,
-                            contentDescription = AppStrings.tr(isEnglish, "تسجيل صوتي", "Voice recording"),
-                            tint = Color.White,
-                            modifier = Modifier.size(34.dp)
+                        enabled = streamState.isSpeechApiAvailable && !isAnyRecordingActive,
+                        label = {
+                            Text(
+                                AppStrings.tr(isEnglish, "بث مباشر (STT)", "Live Speech API"),
+                                fontSize = 11.sp
+                            )
+                        },
+                        modifier = Modifier.testTag("voice_stream_mode_toggle")
+                    )
+
+                    FilterChip(
+                        selected = captureMode == VoiceCaptureMode.AUDIO_MEMO_FALLBACK,
+                        onClick = {
+                            if (!isAnyRecordingActive) {
+                                captureMode = VoiceCaptureMode.AUDIO_MEMO_FALLBACK
+                                memoError = null
+                            }
+                        },
+                        enabled = !isAnyRecordingActive,
+                        label = {
+                            Text(
+                                AppStrings.tr(isEnglish, "مذكرة صوتية", "Audio Memo"),
+                                fontSize = 11.sp
+                            )
+                        }
+                    )
+
+                    if (captureMode == VoiceCaptureMode.LIVE_SPEECH_STREAM) {
+                        FilterChip(
+                            selected = streamState.languageTag.startsWith("ar"),
+                            onClick = {
+                                if (!isLiveListening) {
+                                    val nextTag = if (streamState.languageTag.startsWith("ar")) "en-US" else "ar-SA"
+                                    speechManager.setLanguageTag(nextTag)
+                                }
+                            },
+                            leadingIcon = {
+                                Icon(Icons.Default.Language, contentDescription = null, modifier = Modifier.size(14.dp))
+                            },
+                            label = {
+                                Text(
+                                    if (streamState.languageTag.startsWith("ar")) "AR" else "EN",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            },
+                            modifier = Modifier.testTag("voice_stream_lang_toggle")
                         )
                     }
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Listening Status Indicator & Wave Bars
-                if (isRecordingAudio) {
-                    val secs = recordingSeconds / 10
-                    val formattedTime = String.format(Locale.ENGLISH, "%02d:%02d", secs / 60, secs % 60)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
+                // Microphone Action Circle & Live Pulse
+                Box(
+                    modifier = Modifier
+                        .size(86.dp)
+                        .scale(if (isAnyRecordingActive) pulseScale else 1f)
+                        .clip(CircleShape)
+                        .background(
+                            if (isAnyRecordingActive) MoneyExpenseRed.copy(alpha = 0.2f)
+                            else MaterialTheme.colorScheme.primaryContainer
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    IconButton(
+                        onClick = { toggleMicCapture() },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(66.dp)
+                            .clip(CircleShape)
+                            .background(if (isAnyRecordingActive) MoneyExpenseRed else PrimaryGreen)
+                            .testTag("voice_dialog_mic_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Default.GraphicEq,
-                            contentDescription = null,
-                            tint = MoneyExpenseRed,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = AppStrings.tr(
-                                isEnglish,
-                                "🔴 جاري التسجيل ($formattedTime) - تحدث ثم اضغط للإيقاف والاعتماد",
-                                "🔴 Recording ($formattedTime) - Speak then tap to stop & submit"
-                            ),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MoneyExpenseRed,
-                            textAlign = TextAlign.Center
+                            imageVector = if (isAnyRecordingActive) Icons.Default.Stop else Icons.Default.Mic,
+                            contentDescription = AppStrings.tr(isEnglish, "تشغيل أو إيقاف الميكروفون", "Toggle microphone"),
+                            tint = Color.White,
+                            modifier = Modifier.size(32.dp)
                         )
                     }
+                }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
-                    // Animated Audio Frequency Bars
+                // Live Audio Wave Bars & Status
+                if (isAnyRecordingActive) {
+                    val secs = recordingSeconds / 10
+                    val formattedTime = String.format(Locale.ENGLISH, "%02d:%02d", secs / 60, secs % 60)
+                    Text(
+                        text = if (isLiveListening) {
+                            AppStrings.tr(
+                                isEnglish,
+                                "🎙️ جاري البث والتحليل الفوري ($formattedTime)...",
+                                "🎙️ Live speech streaming & semantic mapping ($formattedTime)..."
+                            )
+                        } else {
+                            AppStrings.tr(
+                                isEnglish,
+                                "🔴 جاري تسجيل المذكرة الصوتية ($formattedTime)...",
+                                "🔴 Recording audio memo ($formattedTime)..."
+                            )
+                        },
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MoneyExpenseRed,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.height(24.dp)
+                        modifier = Modifier.height(22.dp)
                     ) {
                         for (i in 1..10) {
-                            val barHeight = (10 + (audioAmplitude * (i % 6 + 1) * 8)).dp
+                            val barHeight = (6 + (activeAmplitude * ((i % 5) + 1) * 3.2f)).dp
                             Box(
                                 modifier = Modifier
                                     .width(4.dp)
                                     .height(barHeight)
                                     .clip(RoundedCornerShape(2.dp))
-                                    .background(MoneyExpenseRed)
+                                    .background(if (isLiveListening) PrimaryGreen else MoneyExpenseRed)
                             )
                         }
                     }
                 } else {
                     Text(
-                        text = liveSpeechStatusText,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        text = AppStrings.tr(
+                            isEnglish,
+                            "اضغط الميكروفون وتحدث: سند قبض، فائدة، فاتورة، رصيد افتتاحي...",
+                            "Tap mic and speak: سند قبض، فائدة، فاتورة، رصيد افتتاحي..."
+                        ),
+                        fontSize = 11.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
-                // Voice Text Field (Editable Box)
+                // Real-time Semantic Operation Preview Card
+                AnimatedVisibility(
+                    visible = streamState.combinedTranscript.isNotBlank() ||
+                        streamState.detectedOperation != SemanticOperationType.UNKNOWN,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically()
+                ) {
+                    LiveSemanticOperationCard(
+                        streamState = streamState,
+                        currencySymbol = currencySymbol,
+                        isEnglish = isEnglish
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Streaming Live Transcript Box (Editable)
                 OutlinedTextField(
-                    value = inputQuery,
-                    onValueChange = { inputQuery = it },
+                    value = streamState.combinedTranscript,
+                    onValueChange = { speechManager.updateTextManually(it) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("voice_input_field"),
-                    label = { Text(AppStrings.tr(isEnglish, "النص المفرّغ من التسجيل", "Transcribed Voice Command"), fontSize = 11.sp) },
+                    label = {
+                        Text(
+                            if (streamState.status == VoiceRecognitionStatus.PARTIAL_STREAMING) {
+                                AppStrings.tr(isEnglish, "النص الصوتي المباشر (مباشر)", "Live Streaming Transcript")
+                            } else {
+                                AppStrings.tr(isEnglish, "النص المفرّغ والأمر المحاسبي", "Dictated Command & Terms")
+                            },
+                            fontSize = 11.sp
+                        )
+                    },
                     placeholder = {
                         Text(
                             AppStrings.tr(
                                 isEnglish,
-                                "سيعرض النص المفرغ هنا فور إيقاف التسجيل...",
-                                "Transcribed text will appear here once recording stops..."
+                                "سيظهر كلامك هنا لحظياً أثناء النطق...",
+                                "Your spoken words stream here in real time..."
                             ),
                             fontSize = 12.sp
                         )
                     },
                     trailingIcon = {
-                        if (inputQuery.isNotBlank() && !isProcessing) {
-                            IconButton(onClick = { processSpeechInputAndAutoClose(inputQuery) }) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.Send,
-                                    contentDescription = AppStrings.tr(isEnglish, "معالجة والقيد", "Process & post entry"),
-                                    tint = PrimaryGreen,
-                                    modifier = Modifier.size(20.dp)
-                                )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (streamState.combinedTranscript.isNotBlank() && !isAnyRecordingActive) {
+                                IconButton(
+                                    onClick = { speechManager.clearTranscript() },
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Clear,
+                                        contentDescription = AppStrings.tr(isEnglish, "مسح النص", "Clear text"),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            if (streamState.combinedTranscript.isNotBlank() && !isProcessingMemo) {
+                                IconButton(
+                                    onClick = { submitCommandAndClose(streamState.combinedTranscript) },
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.Send,
+                                        contentDescription = AppStrings.tr(isEnglish, "تنفيذ العملية", "Execute operation"),
+                                        tint = PrimaryGreen,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
                         }
                     },
                     shape = RoundedCornerShape(12.dp),
                     singleLine = false,
-                    maxLines = 3
+                    maxLines = 4
                 )
 
-                if (isProcessing) {
-                    Spacer(modifier = Modifier.height(12.dp))
+                if (isProcessingMemo) {
+                    Spacer(modifier = Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = PrimaryGreen)
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = AppStrings.tr(
-                                isEnglish,
-                                "جاري فهم القيد وتنفيذه وإغلاق النافذة تلقائياً...",
-                                "Parsing & posting entry..."
-                            ),
+                            text = AppStrings.tr(isEnglish, "جاري تفريغ التسجيل الصوتي...", "Transcribing audio memo..."),
                             fontSize = 12.sp,
                             color = PrimaryGreen
                         )
                     }
                 }
 
-                errorMessage?.let { err ->
-                    Spacer(modifier = Modifier.height(10.dp))
+                displayedError?.let { err ->
+                    Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = "ℹ️ $err",
                         color = MaterialTheme.colorScheme.error,
@@ -578,47 +721,45 @@ fun VoiceTransactionDialog(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
-                // Voice Quick Examples / Presets
                 Text(
                     text = AppStrings.tr(
                         isEnglish,
-                        "أمثلة نموذجية بنقرة واحدة للتجربة المباشرة:",
-                        "One-tap sample voice commands:"
+                        "أمثلة إملاء صوتي سريعة بنقرة واحدة:",
+                        "One-tap sample dictated phrases:"
                     ),
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.outline,
                     modifier = Modifier.align(Alignment.Start)
                 )
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
 
                 LazyRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     val examples = if (isEnglish) listOf(
-                        "Sold 5 Arabic coffee to Ahmed cash",
-                        "Bought 10 cardamom at 80 for Main Warehouse",
-                        "Transferred 3 coffee from Main Warehouse to Jeddah Warehouse",
-                        "Received 1000 from Mohammed ref 105",
-                        "Transferred 500 from Main Cash Box to Bank",
+                        "Receipt voucher 500 from Ahmed",
+                        "Bank interest 350",
+                        "Sales invoice 5 Arabic coffee to Khaled",
+                        "Opening balance 1000 for customer Ali",
                         "Vouchers report",
-                        "Sales and inventory report",
-                        "Spent 60 fuel ref 204"
+                        "Smart analytics report"
                     ) else listOf(
-                        "بعت 5 قهوة عربية للعميل أحمد نقداً",
-                        "اشتريت 10 هيل بسعر 80 للمخزن الرئيسي",
-                        "حول 3 قهوة من المخزن الرئيسي إلى مخزن جدة",
-                        "استلمت 1000 من محمد مرجع 105",
-                        "حول 500 من الصندوق الرئيسي إلى بنك الراجحي",
+                        "سند قبض 500 من العميل أحمد",
+                        "فائدة بنكية 350",
+                        "فاتورة مبيعات 5 قهوة عربية للعميل خالد",
+                        "رصيد افتتاحي 1000 على العميل علي",
                         "تقرير السندات",
-                        "تقرير المبيعات والمخزون",
-                        "صرفت 60 بنزين مرجع 204"
+                        "تحليل ذكي ومؤشرات الأداء"
                     )
                     items(examples) { ex ->
                         SuggestionChip(
-                            onClick = { processSpeechInputAndAutoClose(ex) },
+                            onClick = {
+                                speechManager.updateTextManually(ex)
+                                submitCommandAndClose(ex)
+                            },
                             label = { Text(ex, fontSize = 11.sp) }
                         )
                     }
@@ -626,4 +767,173 @@ fun VoiceTransactionDialog(
             }
         }
     )
+
+    if (showMicPermissionPrompt) {
+        MicrophonePermissionDialog(
+            onDismiss = {
+                showMicPermissionPrompt = false
+                pendingStartAfterPermission = false
+            },
+            onPermissionGranted = {
+                showMicPermissionPrompt = false
+                memoError = null
+                if (pendingStartAfterPermission) {
+                    pendingStartAfterPermission = false
+                    if (captureMode == VoiceCaptureMode.LIVE_SPEECH_STREAM) {
+                        speechManager.startListening(isEnglishUi = isEnglish)
+                    } else {
+                        startAudioMemoRecording()
+                    }
+                }
+            },
+            onPermissionDenied = {
+                pendingStartAfterPermission = false
+                memoError = AppStrings.tr(
+                    isEnglish,
+                    "يرجى منح إذن الميكروفون لاستخدام الإملاء الصوتي المباشر.",
+                    "Please grant microphone permission to use live voice dictation."
+                )
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LiveSemanticOperationCard(
+    streamState: VoiceStreamState,
+    currencySymbol: String,
+    isEnglish: Boolean
+) {
+    val op = streamState.detectedOperation
+    val badgeColor = when (op) {
+        SemanticOperationType.CUSTOMER_RECEIPT,
+        SemanticOperationType.INCOME_INTEREST_OR_REVENUE,
+        SemanticOperationType.SALE_INVOICE -> MoneyIncomeGreen
+        SemanticOperationType.SUPPLIER_PAYMENT,
+        SemanticOperationType.EXPENSE_OR_BILL,
+        SemanticOperationType.PURCHASE_INVOICE -> MoneyExpenseRed
+        SemanticOperationType.CUSTOMER_OPENING_BALANCE,
+        SemanticOperationType.SUPPLIER_OPENING_BALANCE -> MoneyGold
+        SemanticOperationType.CASH_TRANSFER,
+        SemanticOperationType.WAREHOUSE_TRANSFER,
+        SemanticOperationType.SETTLEMENT,
+        SemanticOperationType.REPORT_QUERY,
+        SemanticOperationType.ENTITY_MANAGEMENT -> InfoCyan
+        SemanticOperationType.UNKNOWN -> MaterialTheme.colorScheme.outline
+    }
+    val fmt = remember { DecimalFormat("#,##0.##") }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("voice_semantic_operation_badge"),
+        shape = RoundedCornerShape(12.dp),
+        color = badgeColor.copy(alpha = 0.08f),
+        border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.35f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.AutoAwesome,
+                        contentDescription = null,
+                        tint = badgeColor,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (isEnglish) op.titleEn else op.titleAr,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.5.sp,
+                        color = badgeColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = badgeColor.copy(alpha = 0.16f)
+                ) {
+                    Text(
+                        text = op.internalCode,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = badgeColor,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+
+            // Live extracted entity/amount chips
+            val slots = buildList {
+                streamState.extractedAmount?.let {
+                    add(if (isEnglish) "Amount: ${fmt.format(it)} $currencySymbol" else "المبلغ: ${fmt.format(it)} $currencySymbol")
+                }
+                streamState.extractedParty?.let {
+                    add(if (isEnglish) "Party: $it" else "الطرف: $it")
+                }
+                streamState.extractedProduct?.let {
+                    add(if (isEnglish) "Item: $it" else "الصنف: $it")
+                }
+                streamState.extractedCashBox?.let {
+                    add(if (isEnglish) "Box: $it" else "الصندوق: $it")
+                }
+            }
+            if (slots.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    slots.forEach { slot ->
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.surface
+                        ) {
+                            Text(
+                                text = slot,
+                                fontSize = 10.5.sp,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Recognized accounting term pills mapped to internal operation types
+            if (streamState.matchedTerms.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    streamState.matchedTerms.take(4).forEach { hit ->
+                        Surface(
+                            shape = RoundedCornerShape(5.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+                        ) {
+                            Text(
+                                text = "\"${hit.matchedPhrase}\" → ${hit.operationType.internalCode}",
+                                fontSize = 9.5.sp,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

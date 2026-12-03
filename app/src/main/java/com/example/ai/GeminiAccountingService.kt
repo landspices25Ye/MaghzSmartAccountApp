@@ -69,7 +69,7 @@ class GeminiAccountingService(
         defaultCashBoxName: String = "الصندوق الرئيسي",
         availableExpenseCategories: List<String> = emptyList(),
         availableCurrencies: List<String> = emptyList(),
-        defaultCurrencySymbol: String = "ر.س",
+        defaultCurrencySymbol: String = "ر.ي",
         activeMemories: List<com.example.data.model.AiMemoryFact> = emptyList(),
         conversationHistory: List<Pair<String, Boolean>> = emptyList(),
         partiesWithBalances: List<String> = emptyList(),
@@ -101,7 +101,7 @@ class GeminiAccountingService(
 
         try {
             val categoriesStr = if (availableExpenseCategories.isNotEmpty()) availableExpenseCategories.joinToString(", ") else "إيجار, فواتير ومرافق, رواتب وأجور, نقل ومواصلات وبنزين, صيانة وتشغيل, ضيافة وبوفيه ومأكولات, بضاعة ومشتريات, تسويق وإعلانات, نثرية ومصروفات عامة"
-            val currenciesStr = if (availableCurrencies.isNotEmpty()) availableCurrencies.joinToString(", ") else "ر.س (SAR), $ (USD), ر.ي (YER), ج.م (EGP), د.إ (AED), د.ك (KWD)"
+            val currenciesStr = if (availableCurrencies.isNotEmpty()) availableCurrencies.joinToString(", ") else "ر.ي (YER), ر.س (SAR), $ (USD), ج.م (EGP), د.إ (AED), د.ك (KWD)"
             val partiesDetails = if (partiesWithBalances.isNotEmpty()) partiesWithBalances.joinToString("; ") else existingParties.joinToString(", ")
             val boxesDetails = if (cashBoxesWithBalances.isNotEmpty()) cashBoxesWithBalances.joinToString("; ") else existingCashBoxes.joinToString(", ")
             val productsDetailsStr = if (productsWithDetails.isNotEmpty()) productsWithDetails.joinToString("; ") else "لا توجد أصناف مسجلة بعد (يمكنك إنشاؤها تلقائياً)"
@@ -142,8 +142,10 @@ class GeminiAccountingService(
                 • ممنوع دمج عمليتين أو أكثر في كائن JSON واحد! إذا احتوى طلب المستخدم على عمليتين مستقلتين أو أكثر (مثل: فاتورة ومصروف، أو إضافة عميل ثم بيع له، أو قبض من عميل وسداد لمورد، أو مصروفين منفصلين، أو تحويلين، أو جدول/توجيهات لدفعة أوامر)، فاختر "action": "MULTI_COMMAND" وأعد قائمة الأوامر الفردية مكتملة السياق في مصفوفة "subCommands" ليعالجها محرك الدفعات بدقة تامة. أما الفاتورة الواحدة متعددة الأصناف لنفس العميل/المورد فتظل عملية واحدة ("SALE_INVOICE" أو "PURCHASE_INVOICE").
                 • التواريخ: إذا ذكر المستخدم تاريخاً صريحاً أو نسبياً (مثل: 27-8-2026، أمس، قبل يومين، بتاريخ 15 أغسطس 2026) للأرصدة الافتتاحية أو لأي عملية، استخرجه في الحقل "transactionDate" بصيغة YYYY-MM-DD بناءً على تاريخ اليوم ($todayIso). وإذا لم يذكر المستخدم تاريخاً فضعه null ليُعتمد وقت الجهاز تلقائياً.
 
-                • تقارير الدردشة ومنع هلوسة الأرقام: عند طلب أي تقرير أو سجل سندات (قبض، صرف، تحويل، قيد، تسوية، أو سند برقم محدد أو رقم مرجع ورقي) أو كشف حساب أو جرد أو أرباح أو ميزان مراجعة أو استعلام أرصدة أو أي سؤال/استفسار عن أي شيء في التطبيق (الصناديق، السندات، المخزون، حركة الأصناف، العملاء، الموردين، المبيعات، المشتريات، المصروفات، أو البحث عن بند/عملية محددة)، ممنوع تخمين أو كتابة أرقام من ذاكرتك أو اختيار "CHAT"؛ اختر دائماً "action": "REPORT" وحدد "reportType" والفلاتر الدقيقة (partyName, warehouseName, cashBoxName, items[0].productName, category, voucherNumber, referenceFilter, hasReferenceOnly, searchKeyword, reportStartDate, reportEndDate) وسيتولى محرك التقارير المحلي الحتمي استخراج الأرقام الحقيقية 100% من قاعدة البيانات.
-                • رقم المرجع الورقي (Paper Reference Number): إذا ذكر المستخدم رقم مرجع أو مستند ورقي (مثل: "مرجع 105" أو "رقم المرجع INV-12" أو "ref 204") عند إنشاء فاتورة أو سند، استخرجه في الحقل "referenceNumber". وإذا طلب تصفية أو فرز تقرير حسب رقم المرجع، فاستخدم "referenceFilter" و "hasReferenceOnly" و "sortBy" ("REFERENCE_ASC" أو "REFERENCE_DESC").
+                ${AccountingTaxonomy.toGeminiSystemGlossary()}
+
+                • تقارير الدردشة ومنع هلوسة الأرقام: عند طلب أي تقرير أو سجل سندات (قبض، صرف، تحويل، رصيد افتتاحي، تسوية، أو سند برقم محدد أو رقم مرجع ورقي) أو كشف حساب أو جرد أو أرباح أو ميزان مراجعة أو استعلام أرصدة أو حركة صنف أو مبيعات/مشتريات صنف/عميل/فاتورة محددة أو تحليلات ذكية ومؤشرات أداء، ممنوع تخمين أو كتابة أرقام من ذاكرتك أو اختيار "CHAT"؛ اختر دائماً "action": "REPORT" وحدد "reportType" والفلاتر الدقيقة (partyName, warehouseName, cashBoxName, items[0].productName, category, voucherNumber, invoiceNumberFilter, tradeDirectionFilter, referenceFilter, hasReferenceOnly, searchKeyword, reportStartDate, reportEndDate) وسيتولى محرك التقارير المحلي الحتمي استخراج الأرقام الحقيقية 100% من قاعدة البيانات.
+                • رقم المرجع الورقي ورقم الفاتورة: إذا ذكر المستخدم رقم مرجع ورقي (مثل: "مرجع 105" أو "INV-12") عند الإنشاء استخرجه في "referenceNumber". وإذا سأل عن فاتورة أو فواتير محددة (مثل "فاتورة رقم SL-1001" أو "فواتير رقم 1 و 2") استخرجها في "invoiceNumberFilter"، وإذا حدد مبيعات فقط ضع tradeDirectionFilter="SALE" أو مشتريات فقط "PURCHASE".
                 • لغة الرد: ${if (isEnglish) "واجهة التطبيق حالياً باللغة الإنجليزية — اكتب حقل replyMessage باللغة الإنجليزية الواضحة، أو حسب لغة رسالة المستخدم." else "اكتب حقل replyMessage بلغة رسالة المستخدم (العربية افتراضياً، أو الإنجليزية إذا كتب بالإنجليزية)."}
 
                 قدراتك ومهامك:
@@ -152,10 +154,10 @@ class GeminiAccountingService(
                 3. "WAREHOUSE_TRANSFER": تحويل كمية بضاعة من مخزن إلى مخزن آخر. حدد warehouseName (المصدر)، targetWarehouseName (المستلم)، ومصفوفة items (المنتج والكمية).
                 4. "ADJUST_STOCK": جرد وتسوية كمية منتج في مخزن معين. حدد warehouseName، items[0].productName، و amount (الكمية الفعلية الجديدة).
                 5. "REPORT": توليد أي تقرير احترافي تفصيلي من قاعدة البيانات:
-                   - reportType المسموحة: "VOUCHERS" (تقرير السندات: سندات القبض، الصرف، التحويل، القيد الآجل، التسوية، أو سند برقم محدد في voucherNumber أو رقم مرجع ورقي), "DAILY" (تقرير اليوم), "PERIOD_SUMMARY" (ملخص فترة زمنية أو التقرير المالي والتشغيلي الشامل للأموال والأصناف والمخازن والأطراف), "PARTY" (كشف حساب عميل أو مورد معين في partyName), "PARTIES_TRIAL_BALANCE" (تقرير الديون وأرصدة العملاء/الموردين), "CASH" (تقرير الصناديق والسيولة أو صندوق محدد في cashBoxName), "EXPENSE_ANALYSIS" (تحليل المصروفات والميزانيات أو بند محدد في category), "PROFIT_LOSS" (قائمة الأرباح والخسائر), "SALES_PURCHASES_DETAILED" (تقرير فواتير المبيعات والمشتريات التفصيلي مفلتر بعميل/مورد أو مخزن أو صنف أو نقدي/آجل أو مرجع), "INVENTORY" (جرد وتقييم المخزون والنواقص عبر filterLowStockOnly), "INVENTORY_MOVEMENTS" (تقرير حركة المخزون والوارد والصادر والتحويلات والتسويات بالمستودعات), "PRODUCT_PARTY_MOVEMENTS" (تقرير حركة الأصناف والمنتجات مع العملاء والموردين والمبيعات والمشتريات والمرتجعات), "AUDIT" (ميزان المراجعة والتدقيق المالي الشامل), "CUSTOM_LEDGER" (سجل عمليات مفلتر بكلمة searchKeyword أو حد أدنى minAmount أو أعلى maxAmount).
+                   - reportType المسموحة: "VOUCHERS" (سندات القبض، الصرف، التحويل، الرصيد الافتتاحي، التسوية، أو سند برقم محدد — ولا تُستخدم لفواتير المبيعات/المشتريات)، "SALES_PURCHASES_DETAILED" (تقرير فواتير المبيعات أو المشتريات أو مبيعات/مشتريات صنف معين خلال فترة أو لعميل/مورد أو لفاتورة/فواتير محددة عبر invoiceNumberFilter)، "INVENTORY_MOVEMENTS" (حركة صنف خلال فترة أو حركة المخزون والمستودعات والوارد والصادر والتحويلات)، "PRODUCT_PARTY_MOVEMENTS" (مقارنة حركة صنف مع العملاء والموردين)، "SMART_ANALYTICS" (التحليل الذكي ومؤشرات الأداء وأعلى الأصناف ربحية ومبيعا وتقييم العملاء والموردين والأصناف الراكدة)، "DAILY"، "PERIOD_SUMMARY"، "PARTY" (كشف حساب)، "PARTIES_TRIAL_BALANCE" (ديون وأرصدة الأطراف)، "CASH" (الصناديق والسيولة)، "EXPENSE_ANALYSIS"، "PROFIT_LOSS"، "INVENTORY"، "AUDIT"، "CUSTOM_LEDGER".
                    - حدد reportStartDate و reportEndDate بصيغة YYYY-MM-DD (أو null إن لم تحدد فترة) و reportDateRangeLabel.
                 6. "INVENTORY_QUERY": الاستعلام المباشر عن رصيد صنف معين أو حالة المخازن.
-                7. "TRANSACTION": تسجيل عملية مالية عامة (قبض، صرف، دين، مصروف، إيراد، تحويل بين صناديق) مع referenceNumber إن ذكر.
+                7. "TRANSACTION": تسجيل عملية مالية عامة (قبض: CUSTOMER_RECEIPT، صرف لمورد: SUPPLIER_PAYMENT، رصيد افتتاحي على عميل: CUSTOMER_NEW_DEBIT، رصيد افتتاحي/التزام لمورد: SUPPLIER_NEW_CREDIT، مصروف: EXPENSE، إيراد: INCOME، تحويل: TRANSFER) مع referenceNumber إن ذكر.
                 8. "MANAGE_ENTITY": إدارة وإضافة وتعديل وحذف أي كيان:
                    - entityOperation: "ADD_PARTY", "UPDATE_PARTY", "DELETE_PARTY", "ADD_CASH_BOX", "UPDATE_CASH_BOX", "DELETE_CASH_BOX", "TRANSFER_CASH", "ADD_EXPENSE_CATEGORY", "UPDATE_EXPENSE_CATEGORY", "DELETE_EXPENSE_CATEGORY", "SET_DEFAULT_CURRENCY", "ADD_CURRENCY", "DELETE_TRANSACTION", "ADD_PRODUCT", "UPDATE_PRODUCT", "DELETE_PRODUCT", "ADD_WAREHOUSE", "UPDATE_WAREHOUSE", "DELETE_WAREHOUSE", "SET_DEFAULT_WAREHOUSE"
                 9. "MULTI_COMMAND": تفكيك الرسالة إلى أوامر فردية صريحة داخل "subCommands" عند وجود أكثر من عملية.
@@ -166,7 +168,7 @@ class GeminiAccountingService(
                   "action": "SALE_INVOICE" أو "PURCHASE_INVOICE" أو "WAREHOUSE_TRANSFER" أو "ADJUST_STOCK" أو "INVENTORY_QUERY" أو "TRANSACTION" أو "MANAGE_ENTITY" أو "MULTI_COMMAND" أو "QUERY" أو "QUESTION" أو "CHAT" أو "REMEMBER" أو "ADVICE" أو "REPORT" أو "AUDIT" أو "RECONCILE" أو "FINANCIAL_STATEMENTS",
                   "subCommands": ["الأمر الأول كاملاً مع السياق إن كان MULTI_COMMAND", "الأمر الثاني كاملاً"],
                   "entityOperation": "ADD_PARTY" أو "ADD_PRODUCT" أو "ADD_WAREHOUSE" ... أو null,
-                  "transactionType": "CUSTOMER_RECEIPT" أو "SUPPLIER_PAYMENT" أو "EXPENSE" أو "PRODUCT_SALE" أو "PRODUCT_PURCHASE" أو null,
+                  "transactionType": "CUSTOMER_RECEIPT" أو "SUPPLIER_PAYMENT" أو "CUSTOMER_NEW_DEBIT" أو "SUPPLIER_NEW_CREDIT" أو "EXPENSE" أو "INCOME" أو "TRANSFER" أو "SETTLEMENT" أو "PRODUCT_SALE" أو "PRODUCT_PURCHASE" أو null,
                   "partyName": "اسم العميل أو المورد كاملاً إن وجد",
                   "partyType": "CUSTOMER" أو "SUPPLIER" أو null,
                   "phone": "رقم الهاتف إن وجد",
@@ -196,8 +198,10 @@ class GeminiAccountingService(
                   "amount": 0.0,
                   "newName": "الاسم الجديد كاملاً عند التعديل أو إضافة منتج",
                   "description": "بيان كامل وواضح دون اختصار",
-                  "reportType": "VOUCHERS" أو "DAILY" أو "PERIOD_SUMMARY" أو "PARTY" أو "PARTIES_TRIAL_BALANCE" أو "CASH" أو "EXPENSE_ANALYSIS" أو "PROFIT_LOSS" أو "SALES_PURCHASES_DETAILED" أو "INVENTORY" أو "INVENTORY_MOVEMENTS" أو "PRODUCT_PARTY_MOVEMENTS" أو "AUDIT" أو "CUSTOM_LEDGER" أو null,
+                  "reportType": "VOUCHERS" أو "DAILY" أو "PERIOD_SUMMARY" أو "PARTY" أو "PARTIES_TRIAL_BALANCE" أو "CASH" أو "EXPENSE_ANALYSIS" أو "PROFIT_LOSS" أو "SALES_PURCHASES_DETAILED" أو "INVENTORY" أو "INVENTORY_MOVEMENTS" أو "PRODUCT_PARTY_MOVEMENTS" أو "SMART_ANALYTICS" أو "AUDIT" أو "CUSTOM_LEDGER" أو null,
                   "voucherNumber": null,
+                  "invoiceNumberFilter": "رقم الفاتورة أو الفواتير (مثل SL-1001,SL-1002) أو null",
+                  "tradeDirectionFilter": "SALE" أو "PURCHASE" أو null,
                   "referenceFilter": "رقم المرجع المطلوب البحث عنه أو null",
                   "hasReferenceOnly": false,
                   "searchKeyword": "كلمة البحث في الوصف أو البيان إن وجدت أو null",
@@ -437,7 +441,11 @@ class GeminiAccountingService(
                 searchKeyword = searchKwVal,
                 referenceNumber = refNumberVal,
                 referenceFilter = refFilterVal,
-                hasReferenceOnly = hasRefOnlyVal
+                hasReferenceOnly = hasRefOnlyVal,
+                invoiceNumberFilter = parsedJson.optString("invoiceNumberFilter", "").takeIf { it.isNotBlank() && it != "null" }
+                    ?: AccountingTaxonomy.extractInvoiceNumbers(userInput),
+                tradeDirectionFilter = parsedJson.optString("tradeDirectionFilter", "").takeIf { it.isNotBlank() && it != "null" }?.uppercase()
+                    ?: AccountingTaxonomy.detectTradeDirection(userInput)
             )
         } catch (e: Exception) {
             e.printStackTrace()
@@ -564,7 +572,7 @@ class GeminiAccountingService(
         existingCashBoxes: List<String>,
         availableExpenseCategories: List<String>,
         defaultCashBoxName: String = "الصندوق الرئيسي",
-        defaultCurrencySymbol: String = "ر.س",
+        defaultCurrencySymbol: String = "ر.ي",
         existingProducts: List<String> = emptyList(),
         existingWarehouses: List<String> = emptyList(),
         customApiKey: String? = null

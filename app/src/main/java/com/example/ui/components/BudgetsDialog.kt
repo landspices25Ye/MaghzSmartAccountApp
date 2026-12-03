@@ -78,8 +78,8 @@ fun BudgetsDialog(
     val transactions by viewModel.transactions.collectAsStateWithLifecycle()
     val defaultCurrency by viewModel.defaultCurrency.collectAsStateWithLifecycle()
 
-    val currencySymbol = defaultCurrency?.symbol?.ifBlank { AppStrings.tr(isEnglish, "ر.س", "SAR") }
-        ?: AppStrings.tr(isEnglish, "ر.س", "SAR")
+    val currencySymbol = defaultCurrency?.symbol?.ifBlank { AppStrings.tr(isEnglish, "ر.ي", "YER") }
+        ?: AppStrings.tr(isEnglish, "ر.ي", "YER")
     val numberFormat = remember { DecimalFormat("#,##0.##") }
 
     // Start of current calendar month timestamp

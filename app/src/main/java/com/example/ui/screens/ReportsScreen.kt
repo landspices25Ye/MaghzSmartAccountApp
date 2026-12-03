@@ -140,7 +140,7 @@ fun ReportsScreen(
     val parties by viewModel.parties.collectAsStateWithLifecycle()
     val reportTemplates by viewModel.reportTemplates.collectAsStateWithLifecycle()
     val defaultCurrency by viewModel.defaultCurrency.collectAsStateWithLifecycle()
-    val currencySymbol = defaultCurrency?.symbol?.ifBlank { AppStrings.tr(isEnglish, "ر.س", "SAR") } ?: AppStrings.tr(isEnglish, "ر.س", "SAR")
+    val currencySymbol = defaultCurrency?.symbol?.ifBlank { AppStrings.tr(isEnglish, "ر.ي", "YER") } ?: AppStrings.tr(isEnglish, "ر.ي", "YER")
 
     var selectedTabIndex by remember { mutableIntStateOf(if (preselectedParty != null) 1 else 0) } // 0: Custom Reports, 1: Statements & Daily
 
@@ -439,9 +439,9 @@ fun ReportsScreen(
                                 reportName = AppStrings.tr(isEnglish, "تقرير سندات الصرف والمدفوعات", "Payment & Expense Vouchers Report")
                                 selectedTypes = setOf(TransactionType.SUPPLIER_PAYMENT, TransactionType.EXPENSE)
                             },
-                            Triple("credit_notes", AppStrings.tr(isEnglish, "سندات القيد الآجل", "Credit Notes")) {
+                            Triple("credit_notes", AppStrings.tr(isEnglish, "سندات الافتتاحي والقيد", "Opening & Credit")) {
                                 activeVoucherPreset = "CREDIT_NOTES"
-                                reportName = AppStrings.tr(isEnglish, "تقرير سندات القيد والذمم الآجلة", "Credit & Debit Notes Report")
+                                reportName = AppStrings.tr(isEnglish, "تقرير سندات الرصيد الافتتاحي والقيد", "Opening Balance & Credit Notes Report")
                                 selectedTypes = setOf(TransactionType.CUSTOMER_NEW_DEBIT, TransactionType.SUPPLIER_NEW_CREDIT)
                             },
                             Triple("transfers", AppStrings.tr(isEnglish, "سندات التحويل", "Transfers")) {

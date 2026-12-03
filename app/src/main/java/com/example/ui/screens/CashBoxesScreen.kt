@@ -70,7 +70,7 @@ fun CashBoxesScreen(viewModel: AccountingViewModel) {
     val isEnglish = LocalIsEnglish.current
     val cashBoxes by viewModel.cashBoxes.collectAsStateWithLifecycle()
     val defaultCurrency by viewModel.defaultCurrency.collectAsStateWithLifecycle()
-    val fallbackCurrency = AppStrings.tr(isEnglish, "ر.س", "SAR")
+    val fallbackCurrency = AppStrings.tr(isEnglish, "ر.ي", "YER")
     val currencySymbol = defaultCurrency?.symbol?.ifBlank { fallbackCurrency } ?: fallbackCurrency
 
     var showAddDialog by remember { mutableStateOf(false) }

@@ -14,11 +14,11 @@ class BiometricPreferences(context: Context) {
     }
 
     var isBiometricEnabled: Boolean
-        get() = prefs.getBoolean(KEY_BIOMETRIC_ENABLED, true) // Default enabled to secure financial data
+        get() = prefs.getBoolean(KEY_BIOMETRIC_ENABLED, false)
         set(value) = prefs.edit().putBoolean(KEY_BIOMETRIC_ENABLED, value).apply()
 
     var isLockOnBackgroundEnabled: Boolean
-        get() = prefs.getBoolean(KEY_LOCK_ON_BACKGROUND, true)
+        get() = prefs.getBoolean(KEY_LOCK_ON_BACKGROUND, false)
         set(value) = prefs.edit().putBoolean(KEY_LOCK_ON_BACKGROUND, value).apply()
 
     var lastUnlockedTimestamp: Long

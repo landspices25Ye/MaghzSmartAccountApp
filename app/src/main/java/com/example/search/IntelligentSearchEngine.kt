@@ -201,12 +201,19 @@ object IntelligentSearchEngine {
             }
             explanations.add("إيرادات / Income")
         }
+        if (lower.contains("رصيد افتتاحي") || lower.contains("افتتاحي") || lower.contains("opening balance")) {
+            targetTypes = (targetTypes ?: mutableSetOf()).apply {
+                add(TransactionType.CUSTOMER_NEW_DEBIT)
+                add(TransactionType.SUPPLIER_NEW_CREDIT)
+            }
+            explanations.add("رصيد افتتاحي / Opening Balance")
+        }
         if (lower.contains("دين") || lower.contains("آجل") || lower.contains("سلف") || lower.contains("credit") || lower.contains("debt")) {
             targetTypes = (targetTypes ?: mutableSetOf()).apply {
                 add(TransactionType.CUSTOMER_NEW_DEBIT)
                 add(TransactionType.SUPPLIER_NEW_CREDIT)
             }
-            explanations.add("ديون / Credit")
+            explanations.add("ديون وافتتاحي / Credit")
         }
         if (lower.contains("مبيعات") || lower.contains("بيع") || lower.contains("فاتورة بيع") || lower.contains("sale")) {
             targetTypes = (targetTypes ?: mutableSetOf()).apply {
@@ -265,9 +272,10 @@ object IntelligentSearchEngine {
             "هذا", "الأسبوع", "الاسبوع", "الشهر", "الماضي", "ريال", "ر.س", "دين",
             "قبض", "صرف", "مصروف", "إيراد", "تحويل", "أكبر", "أقل", "أصغر", "أكثر",
             "بين", "سداد", "دفعة", "مبيعات", "بيع", "مشتريات", "شراء", "توريد",
+            "رصيد", "افتتاحي", "سند", "زبون", "عميل", "مورد",
             "مرجع", "المرجع", "رقم", "in", "from", "to", "with", "today", "yesterday",
             "this", "week", "month", "last", "receipt", "payment", "expense", "income",
-            "transfer", "sale", "purchase", "ref", "reference", "no", "number", "credit", "debt"
+            "transfer", "sale", "purchase", "ref", "reference", "no", "number", "credit", "debt", "opening", "balance"
         )
         val refLower = referenceQuery?.lowercase()
         val tokens = normalized.split(Regex("[\\s,،]+")).filter { token ->

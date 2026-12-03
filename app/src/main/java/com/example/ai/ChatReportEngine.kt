@@ -219,6 +219,19 @@ object ChatReportEngine {
                 currencySymbol = defaultCurrencySymbol,
                 isEnglish = isEnglish
             )
+
+            ChatReportKind.SMART_ANALYTICS -> InventoryAndTradeReportBuilder.buildSmartAnalyticsReport(
+                intent = hydratedIntent,
+                rawInput = rawInput,
+                dateRange = dateRange,
+                repository = repository,
+                parties = parties,
+                boxes = boxes,
+                products = products,
+                warehouses = warehouses,
+                currencySymbol = defaultCurrencySymbol,
+                isEnglish = isEnglish
+            )
         }
 
         val actionType = if (result.payload != null) {
@@ -260,6 +273,10 @@ object ChatReportEngine {
         val resolvedHasRefOnly = intent.hasReferenceOnly || ReferenceNumberUtils.hasReferenceOnlyKeyword(lower)
         val resolvedSortBy = intent.sortBy?.takeIf { it.isNotBlank() }
             ?: ReferenceNumberUtils.detectReferenceSortOrder(lower)
+        val resolvedInvoiceNumberFilter = intent.invoiceNumberFilter?.takeIf { it.isNotBlank() }
+            ?: AccountingTaxonomy.extractInvoiceNumbers(rawInput)
+        val resolvedTradeDirectionFilter = intent.tradeDirectionFilter?.takeIf { it.isNotBlank() }
+            ?: AccountingTaxonomy.detectTradeDirection(rawInput)
         return intent.copy(
             partyName = resolvedParty,
             cashBoxName = resolvedBox,
@@ -268,7 +285,9 @@ object ChatReportEngine {
             productItems = resolvedProducts,
             referenceFilter = resolvedRefFilter,
             hasReferenceOnly = resolvedHasRefOnly,
-            sortBy = resolvedSortBy
+            sortBy = resolvedSortBy,
+            invoiceNumberFilter = resolvedInvoiceNumberFilter,
+            tradeDirectionFilter = resolvedTradeDirectionFilter
         )
     }
 
@@ -335,25 +354,34 @@ object ChatReportEngine {
             "INVENTORY", "INVENTORY_VALUATION" -> return ChatReportKind.INVENTORY_VALUATION
             "VOUCHERS", "VOUCHERS_REPORT" -> return ChatReportKind.VOUCHERS_REPORT
             "CUSTOM_LEDGER" -> return ChatReportKind.CUSTOM_LEDGER
+            "SMART_ANALYTICS", "SMART", "ANALYTICS" -> return ChatReportKind.SMART_ANALYTICS
         }
+
+        if (AccountingTaxonomy.isSmartAnalyticsQuery(lower)) {
+            return ChatReportKind.SMART_ANALYTICS
+        }
+
+        val mentionsInvoicesOrTrade = lower.contains("مبيعات") || lower.contains("مشتريات") ||
+            lower.contains("فواتير") || lower.contains("فاتورة") ||
+            lower.contains("توريدات") || lower.contains("توريد") ||
+            lower.contains("sales") || lower.contains("purchases") || lower.contains("invoice") ||
+            !intent.invoiceNumberFilter.isNullOrBlank()
+        val isPureInvoiceQuery = AccountingTaxonomy.isExplicitInvoiceQuery(lower) || !intent.invoiceNumberFilter.isNullOrBlank()
 
         val extractedVoucherNum = intent.voucherNumberFilter ?: LocalAccountingNLP.extractVoucherNumber(rawInput)
         val explicitVoucherWords = lower.contains("سندات") || lower.contains("السندات") ||
             lower.contains("سند قبض") || lower.contains("سند صرف") || lower.contains("سند تحويل") ||
             lower.contains("سند تسوية") || lower.contains("سند قيد") ||
+            lower.contains("سند رصيد افتتاحي") || lower.contains("سندات الرصيد الافتتاحي") ||
             lower.contains("إيصالات") || lower.contains("ايصالات") ||
             lower.contains("مقبوضات") || lower.contains("مدفوعات") ||
             lower.contains("دفتر اليومية") || lower.contains("قيود اليومية") ||
             lower.contains("voucher") || lower.contains("vouchers") ||
             lower.contains("receipt voucher") || lower.contains("payment voucher") ||
             lower.contains("receipts") || lower.contains("payments")
-        if (extractedVoucherNum != null || intent.targetTxTypes.isNotEmpty() || explicitVoucherWords) {
+        if (!isPureInvoiceQuery && (extractedVoucherNum != null || intent.targetTxTypes.isNotEmpty() || explicitVoucherWords)) {
             return ChatReportKind.VOUCHERS_REPORT
         }
-
-        val mentionsInvoicesOrTrade = lower.contains("مبيعات") || lower.contains("مشتريات") ||
-            lower.contains("فواتير") || lower.contains("فاتورة") ||
-            lower.contains("sales") || lower.contains("purchases") || lower.contains("invoice")
 
         if (intent.referenceFilter != null || intent.hasReferenceOnly ||
             intent.sortBy?.startsWith("REFERENCE", ignoreCase = true) == true
@@ -364,17 +392,28 @@ object ChatReportEngine {
 
         val mentionsPartyRoleOrName = !intent.partyName.isNullOrBlank() ||
             findMatchingParty(rawInput, parties) != null ||
-            lower.contains("عميل") || lower.contains("عملاء") || lower.contains("مورد") || lower.contains("موردين") ||
+            lower.contains("عميل") || lower.contains("عملاء") || lower.contains("زبون") || lower.contains("الزبون") ||
+            lower.contains("مورد") || lower.contains("موردين") ||
             lower.contains("customer") || lower.contains("supplier")
         val mentionsProduct = intent.productItems.isNotEmpty() ||
             products.any { lower.contains(it.name.lowercase()) } ||
             lower.contains("الأصناف") || lower.contains("الاصناف") || lower.contains("أصناف") ||
             lower.contains("اصناف") || lower.contains("المنتجات") || lower.contains("منتجات") ||
-            lower.contains("product") || lower.contains("products")
+            lower.contains("صنف") || lower.contains("product") || lower.contains("products")
         val mentionsTradeMovement = lower.contains("حركة") || lower.contains("حركات") ||
             lower.contains("توريد") || lower.contains("مسحوبات") || lower.contains("اشترى") ||
             lower.contains("باع") || lower.contains("مع المورد") || lower.contains("مع العميل") ||
+            lower.contains("مع العملاء") || lower.contains("مع الموردين") ||
             lower.contains("movement") || lower.contains("trade")
+
+        val isSpecificSalesOrPurchaseInvoiceQuery = !intent.invoiceNumberFilter.isNullOrBlank() ||
+            (mentionsInvoicesOrTrade && !lower.contains("حركة") && !lower.contains("حركات") &&
+                !lower.contains("مع العميل") && !lower.contains("مع العملاء") &&
+                !lower.contains("مع المورد") && !lower.contains("مع الموردين"))
+
+        if (isSpecificSalesOrPurchaseInvoiceQuery) {
+            return ChatReportKind.SALES_PURCHASES_DETAILED
+        }
 
         if (mentionsProduct && mentionsPartyRoleOrName && (mentionsTradeMovement || !lower.contains("جرد"))) {
             return ChatReportKind.PRODUCT_PARTY_MOVEMENTS
@@ -383,7 +422,9 @@ object ChatReportEngine {
         if (lower.contains("حركة المخزون") || lower.contains("حركة المخازن") || lower.contains("حركة المستودع") ||
             lower.contains("حركات المخزون") || lower.contains("حركات المخازن") || lower.contains("تحويلات المخازن") ||
             lower.contains("صرف وإضافة") || lower.contains("حركة الصنف") || lower.contains("حركة صنف") ||
-            lower.contains("حركة المنتج") || lower.contains("inventory movement") || lower.contains("stock movement")
+            lower.contains("حركة المنتج") || lower.contains("inventory movement") || lower.contains("stock movement") ||
+            lower.contains("item movement") || lower.contains("product movement") || lower.contains("stock card") ||
+            (lower.contains("حركة") && products.any { lower.contains(it.name.lowercase()) })
         ) {
             return ChatReportKind.INVENTORY_MOVEMENTS
         }
@@ -2414,6 +2455,12 @@ object ChatReportEngine {
                 ?: boxes.firstOrNull { it.name.contains(query, ignoreCase = true) }
         }
 
+        val effectiveVoucherTypes: Set<TransactionType> = if (requestedTypes.isNotEmpty()) {
+            requestedTypes.toSet()
+        } else {
+            AccountingTaxonomy.voucherTxTypes
+        }
+
         val filtered = if (voucherIdFilter != null) {
             allTx.filter { it.id == voucherIdFilter }
         } else {
@@ -2427,7 +2474,7 @@ object ChatReportEngine {
                 minAmount = intent.minAmount,
                 maxAmount = intent.maxAmount,
                 txType = intent.transactionType,
-                txTypes = requestedTypes.takeIf { it.isNotEmpty() }?.toSet(),
+                txTypes = effectiveVoucherTypes,
                 searchKeyword = intent.searchKeyword,
                 partyMap = partyMap,
                 boxMap = boxMap,
@@ -2436,9 +2483,11 @@ object ChatReportEngine {
             )
         }
 
-        val receiptsVouchers = filtered.filter { isCashInflow(it.type) }
-        val paymentsVouchers = filtered.filter { isCashOutflow(it.type) }
-        val creditAndOtherVouchers = filtered.filter { !isCashInflow(it.type) && !isCashOutflow(it.type) }
+        val receiptsVouchers = filtered.filter { AccountingTaxonomy.isVoucherReceiptType(it.type) }
+        val paymentsVouchers = filtered.filter { AccountingTaxonomy.isVoucherPaymentType(it.type) }
+        val creditAndOtherVouchers = filtered.filter {
+            !AccountingTaxonomy.isVoucherReceiptType(it.type) && !AccountingTaxonomy.isVoucherPaymentType(it.type)
+        }
 
         val receiptsTotal = receiptsVouchers.sumOf { it.amount }
         val paymentsTotal = paymentsVouchers.sumOf { it.amount }
@@ -2473,24 +2522,24 @@ object ChatReportEngine {
             val txCurr = tx.currency.ifBlank { currencySymbol }
             val effectLabel = if (isEnglish) {
                 when {
-                    isCashInflow(tx.type) -> "Receipt (+)"
-                    isCashOutflow(tx.type) -> "Payment (-)"
+                    AccountingTaxonomy.isVoucherReceiptType(tx.type) -> "Receipt (+)"
+                    AccountingTaxonomy.isVoucherPaymentType(tx.type) -> "Payment (-)"
                     tx.type == TransactionType.TRANSFER -> "Box Transfer"
                     tx.type == TransactionType.SETTLEMENT -> "Settlement"
-                    else -> "Credit Entry"
+                    else -> "Opening / Credit"
                 }
             } else {
                 when {
-                    isCashInflow(tx.type) -> "قبض/وارد (+)"
-                    isCashOutflow(tx.type) -> "صرف/دفع (-)"
+                    AccountingTaxonomy.isVoucherReceiptType(tx.type) -> "قبض/وارد (+)"
+                    AccountingTaxonomy.isVoucherPaymentType(tx.type) -> "صرف/دفع (-)"
                     tx.type == TransactionType.TRANSFER -> "تحويل بين صناديق"
                     tx.type == TransactionType.SETTLEMENT -> "تسوية رصيد"
-                    else -> "قيد ذمم آجل"
+                    else -> "رصيد افتتاحي / قيد"
                 }
             }
             val tone = when {
-                isCashInflow(tx.type) -> ReportMetricTone.INCOME
-                isCashOutflow(tx.type) -> ReportMetricTone.EXPENSE
+                AccountingTaxonomy.isVoucherReceiptType(tx.type) -> ReportMetricTone.INCOME
+                AccountingTaxonomy.isVoucherPaymentType(tx.type) -> ReportMetricTone.EXPENSE
                 tx.type == TransactionType.TRANSFER || tx.type == TransactionType.SETTLEMENT -> ReportMetricTone.INFO
                 else -> ReportMetricTone.WARNING
             }
@@ -2572,6 +2621,19 @@ object ChatReportEngine {
                     else "مرتب طبيعياً حسب رقم المرجع الورقي (${if (sortBy.equals("REFERENCE_ASC", true)) "تصاعدياً" else "تنازلياً"})."
                 )
             }
+            if (requestedTypes.isEmpty()) {
+                val excludedInvoiceTxCount = allTx.count { tx ->
+                    (tx.type == TransactionType.PRODUCT_SALE || tx.type == TransactionType.PRODUCT_PURCHASE) &&
+                        (dateRange.startMillis == null || tx.timestamp >= dateRange.startMillis) &&
+                        (dateRange.endMillis == null || tx.timestamp <= dateRange.endMillis)
+                }
+                if (excludedInvoiceTxCount > 0) {
+                    highlights.add(
+                        if (isEnglish) "Merchandise invoices ($excludedInvoiceTxCount entries) are strictly separated into the Sales & Purchases report."
+                        else "تم عزل فواتير البضاعة ($excludedInvoiceTxCount قيد بيع/شراء) عن سجل السندات وإفرادها في تقرير المبيعات والمشتريات."
+                    )
+                }
+            }
             if (filtered.isEmpty()) {
                 highlights.add(
                     if (isEnglish) "ℹ️ No vouchers match the selected filters."
@@ -2588,7 +2650,7 @@ object ChatReportEngine {
                 requestedTypes.isNotEmpty() && requestedTypes.all { it == TransactionType.SUPPLIER_PAYMENT || it == TransactionType.EXPENSE } -> "Payment & Expense Vouchers Report"
                 requestedTypes == listOf(TransactionType.TRANSFER) -> "Cash Transfer Vouchers Report"
                 requestedTypes == listOf(TransactionType.SETTLEMENT) -> "Settlement Vouchers Report"
-                requestedTypes.isNotEmpty() && requestedTypes.all { it == TransactionType.CUSTOMER_NEW_DEBIT || it == TransactionType.SUPPLIER_NEW_CREDIT } -> "Credit & Journal Vouchers Report"
+                requestedTypes.isNotEmpty() && requestedTypes.all { it == TransactionType.CUSTOMER_NEW_DEBIT || it == TransactionType.SUPPLIER_NEW_CREDIT } -> "Opening Balance & Credit Vouchers Report"
                 else -> "Detailed Vouchers & Receipts Register"
             }
         } else {
@@ -2599,7 +2661,7 @@ object ChatReportEngine {
                 requestedTypes.isNotEmpty() && requestedTypes.all { it == TransactionType.SUPPLIER_PAYMENT || it == TransactionType.EXPENSE } -> "تقرير سندات الصرف والمدفوعات"
                 requestedTypes == listOf(TransactionType.TRANSFER) -> "تقرير سندات التحويل بين الصناديق"
                 requestedTypes == listOf(TransactionType.SETTLEMENT) -> "تقرير سندات التسويات"
-                requestedTypes.isNotEmpty() && requestedTypes.all { it == TransactionType.CUSTOMER_NEW_DEBIT || it == TransactionType.SUPPLIER_NEW_CREDIT } -> "تقرير سندات القيد والذمم الآجلة"
+                requestedTypes.isNotEmpty() && requestedTypes.all { it == TransactionType.CUSTOMER_NEW_DEBIT || it == TransactionType.SUPPLIER_NEW_CREDIT } -> "تقرير سندات الرصيد الافتتاحي والقيد الآجل"
                 else -> "تقرير وسجل السندات التفصيلي"
             }
         } + (matchedParty?.let { " — [${it.name}]" } ?: "") + (matchedBox?.let { " — [${it.name}]" } ?: "")
@@ -2664,8 +2726,8 @@ object ChatReportEngine {
                 val sum = list.sumOf { it.amount }
                 ChatReportVisualSeriesPoint(
                     label = type.displayTitle(isEnglish),
-                    primaryValue = if (isCashInflow(type)) sum else 0.0,
-                    secondaryValue = if (isCashOutflow(type)) sum else sum,
+                    primaryValue = if (AccountingTaxonomy.isVoucherReceiptType(type)) sum else 0.0,
+                    secondaryValue = if (AccountingTaxonomy.isVoucherReceiptType(type)) 0.0 else sum,
                     category = if (isEnglish) "Voucher Types" else "أنواع السندات"
                 )
             }
