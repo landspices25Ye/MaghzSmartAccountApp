@@ -1,4 +1,7 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 
 plugins {
   alias(libs.plugins.android.application)
@@ -13,11 +16,42 @@ android {
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
+    val ciTagVersion = System.getenv("GITHUB_REF_NAME")
+      ?.takeIf { System.getenv("GITHUB_REF_TYPE") == "tag" }
+      ?.trim()
+      ?.removePrefix("v")
+      ?.removePrefix("V")
+      ?.takeIf { it.isNotBlank() }
+
+    val resolvedVersionName = providers.gradleProperty("appVersionName").orNull
+      ?.trim()
+      ?.takeIf { it.isNotBlank() }
+      ?: ciTagVersion
+      ?: "1.0"
+
+    val resolvedVersionCode = providers.gradleProperty("appVersionCode").orNull
+      ?.trim()
+      ?.toIntOrNull()
+      ?: System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+      ?: 1
+
+    val nowUtc = ZonedDateTime.now(ZoneOffset.UTC)
+    val resolvedBuildDate = providers.gradleProperty("appBuildDate").orNull
+      ?.trim()
+      ?.takeIf { it.isNotBlank() }
+      ?: System.getenv("BUILD_DATE")?.trim()?.takeIf { it.isNotBlank() }
+      ?: nowUtc.format(DateTimeFormatter.ofPattern("yyyy-MM-dd"))
+
+    val resolvedBuildTimestamp = nowUtc.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm 'UTC'"))
+
     applicationId = "com.aistudio.smartaccountant.xqkpmz"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = resolvedVersionCode
+    versionName = resolvedVersionName
+
+    buildConfigField("String", "BUILD_DATE", "\"$resolvedBuildDate\"")
+    buildConfigField("String", "BUILD_TIMESTAMP", "\"$resolvedBuildTimestamp\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

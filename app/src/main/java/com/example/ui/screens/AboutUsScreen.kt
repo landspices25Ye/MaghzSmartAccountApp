@@ -16,6 +16,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -35,14 +37,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Inventory2
@@ -56,6 +62,7 @@ import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -63,14 +70,17 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -153,9 +163,11 @@ fun AboutUsScreen(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     var updateState by remember { mutableStateOf<UpdateCheckState>(UpdateCheckState.Idle) }
+    var showMessageComposerDialog by remember { mutableStateOf(false) }
 
     val versionName = BuildConfig.VERSION_NAME
     val versionCode = BuildConfig.VERSION_CODE
+    val buildDate = BuildConfig.BUILD_DATE
 
     BackHandler(onBack = onBack)
 
@@ -190,7 +202,7 @@ fun AboutUsScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = if (isEnglish) "Mohaseb AI • v$versionName" else "محاسب AI • الإصدار $versionName",
+                                text = if (isEnglish) "Mohaseb AI • v$versionName • $buildDate" else "محاسب AI • الإصدار $versionName • $buildDate",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -198,7 +210,7 @@ fun AboutUsScreen(
                     },
                     actions = {
                         IconButton(
-                            onClick = { shareAppInvite(context, isEnglish, versionName) },
+                            onClick = { shareAppInvite(context, isEnglish, versionName, buildDate) },
                             modifier = Modifier.testTag("about_topbar_share_button")
                         ) {
                             Icon(
@@ -234,7 +246,8 @@ fun AboutUsScreen(
                         AboutHeroAppCard(
                             isEnglish = isEnglish,
                             versionName = versionName,
-                            versionCode = versionCode
+                            versionCode = versionCode,
+                            buildDate = buildDate
                         )
                     }
 
@@ -253,10 +266,11 @@ fun AboutUsScreen(
                         DeveloperLinksCard(
                             isEnglish = isEnglish,
                             onOpenWhatsApp = {
-                                openExternalUrl(
+                                openWhatsAppMessaging(
                                     context = context,
-                                    url = AboutDeveloperConfig.WHATSAPP_URL,
-                                    isEnglish = isEnglish
+                                    isEnglish = isEnglish,
+                                    versionName = versionName,
+                                    buildDate = buildDate
                                 )
                             },
                             onCopyWhatsApp = {
@@ -268,7 +282,12 @@ fun AboutUsScreen(
                                 )
                             },
                             onSendEmail = {
-                                openEmailIntent(context = context, isEnglish = isEnglish)
+                                openEmailIntent(
+                                    context = context,
+                                    isEnglish = isEnglish,
+                                    versionName = versionName,
+                                    buildDate = buildDate
+                                )
                             },
                             onCopyEmail = {
                                 copyToClipboard(
@@ -277,6 +296,9 @@ fun AboutUsScreen(
                                     text = AboutDeveloperConfig.EMAIL,
                                     toastMsg = if (isEnglish) "Email address copied" else "تم نسخ البريد الإلكتروني"
                                 )
+                            },
+                            onOpenMessageComposer = {
+                                showMessageComposerDialog = true
                             },
                             onOpenGitHub = {
                                 openExternalUrl(
@@ -317,6 +339,7 @@ fun AboutUsScreen(
                             isEnglish = isEnglish,
                             versionName = versionName,
                             versionCode = versionCode,
+                            buildDate = buildDate,
                             updateState = updateState,
                             onCheckForUpdates = {
                                 if (updateState !is UpdateCheckState.Checking) {
@@ -337,7 +360,7 @@ fun AboutUsScreen(
                                 )
                             },
                             onShareApp = {
-                                shareAppInvite(context, isEnglish, versionName)
+                                shareAppInvite(context, isEnglish, versionName, buildDate)
                             }
                         )
                     }
@@ -349,22 +372,55 @@ fun AboutUsScreen(
 
                     // 7. Legal & Copyright Footer
                     item(key = "footer") {
-                        AboutFooterSection(isEnglish = isEnglish, versionName = versionName)
+                        AboutFooterSection(
+                            isEnglish = isEnglish,
+                            versionName = versionName,
+                            buildDate = buildDate
+                        )
                     }
                 }
             }
         }
+
+        if (showMessageComposerDialog) {
+            QuickDeveloperMessageDialog(
+                isEnglish = isEnglish,
+                versionName = versionName,
+                buildDate = buildDate,
+                onDismiss = { showMessageComposerDialog = false },
+                onSendViaWhatsApp = { customMessage ->
+                    showMessageComposerDialog = false
+                    openWhatsAppMessaging(
+                        context = context,
+                        isEnglish = isEnglish,
+                        versionName = versionName,
+                        buildDate = buildDate,
+                        customMessage = customMessage
+                    )
+                },
+                onSendViaEmail = { customMessage ->
+                    showMessageComposerDialog = false
+                    openEmailIntent(
+                        context = context,
+                        isEnglish = isEnglish,
+                        versionName = versionName,
+                        buildDate = buildDate,
+                        customMessage = customMessage
+                    )
+                }
+            )
+        }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AboutHeroAppCard(
     isEnglish: Boolean,
     versionName: String,
-    versionCode: Int
+    versionCode: Int,
+    buildDate: String
 ) {
-    val primary = MaterialTheme.colorScheme.primary
-    val secondary = MaterialTheme.colorScheme.secondary
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -434,18 +490,24 @@ private fun AboutHeroAppCard(
                 }
             }
 
-            Row(
+            FlowRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 AboutStatusBadge(
                     icon = Icons.Default.Verified,
                     text = if (isEnglish) "v$versionName (Build $versionCode)" else "الإصدار $versionName (بناء $versionCode)",
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                AboutStatusBadge(
+                    icon = Icons.Default.CalendarToday,
+                    text = if (isEnglish) "Date: $buildDate" else "تاريخ الإصدار: $buildDate",
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer
                 )
                 AboutStatusBadge(
                     icon = Icons.Default.CheckCircle,
@@ -690,6 +752,7 @@ private fun DeveloperLinksCard(
     onCopyWhatsApp: () -> Unit,
     onSendEmail: () -> Unit,
     onCopyEmail: () -> Unit,
+    onOpenMessageComposer: () -> Unit,
     onOpenGitHub: () -> Unit,
     onCopyGitHub: () -> Unit,
     onOpenWebsite: () -> Unit,
@@ -714,6 +777,86 @@ private fun DeveloperLinksCard(
                 title = if (isEnglish) "Developer Contact & Official Links" else "التواصل والروابط الرسمية",
                 tint = MaterialTheme.colorScheme.secondary
             )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = onOpenWhatsApp,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("about_whatsapp_message_button"),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MoneyIncomeGreen,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Chat,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (isEnglish) "WhatsApp" else "مراسلة واتساب",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                FilledTonalButton(
+                    onClick = onSendEmail,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("about_email_message_button"),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MoneyDebtBlue.copy(alpha = 0.14f),
+                        contentColor = MoneyDebtBlue
+                    )
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Email,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (isEnglish) "Send Email" else "مراسلة إيميل",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            OutlinedButton(
+                onClick = onOpenMessageComposer,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(46.dp)
+                    .testTag("about_compose_message_button"),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Edit,
+                    contentDescription = null,
+                    modifier = Modifier.size(17.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (isEnglish) "Write Custom Message (WhatsApp / Email)" else "كتابة رسالة مخصصة للمطور (واتساب / إيميل)",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
             AboutLinkActionRow(
                 icon = Icons.Default.Phone,
@@ -853,6 +996,7 @@ private fun VersionUpdateDownloadCard(
     isEnglish: Boolean,
     versionName: String,
     versionCode: Int,
+    buildDate: String,
     updateState: UpdateCheckState,
     onCheckForUpdates: () -> Unit,
     onOpenDownloadPage: (String) -> Unit,
@@ -890,7 +1034,10 @@ private fun VersionUpdateDownloadCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
                         Text(
                             text = if (isEnglish) "Installed Version" else "الإصدار المثبت حالياً",
                             style = MaterialTheme.typography.labelMedium,
@@ -903,23 +1050,44 @@ private fun VersionUpdateDownloadCard(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
+                            text = if (isEnglish) {
+                                "Release Date: $buildDate"
+                            } else {
+                                "تاريخ الإصدار: $buildDate"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
                             text = "Android ${Build.VERSION.RELEASE} • ${BuildConfig.APPLICATION_ID}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
 
+                    Spacer(modifier = Modifier.width(8.dp))
+
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.primaryContainer
                     ) {
-                        Text(
-                            text = "v$versionName",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                        )
+                        ) {
+                            Text(
+                                text = "v$versionName",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Text(
+                                text = buildDate,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                            )
+                        }
                     }
                 }
             }
@@ -1215,7 +1383,8 @@ private fun ReleaseAndPrivacyCard(
 @Composable
 private fun AboutFooterSection(
     isEnglish: Boolean,
-    versionName: String
+    versionName: String,
+    buildDate: String
 ) {
     Column(
         modifier = Modifier
@@ -1226,9 +1395,9 @@ private fun AboutFooterSection(
     ) {
         Text(
             text = if (isEnglish) {
-                "Mohaseb AI v$versionName • Developed by ${AboutDeveloperConfig.DEVELOPER_NAME_EN}"
+                "Mohaseb AI v$versionName ($buildDate) • Developed by ${AboutDeveloperConfig.DEVELOPER_NAME_EN}"
             } else {
-                "محاسب AI الإصدار $versionName • تطوير ${AboutDeveloperConfig.DEVELOPER_NAME_AR}"
+                "محاسب AI الإصدار $versionName ($buildDate) • تطوير ${AboutDeveloperConfig.DEVELOPER_NAME_AR}"
             },
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
@@ -1242,6 +1411,123 @@ private fun AboutFooterSection(
             textAlign = TextAlign.Center
         )
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun QuickDeveloperMessageDialog(
+    isEnglish: Boolean,
+    versionName: String,
+    buildDate: String,
+    onDismiss: () -> Unit,
+    onSendViaWhatsApp: (String) -> Unit,
+    onSendViaEmail: (String) -> Unit
+) {
+    var messageText by remember { mutableStateOf("") }
+    val quickTopics = remember(isEnglish) {
+        if (isEnglish) {
+            listOf(
+                "Support / Question",
+                "Feature Request",
+                "Issue Report"
+            )
+        } else {
+            listOf(
+                "استفسار عام",
+                "اقتراح ميزة جديدة",
+                "الإبلاغ عن مشكلة"
+            )
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.Send,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
+            )
+        },
+        title = {
+            Text(
+                text = if (isEnglish) "Message the Developer" else "مراسلة المطور مباشرة",
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = if (isEnglish) {
+                        "Your app version (v$versionName • $buildDate) will be included automatically."
+                    } else {
+                        "سيتم تضمين رقم الإصدار ($versionName • $buildDate) تلقائياً لتسريع الدعم."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    quickTopics.forEach { topic ->
+                        FilterChip(
+                            selected = messageText.startsWith(topic),
+                            onClick = {
+                                messageText = if (messageText.isBlank()) "$topic: " else "$topic\n$messageText"
+                            },
+                            label = { Text(topic, fontSize = 11.sp) }
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = messageText,
+                    onValueChange = { messageText = it },
+                    label = {
+                        Text(if (isEnglish) "Write your message..." else "اكتب رسالتك هنا...")
+                    },
+                    minLines = 3,
+                    maxLines = 6,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("about_compose_message_input")
+                )
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { onSendViaWhatsApp(messageText) },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MoneyIncomeGreen,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier.testTag("about_dialog_send_whatsapp")
+                ) {
+                    Icon(Icons.Default.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(if (isEnglish) "WhatsApp" else "واتساب")
+                }
+
+                FilledTonalButton(
+                    onClick = { onSendViaEmail(messageText) },
+                    modifier = Modifier.testTag("about_dialog_send_email")
+                ) {
+                    Icon(Icons.Default.Email, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(if (isEnglish) "Email" else "إيميل")
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(if (isEnglish) "Cancel" else "إلغاء")
+            }
+        }
+    )
 }
 
 @Composable
@@ -1364,16 +1650,132 @@ private fun openExternalUrl(context: Context, url: String, isEnglish: Boolean) {
     }
 }
 
-private fun openEmailIntent(context: Context, isEnglish: Boolean) {
-    val subject = Uri.encode(
-        if (isEnglish) "Mohaseb AI Support / Inquiry" else "تواصل بخصوص تطبيق محاسب AI"
-    )
-    val uri = Uri.parse("mailto:${AboutDeveloperConfig.EMAIL}?subject=$subject")
+private fun buildDeveloperSupportBody(
+    isEnglish: Boolean,
+    versionName: String,
+    buildDate: String,
+    customMessage: String?
+): String {
+    val cleanMsg = customMessage?.trim().orEmpty()
+    return if (isEnglish) {
+        buildString {
+            appendLine("Hello ${AboutDeveloperConfig.DEVELOPER_NAME_EN},")
+            if (cleanMsg.isNotBlank()) {
+                appendLine(cleanMsg)
+            } else {
+                appendLine("I am contacting you regarding the Mohaseb AI app.")
+            }
+            appendLine()
+            append("App: Mohaseb AI v$versionName ($buildDate) • Android ${Build.VERSION.RELEASE}")
+        }
+    } else {
+        buildString {
+            appendLine("السلام عليكم ${AboutDeveloperConfig.DEVELOPER_NAME_AR}،")
+            if (cleanMsg.isNotBlank()) {
+                appendLine(cleanMsg)
+            } else {
+                appendLine("أتواصل معك بخصوص تطبيق محاسب AI.")
+            }
+            appendLine()
+            append("التطبيق: محاسب AI الإصدار $versionName ($buildDate) • أندرويد ${Build.VERSION.RELEASE}")
+        }
+    }
+}
+
+private fun openWhatsAppMessaging(
+    context: Context,
+    isEnglish: Boolean,
+    versionName: String,
+    buildDate: String,
+    customMessage: String? = null
+) {
+    val body = buildDeveloperSupportBody(isEnglish, versionName, buildDate, customMessage)
+    val encodedText = Uri.encode(body)
+    val whatsappUri = Uri.parse("whatsapp://send?phone=${AboutDeveloperConfig.WHATSAPP_RAW}&text=$encodedText")
+    val waMeUri = Uri.parse("${AboutDeveloperConfig.WHATSAPP_URL}?text=$encodedText")
+
     try {
-        val intent = Intent(Intent.ACTION_SENDTO, uri).apply {
+        val directIntent = Intent(Intent.ACTION_VIEW, whatsappUri).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        context.startActivity(intent)
+        context.startActivity(directIntent)
+    } catch (_: Exception) {
+        try {
+            val webIntent = Intent(Intent.ACTION_VIEW, waMeUri).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(webIntent)
+        } catch (_: Exception) {
+            copyToClipboard(
+                context = context,
+                label = "WhatsApp",
+                text = AboutDeveloperConfig.WHATSAPP_DISPLAY,
+                toastMsg = if (isEnglish) {
+                    "WhatsApp is unavailable; number copied"
+                } else {
+                    "تعذر فتح واتساب؛ تم نسخ الرقم للمراسلة"
+                }
+            )
+        }
+    }
+}
+
+private fun openEmailIntent(
+    context: Context,
+    isEnglish: Boolean,
+    versionName: String,
+    buildDate: String,
+    customMessage: String? = null
+) {
+    val subject = if (isEnglish) {
+        "Mohaseb AI Support / Inquiry (v$versionName)"
+    } else {
+        "تواصل بخصوص تطبيق محاسب AI (الإصدار $versionName)"
+    }
+    val body = buildDeveloperSupportBody(isEnglish, versionName, buildDate, customMessage)
+
+    val sendToIntent = Intent(Intent.ACTION_SENDTO).apply {
+        data = Uri.parse("mailto:")
+        putExtra(Intent.EXTRA_EMAIL, arrayOf(AboutDeveloperConfig.EMAIL))
+        putExtra(Intent.EXTRA_SUBJECT, subject)
+        putExtra(Intent.EXTRA_TEXT, body)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
+    try {
+        context.startActivity(sendToIntent)
+        return
+    } catch (_: Exception) {
+        // Fallback to ACTION_SEND chooser or mailto URL
+    }
+
+    try {
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "message/rfc822"
+            putExtra(Intent.EXTRA_EMAIL, arrayOf(AboutDeveloperConfig.EMAIL))
+            putExtra(Intent.EXTRA_SUBJECT, subject)
+            putExtra(Intent.EXTRA_TEXT, body)
+        }
+        val chooser = Intent.createChooser(
+            sendIntent,
+            if (isEnglish) "Send Email via" else "إرسال البريد عبر"
+        ).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(chooser)
+        return
+    } catch (_: Exception) {
+        // Fallback to direct mailto URI
+    }
+
+    try {
+        val mailtoUri = Uri.parse(
+            "mailto:${AboutDeveloperConfig.EMAIL}?subject=${Uri.encode(subject)}&body=${Uri.encode(body)}"
+        )
+        val viewIntent = Intent(Intent.ACTION_VIEW, mailtoUri).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(viewIntent)
     } catch (_: Exception) {
         copyToClipboard(
             context = context,
@@ -1384,14 +1786,19 @@ private fun openEmailIntent(context: Context, isEnglish: Boolean) {
     }
 }
 
-private fun shareAppInvite(context: Context, isEnglish: Boolean, versionName: String) {
+private fun shareAppInvite(
+    context: Context,
+    isEnglish: Boolean,
+    versionName: String,
+    buildDate: String
+) {
     val text = if (isEnglish) {
-        "Mohaseb AI (v$versionName) — AI Accounting, Invoices & Inventory Management.\n" +
+        "Mohaseb AI (v$versionName • $buildDate) — AI Accounting, Invoices & Inventory Management.\n" +
             "Developer: ${AboutDeveloperConfig.DEVELOPER_NAME_EN}\n" +
             "Download & Releases: ${AboutDeveloperConfig.LATEST_RELEASE_DOWNLOAD_URL}\n" +
             "GitHub: ${AboutDeveloperConfig.GITHUB_URL}"
     } else {
-        "تطبيق محاسب AI (الإصدار $versionName) — منظومة المحاسبة الذكية وإدارة المبيعات والمخازن.\n" +
+        "تطبيق محاسب AI (الإصدار $versionName • $buildDate) — منظومة المحاسبة الذكية وإدارة المبيعات والمخازن.\n" +
             "تطوير: ${AboutDeveloperConfig.DEVELOPER_NAME_AR}\n" +
             "رابط التنزيل والتحديثات: ${AboutDeveloperConfig.LATEST_RELEASE_DOWNLOAD_URL}\n" +
             "GitHub: ${AboutDeveloperConfig.GITHUB_URL}"
