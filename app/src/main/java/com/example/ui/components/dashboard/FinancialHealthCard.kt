@@ -14,10 +14,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -31,7 +29,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -41,7 +38,6 @@ import com.example.localization.LocalIsEnglish
 import com.example.ui.theme.MoneyExpenseRed
 import com.example.ui.theme.MoneyGold
 import com.example.ui.theme.MoneyIncomeGreen
-import com.example.ui.theme.PrimaryGreen
 import com.example.ui.viewmodel.FinancialHealth
 
 @Composable
@@ -51,8 +47,8 @@ fun FinancialHealthCard(
 ) {
     val isEnglish = LocalIsEnglish.current
     val animatedProgress by animateFloatAsState(
-        targetValue = financialHealth.score / 100f,
-        animationSpec = tween(durationMillis = 800),
+        targetValue = (financialHealth.score / 100f).coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 750),
         label = "financial_health_progress"
     )
 
@@ -66,10 +62,10 @@ fun FinancialHealthCard(
         modifier = modifier
             .fillMaxWidth()
             .testTag("dashboard_financial_health_card"),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(
             modifier = Modifier
@@ -82,12 +78,12 @@ fun FinancialHealthCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                     Box(
                         modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(healthColor.copy(alpha = 0.15f)),
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(healthColor.copy(alpha = 0.12f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -114,45 +110,43 @@ fun FinancialHealthCard(
                 }
 
                 Surface(
-                    color = healthColor.copy(alpha = 0.15f),
-                    shape = RoundedCornerShape(12.dp)
+                    color = healthColor.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(20.dp)
                 ) {
                     Text(
-                        text = "${financialHealth.score}% - ${financialHealth.status}",
+                        text = "${financialHealth.score}% • ${financialHealth.status}",
                         color = healthColor,
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 12.sp,
+                        fontSize = 11.5.sp,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                     )
                 }
             }
 
-            // Progress Bar
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 LinearProgressIndicator(
                     progress = { animatedProgress },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(10.dp)
-                        .clip(RoundedCornerShape(5.dp)),
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(6.dp)),
                     color = healthColor,
-                    trackColor = healthColor.copy(alpha = 0.15f),
+                    trackColor = healthColor.copy(alpha = 0.14f),
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(text = AppStrings.tr(isEnglish, "0% (مخاطر عالية)", "0% (High Risk)"), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(text = AppStrings.tr(isEnglish, "100% (أمان تام)", "100% (Very Safe)"), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(text = AppStrings.tr(isEnglish, "0% مخاطر", "0% Risk"), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(text = AppStrings.tr(isEnglish, "100% أمان تام", "100% Optimal"), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 
-            // Diagnostic note
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Text(
                     text = financialHealth.message,

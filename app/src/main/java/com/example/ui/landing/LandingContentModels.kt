@@ -218,7 +218,7 @@ object LandingContentRepository {
         LandingFaqItem(
             id = "faq_experience",
             question = "هل أحتاج خبرة محاسبية لاستخدام التطبيق؟",
-            answer = "إطلاقاً! صُمم «محاسبي الذكي» بلغة عربية واضحة وبسيطة، بينما يتولى النظام إنشاء القيود المزدوجة ومطابقة الصناديق والمخزون تلقائياً."
+            answer = "إطلاقاً! صُمم «محاسب AI» بلغة عربية واضحة وبسيطة، بينما يتولى النظام إنشاء القيود المزدوجة ومطابقة الصناديق والمخزون تلقائياً."
         ),
         LandingFaqItem(
             id = "faq_offline",
@@ -384,7 +384,7 @@ object LandingContentRepository {
         LandingFaqItem(
             id = "faq_experience",
             question = "Do I need an accounting background to use this app?",
-            answer = "Not at all! Smart Accountant is designed in clear everyday language (Arabic & English) while handling double-entry bookkeeping, cash reconciliation, and stock math automatically."
+            answer = "Not at all! Mohaseb AI is designed in clear everyday language (Arabic & English) while handling double-entry bookkeeping, cash reconciliation, and stock math automatically."
         ),
         LandingFaqItem(
             id = "faq_offline",

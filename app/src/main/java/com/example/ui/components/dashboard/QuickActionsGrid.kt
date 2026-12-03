@@ -12,18 +12,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.CompareArrows
+import androidx.compose.material.icons.automirrored.filled.PlaylistAddCheck
 import androidx.compose.material.icons.automirrored.filled.TrendingDown
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Payments
-import androidx.compose.material.icons.filled.PlaylistAddCheck
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Card
@@ -31,6 +30,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,11 +39,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.TransactionType
 import com.example.localization.AppStrings
 import com.example.localization.LocalIsEnglish
+import com.example.ui.theme.BrandAiIndigo
+import com.example.ui.theme.InfoCyan
 import com.example.ui.theme.MoneyDebtBlue
 import com.example.ui.theme.MoneyExpenseRed
 import com.example.ui.theme.MoneyGold
@@ -91,7 +94,7 @@ fun QuickActionsGrid(
             ActionTile(
                 title = AppStrings.tr(isEnglish, "فاتورة مشتريات", "Purchase Inv."),
                 icon = Icons.Default.LocalShipping,
-                color = Color(0xFF0284C7),
+                color = InfoCyan,
                 onClick = onPurchaseInvoiceClick,
                 tag = "quick_action_purchase_invoice",
                 modifier = Modifier.weight(1f)
@@ -99,7 +102,7 @@ fun QuickActionsGrid(
 
             ActionTile(
                 title = AppStrings.tr(isEnglish, "تحويل مخزني", "Stock Transfer"),
-                icon = Icons.Default.CompareArrows,
+                icon = Icons.AutoMirrored.Filled.CompareArrows,
                 color = PrimaryGreen,
                 onClick = onWarehouseTransferClick,
                 tag = "quick_action_warehouse_transfer",
@@ -187,7 +190,7 @@ fun QuickActionsGrid(
             ActionTile(
                 title = AppStrings.tr(isEnglish, "تدقيق مالي ذكي", "Smart Audit"),
                 icon = Icons.Default.AutoAwesome,
-                color = Color(0xFF6366F1),
+                color = BrandAiIndigo,
                 onClick = onAuditClick,
                 tag = "quick_action_audit",
                 modifier = Modifier.weight(1f)
@@ -195,8 +198,8 @@ fun QuickActionsGrid(
 
             ActionTile(
                 title = AppStrings.tr(isEnglish, "حزمة أوامر ⚡", "Batch Entry ⚡"),
-                icon = Icons.Default.PlaylistAddCheck,
-                color = Color(0xFFF59E0B),
+                icon = Icons.AutoMirrored.Filled.PlaylistAddCheck,
+                color = MoneyGold,
                 onClick = onBatchCommandsClick,
                 tag = "quick_action_batch_commands",
                 modifier = Modifier.weight(1f)
@@ -216,33 +219,34 @@ private fun ActionTile(
 ) {
     Card(
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(18.dp))
             .clickable { onClick() }
             .testTag(tag),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp)
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 12.dp, horizontal = 6.dp),
+                .padding(vertical = 13.dp, horizontal = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
             Box(
                 modifier = Modifier
                     .size(40.dp)
-                    .clip(CircleShape)
-                    .background(color.copy(alpha = 0.14f)),
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(color.copy(alpha = 0.12f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = title,
                     tint = color,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(21.dp)
                 )
             }
 
@@ -250,10 +254,11 @@ private fun ActionTile(
 
             Text(
                 text = title,
-                fontSize = 12.sp,
+                fontSize = 11.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -34,9 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.localization.AppStrings
 import com.example.localization.LocalIsEnglish
-import com.example.ui.theme.MoneyDebtBlue
 import com.example.ui.theme.MoneyGold
-import com.example.ui.theme.PrimaryGreen
 import com.example.ui.viewmodel.CashRunway
 import java.text.DecimalFormat
 
@@ -54,10 +51,10 @@ fun FinancialInsightsCard(
         modifier = modifier
             .fillMaxWidth()
             .testTag("dashboard_financial_insights_card"),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(
             modifier = Modifier
@@ -65,31 +62,30 @@ fun FinancialInsightsCard(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                     Box(
                         modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(MoneyGold.copy(alpha = 0.15f)),
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(MoneyGold.copy(alpha = 0.14f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.HourglassTop,
                             contentDescription = null,
                             tint = MoneyGold,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = AppStrings.tr(isEnglish, "معدل الحرق والمدى الزمني للنقد", "Cash Runway & Burn Rate"),
+                            text = AppStrings.tr(isEnglish, "معدل الحرق والمدى النقدي", "Cash Runway & Burn Rate"),
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp,
                             color = MaterialTheme.colorScheme.onSurface
@@ -103,8 +99,8 @@ fun FinancialInsightsCard(
                 }
 
                 Surface(
-                    color = MoneyGold.copy(alpha = 0.15f),
-                    shape = RoundedCornerShape(12.dp)
+                    color = MoneyGold.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(20.dp)
                 ) {
                     Text(
                         text = if (cashRunway.runwayDays >= 900) {
@@ -114,13 +110,12 @@ fun FinancialInsightsCard(
                         },
                         color = MoneyGold,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
+                        fontSize = 11.5.sp,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                     )
                 }
             }
 
-            // Metrics Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -129,7 +124,7 @@ fun FinancialInsightsCard(
                     modifier = Modifier.weight(1f),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text(
@@ -140,7 +135,7 @@ fun FinancialInsightsCard(
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = "${formatter.format(cashRunway.dailyExpense)} $currencySymbol",
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.ExtraBold,
                             fontSize = 14.sp,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -151,7 +146,7 @@ fun FinancialInsightsCard(
                     modifier = Modifier.weight(1f),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text(
@@ -162,7 +157,7 @@ fun FinancialInsightsCard(
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = "${formatter.format(cashRunway.totalMonthlyExpense)} $currencySymbol",
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.ExtraBold,
                             fontSize = 14.sp,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -170,12 +165,11 @@ fun FinancialInsightsCard(
                 }
             }
 
-            // Smart AI Advisory Tip Box
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                color = PrimaryGreen.copy(alpha = 0.08f),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
                 shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, PrimaryGreen.copy(alpha = 0.25f))
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
             ) {
                 Row(
                     modifier = Modifier.padding(12.dp),
@@ -184,9 +178,9 @@ fun FinancialInsightsCard(
                     Icon(
                         imageVector = Icons.Default.AutoAwesome,
                         contentDescription = null,
-                        tint = PrimaryGreen,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier
-                            .size(20.dp)
+                            .size(19.dp)
                             .padding(top = 2.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))

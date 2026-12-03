@@ -59,12 +59,13 @@ fun AiChatInputBar(
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 3.dp
+        tonalElevation = 0.dp,
+        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 6.dp),
+                .padding(horizontal = 10.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (onToggleQuickPrompts != null) {
@@ -75,8 +76,8 @@ fun AiChatInputBar(
                         .size(40.dp)
                         .clip(CircleShape)
                         .background(
-                            if (showQuickPrompts) PrimaryGreen.copy(alpha = 0.16f)
-                            else MaterialTheme.colorScheme.surfaceContainer
+                            if (showQuickPrompts) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surfaceContainerLow
                         )
                         .testTag("chat_toggle_prompts_button")
                 ) {
@@ -87,7 +88,7 @@ fun AiChatInputBar(
                         } else {
                             AppStrings.tr(isEnglish, "عرض الاقتراحات السريعة", "Show Quick Prompts")
                         },
-                        tint = if (showQuickPrompts) PrimaryGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = if (showQuickPrompts) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(19.dp)
                     )
                 }
@@ -97,12 +98,12 @@ fun AiChatInputBar(
             // Modern Floating Pill Composer
             Surface(
                 modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(24.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 border = BorderStroke(
                     width = 1.dp,
-                    color = if (inputText.isNotBlank()) PrimaryGreen.copy(alpha = 0.45f)
-                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                    color = if (inputText.isNotBlank()) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
                 )
             ) {
                 Row(

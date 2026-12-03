@@ -106,7 +106,7 @@ fun BiometricLockScreen(
                 isError = false
                 BiometricAuthManager.authenticate(
                     activity = activity,
-                    title = AppStrings.tr(isEnglish, "فتح المحاسب الذكي", "Unlock Smart Accountant"),
+                    title = AppStrings.tr(isEnglish, "فتح محاسب AI", "Unlock Mohaseb AI"),
                     subtitle = AppStrings.tr(
                         isEnglish,
                         "تحقق من هويتك بواسطة بصمة الإصبع أو الوجه لحماية دفتر الحسابات",

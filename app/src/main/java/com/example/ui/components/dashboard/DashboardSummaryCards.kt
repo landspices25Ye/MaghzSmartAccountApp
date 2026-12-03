@@ -12,9 +12,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.TrendingDown
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.AccountBalanceWallet
@@ -24,7 +26,6 @@ import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -34,14 +35,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.localization.AppStrings
 import com.example.localization.LocalIsEnglish
+import com.example.ui.theme.BrandAiCyan
+import com.example.ui.theme.BrandDeepEmerald
+import com.example.ui.theme.BrandMidnightNavy
+import com.example.ui.theme.InfoCyan
 import com.example.ui.theme.MoneyDebtBlue
 import com.example.ui.theme.MoneyExpenseRed
 import com.example.ui.theme.MoneyGold
@@ -73,79 +82,125 @@ fun DashboardSummaryCards(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Primary Highlight: Net Worth Card
+        // Executive Net Worth Showcase Card
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(22.dp))
                 .testTag("dashboard_net_worth_card"),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f))
+            shape = RoundedCornerShape(22.dp),
+            color = BrandMidnightNavy,
+            border = BorderStroke(1.dp, BrandAiCyan.copy(alpha = 0.2f)),
+            shadowElevation = 4.dp
         ) {
-            Row(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(PrimaryGreen),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Payments,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp)
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(
+                                BrandMidnightNavy,
+                                Color(0xFF0E233A),
+                                BrandDeepEmerald.copy(alpha = 0.85f)
                             )
-                        }
-                        Spacer(modifier = Modifier.size(10.dp))
-                        Text(
-                            text = AppStrings.tr(isEnglish, "صافي الثروة ورأس المال", "Net Worth & Equity"),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    )
+                    .drawBehind {
+                        drawCircle(
+                            color = BrandAiCyan.copy(alpha = 0.08f),
+                            radius = size.height * 0.8f,
+                            center = Offset(size.width * 0.92f, size.height * 0.15f)
                         )
                     }
+                    .padding(18.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color.White.copy(alpha = 0.12f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Payments,
+                                    contentDescription = null,
+                                    tint = BrandAiCyan,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = AppStrings.tr(isEnglish, "صافي الثروة ورأس المال", "Net Worth & Equity"),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White.copy(alpha = 0.9f)
+                            )
+                        }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                        Surface(
+                            color = if (summary.netWorth >= 0) {
+                                MoneyIncomeGreen.copy(alpha = 0.22f)
+                            } else {
+                                MoneyExpenseRed.copy(alpha = 0.24f)
+                            },
+                            shape = RoundedCornerShape(20.dp),
+                            border = BorderStroke(
+                                0.8.dp,
+                                if (summary.netWorth >= 0) MoneyIncomeGreen.copy(alpha = 0.5f) else MoneyExpenseRed.copy(alpha = 0.5f)
+                            )
+                        ) {
+                            Text(
+                                text = if (summary.netWorth >= 0) AppStrings.tr(isEnglish, "إيجابي", "Positive") else AppStrings.tr(isEnglish, "عجز", "Deficit"),
+                                color = if (summary.netWorth >= 0) Color(0xFF6EE7B7) else Color(0xFFFCA5A5),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
 
                     Text(
                         text = "${formatter.format(summary.netWorth)} ${summary.currencySymbol}",
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Black,
-                        color = if (summary.netWorth >= 0) PrimaryGreen else MoneyExpenseRed
+                        style = MaterialTheme.typography.headlineLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color.White
                     )
 
-                    Text(
-                        text = AppStrings.tr(
-                            isEnglish,
-                            "= النقدية المتوفرة + ديون العملاء - ديون الموردين",
-                            "= Available Cash + Receivables - Payables"
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                Surface(
-                    color = if (summary.netWorth >= 0) PrimaryGreen.copy(alpha = 0.15f) else MoneyExpenseRed.copy(alpha = 0.15f),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text(
-                        text = if (summary.netWorth >= 0) AppStrings.tr(isEnglish, "إيجابي", "Positive") else AppStrings.tr(isEnglish, "عجز", "Deficit"),
-                        color = if (summary.netWorth >= 0) PrimaryGreen else MoneyExpenseRed,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
+                    // Inline Frosted Mini-Breakdown Bar
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        NetWorthMiniMetric(
+                            label = AppStrings.tr(isEnglish, "النقدية", "Cash"),
+                            value = "${formatter.format(summary.totalCash)} ${summary.currencySymbol}",
+                            valueColor = Color(0xFF6EE7B7),
+                            modifier = Modifier.weight(1f)
+                        )
+                        NetWorthMiniMetric(
+                            label = AppStrings.tr(isEnglish, "عند العملاء", "Receivables"),
+                            value = "+${formatter.format(summary.owedToMe)}",
+                            valueColor = BrandAiCyan,
+                            modifier = Modifier.weight(1f)
+                        )
+                        NetWorthMiniMetric(
+                            label = AppStrings.tr(isEnglish, "للموردين", "Payables"),
+                            value = "-${formatter.format(summary.owedByMe)}",
+                            valueColor = Color(0xFFFCA5A5),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
         }
@@ -178,7 +233,7 @@ fun DashboardSummaryCards(
             )
         }
 
-        // Row of Payables
+        // Row of Payables & Total Assets
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -194,7 +249,6 @@ fun DashboardSummaryCards(
                 modifier = Modifier.weight(1f)
             )
 
-            // Liquidity Coverage Ratio or Total Assets
             val totalAssets = summary.totalCash + summary.owedToMe
             SummaryItemCard(
                 title = AppStrings.tr(isEnglish, "إجمالي الأصول", "Total Assets"),
@@ -222,7 +276,7 @@ fun DashboardSummaryCards(
                 amount = totalSalesRevenue,
                 currencySymbol = summary.currencySymbol,
                 icon = Icons.Default.ShoppingBag,
-                color = MoneyIncomeGreen,
+                color = PrimaryGreen,
                 onClick = onNavigateToSales,
                 tag = "dashboard_sales_kpi_card",
                 modifier = Modifier.weight(1f)
@@ -233,7 +287,7 @@ fun DashboardSummaryCards(
                 amount = totalPurchasesAmount,
                 currencySymbol = summary.currencySymbol,
                 icon = Icons.Default.LocalShipping,
-                color = Color(0xFF0284C7),
+                color = InfoCyan,
                 onClick = onNavigateToPurchases,
                 tag = "dashboard_purchases_kpi_card",
                 modifier = Modifier.weight(1f)
@@ -259,6 +313,32 @@ fun DashboardSummaryCards(
 }
 
 @Composable
+private fun NetWorthMiniMetric(
+    label: String,
+    value: String,
+    valueColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.Start) {
+        Text(
+            text = label,
+            fontSize = 10.sp,
+            color = Color.White.copy(alpha = 0.68f),
+            maxLines = 1
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = value,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = valueColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
 private fun SummaryItemCard(
     title: String,
     amount: Double,
@@ -274,13 +354,13 @@ private fun SummaryItemCard(
 
     Card(
         modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(20.dp))
             .clickable { onClick() }
             .testTag(tag),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp)
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(
             modifier = Modifier
@@ -294,9 +374,9 @@ private fun SummaryItemCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(color.copy(alpha = 0.15f)),
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(color.copy(alpha = 0.12f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -307,11 +387,11 @@ private fun SummaryItemCard(
                     )
                 }
 
-                Text(
-                    text = AppStrings.tr(isEnglish, "عرض", "View"),
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold
+                Icon(
+                    imageVector = if (isEnglish) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                    contentDescription = AppStrings.tr(isEnglish, "عرض", "View"),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                    modifier = Modifier.size(18.dp)
                 )
             }
 
@@ -319,10 +399,11 @@ private fun SummaryItemCard(
 
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontWeight = FontWeight.Medium,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
 
             Spacer(modifier = Modifier.height(4.dp))
@@ -330,9 +411,10 @@ private fun SummaryItemCard(
             Text(
                 text = "${formatter.format(amount)} $currencySymbol",
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = color,
-                maxLines = 1
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

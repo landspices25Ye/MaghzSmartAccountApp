@@ -1,9 +1,12 @@
 package com.example.ui
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -32,6 +35,7 @@ import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
@@ -75,21 +79,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import android.widget.Toast
-import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.material.icons.filled.Language
+import com.example.R
+import com.example.data.model.Party
 import com.example.localization.LocalAppLanguage
 import com.example.localization.LocalIsEnglish
 import com.example.localization.displayNavLabel
 import com.example.localization.displayTitle
-import com.example.data.model.Party
 import com.example.ui.components.AiMemoryDialog
 import com.example.ui.components.AiSettingsDialog
 import com.example.ui.components.BatchCommandsDialog
@@ -106,8 +111,8 @@ import com.example.ui.components.ReminderSettingsDialog
 import com.example.ui.components.RoomDriveSyncStatusBar
 import com.example.ui.components.ThemeSettingsDialog
 import com.example.ui.components.VoiceTransactionDialog
-import com.example.ui.components.hasMicrophonePermission
 import com.example.ui.components.batch.InternalVerificationConflictDialog
+import com.example.ui.components.hasMicrophonePermission
 import com.example.ui.landing.LandingDestination
 import com.example.ui.screens.AboutUsScreen
 import com.example.ui.screens.AiChatScreen
@@ -122,11 +127,11 @@ import com.example.ui.viewmodel.AccountingViewModel
 import com.example.ui.viewmodel.ConflictAlertSource
 
 enum class Screen(val title: String, val navLabel: String, val icon: ImageVector) {
-    DASHBOARD("محاسبي الذكي", "الرئيسية", Icons.Default.Dashboard),
+    DASHBOARD("محاسب AI", "الرئيسية", Icons.Default.Dashboard),
     SALES_PURCHASES("المبيعات والمشتريات", "المبيعات", Icons.Default.Receipt),
     WAREHOUSES("المخازن والمستودعات", "المخازن", Icons.Default.Warehouse),
     FINANCE("الحسابات والتقارير", "الحسابات", Icons.Default.AccountBalance),
-    AI_CHAT("المساعد المحاسبي الذكي", "الذكي", Icons.Default.AutoAwesome)
+    AI_CHAT("مساعد محاسب AI", "محاسب AI", Icons.Default.AutoAwesome)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -247,30 +252,54 @@ fun MainAppScreen(
                     topBar = {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             TopAppBar(
-                                expandedHeight = 56.dp,
+                                expandedHeight = 60.dp,
                                 windowInsets = WindowInsets.statusBars,
                                 title = {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Surface(
-                                            color = MaterialTheme.colorScheme.primaryContainer,
-                                            shape = RoundedCornerShape(10.dp),
-                                            modifier = Modifier.size(32.dp)
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Icon(
-                                                    imageVector = currentScreen.icon,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.size(18.dp)
+                                        if (currentScreen == Screen.DASHBOARD) {
+                                            Surface(
+                                                shape = RoundedCornerShape(11.dp),
+                                                shadowElevation = 2.dp,
+                                                modifier = Modifier.size(36.dp)
+                                            ) {
+                                                Image(
+                                                    painter = painterResource(id = R.drawable.mohaseb_ai_icon_1796328725491),
+                                                    contentDescription = currentScreen.displayTitle(isEnglish),
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize()
                                                 )
+                                            }
+                                        } else {
+                                            Surface(
+                                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
+                                                shape = RoundedCornerShape(11.dp),
+                                                modifier = Modifier.size(36.dp)
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        imageVector = currentScreen.icon,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(19.dp)
+                                                    )
+                                                }
                                             }
                                         }
                                         Spacer(modifier = Modifier.width(10.dp))
-                                        Text(
-                                            text = currentScreen.displayTitle(isEnglish),
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold
-                                        )
+                                        Column {
+                                            Text(
+                                                text = currentScreen.displayTitle(isEnglish),
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.ExtraBold
+                                            )
+                                            if (currentScreen == Screen.DASHBOARD) {
+                                                Text(
+                                                    text = if (isEnglish) "Smart Financial OS" else "النظام المالي الذكي",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                        }
                                     }
                                 },
                                 actions = {
@@ -304,7 +333,7 @@ fun MainAppScreen(
                                             AppThemeMode.DARK -> Icons.Default.DarkMode
                                             AppThemeMode.SYSTEM -> Icons.Default.Palette
                                         }
-                                        Icon(icon, contentDescription = if (isEnglish) "Toggle Theme" else "تغيير المظهر", tint = MaterialTheme.colorScheme.primary)
+                                        Icon(icon, contentDescription = if (isEnglish) "Toggle Theme" else "تغيير المظهر", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
 
                                     IconButton(
@@ -318,7 +347,20 @@ fun MainAppScreen(
                                         },
                                         modifier = Modifier.testTag("topbar_voice_action_button")
                                     ) {
-                                        Icon(Icons.Default.Mic, contentDescription = if (isEnglish) "Voice Entry" else "تسجيل بالصوت", tint = MaterialTheme.colorScheme.primary)
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.primaryContainer),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Mic,
+                                                contentDescription = if (isEnglish) "Voice Entry" else "تسجيل بالصوت",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
                                     }
 
                                     IconButton(
@@ -374,7 +416,7 @@ fun MainAppScreen(
                                             leadingIcon = { Icon(Icons.Default.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
                                         )
                                         DropdownMenuItem(
-                                            text = { Text(if (isEnglish) "🧠 Smart Accountant Memory" else "🧠 ذاكرة المحاسب الذكي") },
+                                            text = { Text(if (isEnglish) "🧠 Mohaseb AI Memory" else "🧠 ذاكرة محاسب AI") },
                                             onClick = { showTopMenu = false; showAiMemoryDialog = true },
                                             leadingIcon = { Icon(Icons.Default.Psychology, contentDescription = null, tint = PrimaryGreen) }
                                         )

@@ -92,7 +92,7 @@ fun TransactionCardItem(
     val cardModifier = if (onClick != null) {
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(18.dp))
             .clickable { onClick() }
     } else {
         modifier.fillMaxWidth()
@@ -100,21 +100,21 @@ fun TransactionCardItem(
 
     Card(
         modifier = cardModifier,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp)
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
                     .size(44.dp)
-                    .clip(CircleShape)
+                    .clip(RoundedCornerShape(13.dp))
                     .background(color.copy(alpha = 0.12f)),
                 contentAlignment = Alignment.Center
             ) {
@@ -122,7 +122,7 @@ fun TransactionCardItem(
                     imageVector = categoryIcon,
                     contentDescription = tx.type.displayTitle(isEnglish),
                     tint = color,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(21.dp)
                 )
             }
 
@@ -149,12 +149,12 @@ fun TransactionCardItem(
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(top = 2.dp)
+                    modifier = Modifier.padding(top = 3.dp)
                 ) {
                     if (tx.referenceNumber.isNotBlank()) {
                         Surface(
                             color = MoneyDebtBlue.copy(alpha = 0.12f),
-                            shape = RoundedCornerShape(4.dp)
+                            shape = RoundedCornerShape(6.dp)
                         ) {
                             Text(
                                 text = "${AppStrings.referenceColumnHeader(isEnglish)}: ${tx.referenceNumber}",
@@ -169,7 +169,7 @@ fun TransactionCardItem(
                     if (tx.category.isNotBlank()) {
                         Surface(
                             color = PrimaryGreen.copy(alpha = 0.1f),
-                            shape = RoundedCornerShape(4.dp)
+                            shape = RoundedCornerShape(6.dp)
                         ) {
                             Text(
                                 text = tx.category,
@@ -184,7 +184,7 @@ fun TransactionCardItem(
                     Text(
                         text = "${tx.description}${if (!boxName.isNullOrBlank()) " ($boxName)" else ""}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.outline,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -193,7 +193,7 @@ fun TransactionCardItem(
                 Text(
                     text = timeString,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f),
+                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.78f),
                     modifier = Modifier.padding(top = 2.dp)
                 )
             }
@@ -201,7 +201,7 @@ fun TransactionCardItem(
             Column(horizontalAlignment = Alignment.End) {
                 Text(
                     text = "${if (isPositive) "+" else if (tx.type == TransactionType.TRANSFER || tx.type == TransactionType.SETTLEMENT) "" else "-"}${currencyFormat.format(tx.amount)} $currencyLabel",
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.ExtraBold,
                     color = color,
                     style = MaterialTheme.typography.titleMedium
                 )
@@ -209,24 +209,24 @@ fun TransactionCardItem(
                     if (onEdit != null) {
                         IconButton(
                             onClick = onEdit,
-                            modifier = Modifier.size(32.dp)
+                            modifier = Modifier.size(36.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Edit,
                                 contentDescription = AppStrings.tr(isEnglish, "تعديل العملية", "Edit Transaction"),
-                                tint = PrimaryGreen,
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
                     }
                     IconButton(
                         onClick = onDelete,
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(36.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Delete,
                             contentDescription = AppStrings.tr(isEnglish, "حذف العملية", "Delete Transaction"),
-                            tint = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
+                            tint = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f),
                             modifier = Modifier.size(16.dp)
                         )
                     }

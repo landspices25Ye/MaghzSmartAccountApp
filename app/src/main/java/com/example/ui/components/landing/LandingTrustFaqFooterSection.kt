@@ -431,8 +431,8 @@ fun LandingFinalCtaFooterSection(
                     Text(
                         text = AppStrings.tr(
                             isEnglish,
-                            "ابدأ الآن مع محاسبي الذكي — صناديقك، فواتيرك، مخزونك، وتقاريرك الاحترافية في جيبك.",
-                            "Start now with Smart Accountant — your cash boxes, invoices, stock, and pro reports in your pocket."
+                            "ابدأ الآن مع محاسب AI — صناديقك، فواتيرك، مخزونك، وتقاريرك الاحترافية في جيبك.",
+                            "Start now with Mohaseb AI — your cash boxes, invoices, stock, and pro reports in your pocket."
                         ),
                         fontFamily = IbmPlexArabicFontFamily,
                         fontSize = 13.5.sp,
@@ -518,8 +518,8 @@ fun LandingFinalCtaFooterSection(
         Text(
             text = AppStrings.tr(
                 isEnglish,
-                "محاسبي الذكي • الإصدار 1.0 • مصمم لرواد الأعمال والأفراد",
-                "Smart Accountant • v1.0 • Built for Entrepreneurs & Individuals"
+                "محاسب AI • الإصدار 1.0 • مصمم لرواد الأعمال والأفراد",
+                "Mohaseb AI • v1.0 • Built for Entrepreneurs & Individuals"
             ),
             fontFamily = IbmPlexArabicFontFamily,
             fontSize = 11.sp,

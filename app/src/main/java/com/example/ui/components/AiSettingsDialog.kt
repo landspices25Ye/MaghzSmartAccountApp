@@ -208,8 +208,8 @@ fun AiSettingsDialog(
                             Text(
                                 text = AppStrings.tr(
                                     isEnglish,
-                                    "احصل على مفتاحك مجاناً وبسرعة من منصة جوجل للذكاء الاصطناعي لتشغيل كافة ميزات المحاسب الذكي بحسابك الخاص.",
-                                    "Get your API key from Google AI Studio to power all Smart Accountant AI capabilities with your own account."
+                                    "احصل على مفتاحك مجاناً وبسرعة من منصة جوجل للذكاء الاصطناعي لتشغيل كافة ميزات محاسب AI بحسابك الخاص.",
+                                    "Get your API key from Google AI Studio to power all Mohaseb AI capabilities with your own account."
                                 ),
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),

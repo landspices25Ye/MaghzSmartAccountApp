@@ -1,5 +1,6 @@
 package com.example.ui.components.dashboard
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -17,6 +18,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material3.Card
@@ -42,7 +46,9 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.localization.AppStrings
 import com.example.localization.LocalIsEnglish
-import com.example.ui.theme.PrimaryGreen
+import com.example.ui.theme.BrandAiCyan
+import com.example.ui.theme.BrandMidnightNavy
+import com.example.ui.theme.MoneyIncomeGreen
 
 @Composable
 fun DashboardHeroBanner(
@@ -57,38 +63,39 @@ fun DashboardHeroBanner(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Main Visual Hero Banner Card
+        // Modern Fintech AI Command Banner
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(22.dp))
                 .clickable { onNavigateToAi() }
                 .testTag("ai_assistant_hero_banner"),
-            shape = RoundedCornerShape(20.dp),
-            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            shape = RoundedCornerShape(22.dp),
+            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+            border = BorderStroke(1.dp, BrandAiCyan.copy(alpha = 0.22f))
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(116.dp)
+                    .height(126.dp)
             ) {
                 Image(
-                    painter = painterResource(id = R.drawable.img_dashboard_hero_1790549054953),
-                    contentDescription = AppStrings.tr(isEnglish, "المحاسب الذكي", "Smart Accountant"),
+                    painter = painterResource(id = R.drawable.img_mohaseb_hero_banner_1796328726687),
+                    contentDescription = AppStrings.tr(isEnglish, "محاسب AI", "Mohaseb AI"),
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop
                 )
 
-                // Refined Gradient Overlay
+                // Clean Sapphire-Emerald Overlay Scrim
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(
                             Brush.horizontalGradient(
                                 colors = listOf(
-                                    Color(0xF006321F),
-                                    Color(0xCC0D5C3A),
-                                    Color(0x33000000)
+                                    BrandMidnightNavy.copy(alpha = 0.92f),
+                                    BrandMidnightNavy.copy(alpha = 0.65f),
+                                    Color(0x33064E3B)
                                 )
                             )
                         )
@@ -97,37 +104,52 @@ fun DashboardHeroBanner(
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             Surface(
-                                color = Color(0x3300C853),
-                                shape = RoundedCornerShape(6.dp)
+                                color = BrandAiCyan.copy(alpha = 0.16f),
+                                shape = RoundedCornerShape(20.dp),
+                                border = BorderStroke(0.8.dp, BrandAiCyan.copy(alpha = 0.4f))
                             ) {
-                                Text(
-                                    text = AppStrings.tr(isEnglish, "المحاسب الذكي 🤖", "Smart Accountant 🤖"),
-                                    color = Color(0xFFB9F6CA),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = BrandAiCyan,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = AppStrings.tr(isEnglish, "محاسب AI", "Mohaseb AI"),
+                                        color = Color(0xFFE0F2FE),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
-                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Gemini AI",
-                                color = Color(0xDDFFFFFF),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold
+                                text = "Gemini 3.5",
+                                color = Color.White.copy(alpha = 0.72f),
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Medium
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(6.dp))
-
                         Text(
-                            text = AppStrings.tr(isEnglish, "تحدث أو اكتب عملياتك اليومية", "Speak or type daily entries"),
+                            text = AppStrings.tr(isEnglish, "تحدث أو اكتب أي عملية فوراً", "Speak or type any entry"),
                             color = Color.White,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.ExtraBold
@@ -136,29 +158,35 @@ fun DashboardHeroBanner(
                         Text(
                             text = AppStrings.tr(
                                 isEnglish,
-                                "يسجل الفواتير والمخزون والتقارير الفورية بالذكاء الاصطناعي",
-                                "Records invoices, stock & instant AI reports"
+                                "فواتير ومخزون وسندات وتقارير تحليلية بضغطة زر",
+                                "Invoices, stock, vouchers & instant AI reports"
                             ),
-                            color = Color(0xEEFFFFFF),
-                            fontSize = 11.sp,
+                            color = Color.White.copy(alpha = 0.84f),
+                            fontSize = 11.5.sp,
                             maxLines = 1
                         )
                     }
 
-                    // Voice Mic circular action button
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    // Luminous Modern Voice Action Button
                     IconButton(
                         onClick = onVoiceClick,
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(50.dp)
+                            .shadow(8.dp, CircleShape, spotColor = MoneyIncomeGreen)
                             .clip(CircleShape)
-                            .background(Color(0xFF00C853))
-                            .shadow(4.dp, CircleShape)
+                            .background(
+                                Brush.linearGradient(
+                                    colors = listOf(MoneyIncomeGreen, BrandAiCyan)
+                                )
+                            )
                             .testTag("dashboard_hero_voice_button")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Mic,
                             contentDescription = AppStrings.tr(isEnglish, "تسجيل بالصوت", "Voice Entry"),
-                            tint = Color.Black,
+                            tint = BrandMidnightNavy,
                             modifier = Modifier.size(24.dp)
                         )
                     }
@@ -166,16 +194,16 @@ fun DashboardHeroBanner(
             }
         }
 
-        // AI Memory Quick Status Row
-        Card(
+        // Sleek Minimal AI Memory Strip
+        Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .clickable { onMemoryClick() }
                 .testTag("dashboard_memory_status_card"),
-            shape = RoundedCornerShape(14.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = androidx.compose.foundation.BorderStroke(1.dp, PrimaryGreen.copy(alpha = 0.28f))
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         ) {
             Row(
                 modifier = Modifier
@@ -184,41 +212,44 @@ fun DashboardHeroBanner(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Box(
                         modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(PrimaryGreen),
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.Psychology,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp)
                         )
                     }
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = AppStrings.tr(isEnglish, "ذاكرة المحاسب الذكي", "Smart Assistant Memory"),
+                            text = AppStrings.tr(isEnglish, "ذاكرة محاسب AI", "Mohaseb AI Memory"),
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp,
-                            color = PrimaryGreen
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
                             text = if (activeMemoriesCount > 0) {
                                 AppStrings.tr(
                                     isEnglish,
                                     "$activeMemoriesCount قاعدة وحقيقة نشطة محفوظة",
-                                    "$activeMemoriesCount active rules & facts saved"
+                                    "$activeMemoriesCount active rules & facts"
                                 )
                             } else {
                                 AppStrings.tr(
                                     isEnglish,
-                                    "لا توجد قواعد مخصصة، انقر للإضافة",
-                                    "No custom rules yet, tap to add"
+                                    "لا توجد قواعد مخصصة، أضف قواعدك الخاصة",
+                                    "No custom rules yet, tap to configure"
                                 )
                             },
                             fontSize = 11.sp,
@@ -228,16 +259,27 @@ fun DashboardHeroBanner(
                 }
 
                 Surface(
-                    color = PrimaryGreen.copy(alpha = 0.15f),
-                    shape = RoundedCornerShape(12.dp)
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    shape = RoundedCornerShape(20.dp)
                 ) {
-                    Text(
-                        text = AppStrings.tr(isEnglish, "عرض وإدارة", "Manage"),
-                        color = PrimaryGreen,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = AppStrings.tr(isEnglish, "إدارة", "Manage"),
+                            color = MaterialTheme.colorScheme.primary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.width(2.dp))
+                        Icon(
+                            imageVector = if (isEnglish) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
                 }
             }
         }

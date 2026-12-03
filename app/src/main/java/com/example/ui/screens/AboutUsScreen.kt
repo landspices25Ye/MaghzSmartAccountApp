@@ -100,6 +100,8 @@ import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
 import com.example.R
 import com.example.localization.LocalIsEnglish
+import com.example.ui.theme.BrandDeepEmerald
+import com.example.ui.theme.BrandMidnightNavy
 import com.example.ui.theme.InfoCyan
 import com.example.ui.theme.MoneyDebtBlue
 import com.example.ui.theme.MoneyGold
@@ -188,7 +190,7 @@ fun AboutUsScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = if (isEnglish) "Smart Accountant • v$versionName" else "محاسبي الذكي • الإصدار $versionName",
+                                text = if (isEnglish) "Mohaseb AI • v$versionName" else "محاسب AI • الإصدار $versionName",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -369,8 +371,8 @@ private fun AboutHeroAppCard(
             .testTag("about_hero_card"),
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Box(
@@ -379,8 +381,8 @@ private fun AboutHeroAppCard(
                     .background(
                         Brush.linearGradient(
                             colors = listOf(
-                                primary.copy(alpha = 0.95f),
-                                secondary.copy(alpha = 0.88f)
+                                BrandMidnightNavy,
+                                BrandDeepEmerald
                             )
                         )
                     )
@@ -393,13 +395,14 @@ private fun AboutHeroAppCard(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        shadowElevation = 4.dp,
+                        color = BrandMidnightNavy,
+                        border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.22f)),
+                        shadowElevation = 6.dp,
                         modifier = Modifier.size(72.dp)
                     ) {
                         Image(
-                            painter = painterResource(id = R.drawable.accounting_app_icon_1790544297373),
-                            contentDescription = if (isEnglish) "Smart Accountant App Logo" else "شعار تطبيق محاسبي الذكي",
+                            painter = painterResource(id = R.drawable.mohaseb_ai_icon_1796328725491),
+                            contentDescription = if (isEnglish) "Mohaseb AI App Logo" else "شعار تطبيق محاسب AI",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .fillMaxSize()
@@ -412,10 +415,10 @@ private fun AboutHeroAppCard(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = if (isEnglish) "Smart Accountant" else "محاسبي الذكي",
+                            text = if (isEnglish) "Mohaseb AI" else "محاسب AI",
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onPrimary
+                            color = Color.White
                         )
                         Text(
                             text = if (isEnglish) {
@@ -424,7 +427,7 @@ private fun AboutHeroAppCard(
                                 "منظومة المحاسبة الذكية وإدارة المبيعات والمخازن بالذكاء الاصطناعي"
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f),
+                            color = Color.White.copy(alpha = 0.88f),
                             lineHeight = 18.sp
                         )
                     }
@@ -511,9 +514,9 @@ private fun AboutAppOverviewCard(isEnglish: Boolean) {
 
             Text(
                 text = if (isEnglish) {
-                    "Smart Accountant is a comprehensive financial management and ERP-grade accounting application tailored for businesses, traders, and independent professionals. It unifies strict double-entry bookkeeping, multi-currency cash boxes, customer & supplier ledgers, sales & purchase invoicing, and multi-warehouse stock control with a bilingual Arabic/English AI Accountant and real-time voice dictation."
+                    "Mohaseb AI is a comprehensive financial management and ERP-grade accounting application tailored for businesses, traders, and independent professionals. It unifies strict double-entry bookkeeping, multi-currency cash boxes, customer & supplier ledgers, sales & purchase invoicing, and multi-warehouse stock control with a bilingual Arabic/English AI Accountant and real-time voice dictation."
                 } else {
-                    "تطبيق محاسبي الذكي هو نظام مالي ومحاسبي متكامل يجمع بين دقة المحاسبة الاحترافية (القيد المزدوج) وسهولة الاستخدام اليومي للشركات والمتاجر والمحاسبين. يتيح إدارة الصناديق والعملات، حسابات العملاء والموردين، فواتير المبيعات والمشتريات، وحركة المخازن والمستودعات، مع مساعد ذكاء اصطناعي يفهم العربية والإنجليزية وإدخال صوتي فوري وتقارير تحليلية متقدمة."
+                    "تطبيق محاسب AI هو نظام مالي ومحاسبي متكامل يجمع بين دقة المحاسبة الاحترافية (القيد المزدوج) وسهولة الاستخدام اليومي للشركات والمتاجر والمحاسبين. يتيح إدارة الصناديق والعملات، حسابات العملاء والموردين، فواتير المبيعات والمشتريات، وحركة المخازن والمستودعات، مع مساعد ذكاء اصطناعي يفهم العربية والإنجليزية وإدخال صوتي فوري وتقارير تحليلية متقدمة."
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1223,9 +1226,9 @@ private fun AboutFooterSection(
     ) {
         Text(
             text = if (isEnglish) {
-                "Smart Accountant v$versionName • Developed by ${AboutDeveloperConfig.DEVELOPER_NAME_EN}"
+                "Mohaseb AI v$versionName • Developed by ${AboutDeveloperConfig.DEVELOPER_NAME_EN}"
             } else {
-                "محاسبي الذكي الإصدار $versionName • تطوير ${AboutDeveloperConfig.DEVELOPER_NAME_AR}"
+                "محاسب AI الإصدار $versionName • تطوير ${AboutDeveloperConfig.DEVELOPER_NAME_AR}"
             },
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
@@ -1363,7 +1366,7 @@ private fun openExternalUrl(context: Context, url: String, isEnglish: Boolean) {
 
 private fun openEmailIntent(context: Context, isEnglish: Boolean) {
     val subject = Uri.encode(
-        if (isEnglish) "Smart Accountant Support / Inquiry" else "تواصل بخصوص تطبيق محاسبي الذكي"
+        if (isEnglish) "Mohaseb AI Support / Inquiry" else "تواصل بخصوص تطبيق محاسب AI"
     )
     val uri = Uri.parse("mailto:${AboutDeveloperConfig.EMAIL}?subject=$subject")
     try {
@@ -1383,12 +1386,12 @@ private fun openEmailIntent(context: Context, isEnglish: Boolean) {
 
 private fun shareAppInvite(context: Context, isEnglish: Boolean, versionName: String) {
     val text = if (isEnglish) {
-        "Smart Accountant (v$versionName) — AI Accounting, Invoices & Inventory Management.\n" +
+        "Mohaseb AI (v$versionName) — AI Accounting, Invoices & Inventory Management.\n" +
             "Developer: ${AboutDeveloperConfig.DEVELOPER_NAME_EN}\n" +
             "Download & Releases: ${AboutDeveloperConfig.LATEST_RELEASE_DOWNLOAD_URL}\n" +
             "GitHub: ${AboutDeveloperConfig.GITHUB_URL}"
     } else {
-        "تطبيق محاسبي الذكي (الإصدار $versionName) — منظومة المحاسبة الذكية وإدارة المبيعات والمخازن.\n" +
+        "تطبيق محاسب AI (الإصدار $versionName) — منظومة المحاسبة الذكية وإدارة المبيعات والمخازن.\n" +
             "تطوير: ${AboutDeveloperConfig.DEVELOPER_NAME_AR}\n" +
             "رابط التنزيل والتحديثات: ${AboutDeveloperConfig.LATEST_RELEASE_DOWNLOAD_URL}\n" +
             "GitHub: ${AboutDeveloperConfig.GITHUB_URL}"
@@ -1396,12 +1399,12 @@ private fun shareAppInvite(context: Context, isEnglish: Boolean, versionName: St
     try {
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, if (isEnglish) "Smart Accountant App" else "تطبيق محاسبي الذكي")
+            putExtra(Intent.EXTRA_SUBJECT, if (isEnglish) "Mohaseb AI App" else "تطبيق محاسب AI")
             putExtra(Intent.EXTRA_TEXT, text)
         }
         val chooser = Intent.createChooser(
             sendIntent,
-            if (isEnglish) "Share Smart Accountant" else "مشاركة تطبيق محاسبي الذكي"
+            if (isEnglish) "Share Mohaseb AI" else "مشاركة تطبيق محاسب AI"
         ).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }

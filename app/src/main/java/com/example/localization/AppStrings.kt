@@ -81,11 +81,11 @@ fun ReportSortOrder.displayTitle(isEnglish: Boolean): String = if (!isEnglish) t
 }
 
 fun Screen.displayTitle(isEnglish: Boolean): String = if (!isEnglish) title else when (this) {
-    Screen.DASHBOARD -> "Smart Accountant"
+    Screen.DASHBOARD -> "Mohaseb AI"
     Screen.SALES_PURCHASES -> "Sales & Purchases"
     Screen.WAREHOUSES -> "Warehouses & Stock"
     Screen.FINANCE -> "Accounts & Reports"
-    Screen.AI_CHAT -> "Smart AI Accountant"
+    Screen.AI_CHAT -> "Mohaseb AI Assistant"
 }
 
 fun Screen.displayNavLabel(isEnglish: Boolean): String = if (!isEnglish) navLabel else when (this) {

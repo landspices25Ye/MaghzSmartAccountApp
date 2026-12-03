@@ -84,7 +84,7 @@ internal object SalesInventoryAssistantHelper {
                     sellingPrice = if (isSale) guessedPrice else guessedPrice * 1.25,
                     quantity = 0.0,
                     category = if (isEnglish) "General" else "عام",
-                    note = if (isEnglish) "Auto-created via Smart Accountant" else "تم إنشاؤه تلقائياً عبر المحاسب الذكي",
+                    note = if (isEnglish) "Auto-created via Mohaseb AI" else "تم إنشاؤه تلقائياً عبر محاسب AI",
                     timestamp = effectiveTimestamp
                 )
                 val newId = repository.addProduct(newProd, warehouse.id, timestamp = effectiveTimestamp)
@@ -306,7 +306,7 @@ internal object SalesInventoryAssistantHelper {
         val updated = repository.adjustProductStock(
             productId = product.id,
             newPhysicalQuantity = newQty,
-            note = "تسوية جرد فعلي عبر المحاسب الذكي",
+            note = "تسوية جرد فعلي عبر محاسب AI",
             warehouseId = warehouse.id,
             timestamp = effectiveTimestamp
         )

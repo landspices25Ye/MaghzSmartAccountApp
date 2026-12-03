@@ -55,7 +55,7 @@ class ReminderNotificationReceiver : BroadcastReceiver() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "تذكيرات المحاسب الذكي",
+                "تذكيرات محاسب AI",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
                 description = "إشعارات التذكير بتسجيل المعاملات اليومية ومتابعة الديون"

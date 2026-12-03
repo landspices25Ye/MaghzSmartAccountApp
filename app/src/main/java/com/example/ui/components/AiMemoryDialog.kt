@@ -147,7 +147,7 @@ fun AiMemoryDialog(
                     Column {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = AppStrings.tr(isEnglish, "ذاكرة المحاسب الذكي", "Smart Accountant Memory"),
+                                text = AppStrings.tr(isEnglish, "ذاكرة محاسب AI", "Mohaseb AI Memory"),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )

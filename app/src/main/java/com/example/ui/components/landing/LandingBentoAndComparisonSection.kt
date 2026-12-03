@@ -338,7 +338,7 @@ fun LandingComparisonSection() {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         LandingSectionHeader(
-            eyebrow = AppStrings.tr(isEnglish, "لماذا محاسبي الذكي؟", "Why Smart Accountant?"),
+            eyebrow = AppStrings.tr(isEnglish, "لماذا محاسب AI؟", "Why Mohaseb AI?"),
             title = AppStrings.tr(
                 isEnglish,
                 "الفرق بين الدفاتر التقليدية والمحاسبة الذكية",
@@ -410,8 +410,8 @@ fun LandingComparisonSection() {
                 Text(
                     text = AppStrings.tr(
                         isEnglish,
-                        "بعد: تجربة محاسبي الذكي",
-                        "After: The Smart Accountant Experience"
+                        "بعد: تجربة محاسب AI",
+                        "After: The Mohaseb AI Experience"
                     ),
                     fontFamily = CairoFontFamily,
                     fontSize = 14.5.sp,

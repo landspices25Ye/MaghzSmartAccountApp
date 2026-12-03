@@ -734,7 +734,7 @@ class AccountingAssistant(
                     val newCategory = ExpenseCategory(
                         name = catName,
                         iconTag = "receipt",
-                        note = "تم إنشاؤه عبر المحاسب الذكي"
+                        note = "تم إنشاؤه عبر محاسب AI"
                     )
                     repository.addExpenseCategory(newCategory)
                     return AssistantResult(

@@ -65,7 +65,7 @@ fun LandingScreen(
                         colors = listOf(
                             LandingPalette.DeepObsidian,
                             LandingPalette.DeepEmerald,
-                            Color(0xFF051C14),
+                            Color(0xFF091A2E),
                             LandingPalette.DeepObsidian
                         )
                     )

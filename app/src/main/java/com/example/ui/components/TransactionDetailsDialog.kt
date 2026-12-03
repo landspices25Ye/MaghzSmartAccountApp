@@ -442,7 +442,7 @@ private fun shareVoucherViaWhatsApp(
 
     val message = if (isEnglish) {
         """
-        🧾 *$voucherTitle - Smart Accountant*
+        🧾 *$voucherTitle - Mohaseb AI*
         ━━━━━━━━━━━━━━━━━━━━
         📌 *Voucher #:* #${transaction.id}$refLine
         📅 *Date:* $dateFormat
@@ -455,7 +455,7 @@ private fun shareVoucherViaWhatsApp(
         """.trimIndent()
     } else {
         """
-        🧾 *$voucherTitle - محاسبي الذكي*
+        🧾 *$voucherTitle - محاسب AI*
         ━━━━━━━━━━━━━━━━━━━━
         📌 *رقم السند:* #${transaction.id}$refLine
         📅 *التاريخ:* $dateFormat

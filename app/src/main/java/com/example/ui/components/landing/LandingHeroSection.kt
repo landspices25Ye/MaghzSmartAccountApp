@@ -76,20 +76,20 @@ import com.example.ui.theme.CairoFontFamily
 import com.example.ui.theme.IbmPlexArabicFontFamily
 
 internal object LandingPalette {
-    val DeepObsidian = Color(0xFF03140E)
-    val DeepEmerald = Color(0xFF07261B)
-    val EmeraldSurface = Color(0xFF0C3224)
-    val GlassCardBg = Color(0xCC0A291E)
-    val GlassCardSoft = Color(0x14FFFFFF)
-    val GlassBorder = Color(0x2EFFFFFF)
+    val DeepObsidian = Color(0xFF080D18)
+    val DeepEmerald = Color(0xFF0C192E)
+    val EmeraldSurface = Color(0xFF102442)
+    val GlassCardBg = Color(0xD40E1A30)
+    val GlassCardSoft = Color(0x16FFFFFF)
+    val GlassBorder = Color(0x2E94A3B8)
     val EmeraldGlow = Color(0xFF10B981)
     val EmeraldBright = Color(0xFF34D399)
-    val GoldAccent = Color(0xFFF59E0B)
+    val GoldAccent = Color(0xFF38BDF8)
     val GoldBright = Color(0xFFFBBF24)
     val GoldSoft = Color(0x26F59E0B)
     val TextPrimary = Color(0xFFF8FAFC)
-    val TextSecondary = Color(0xFFC7D6CE)
-    val TextMuted = Color(0xFF8CA498)
+    val TextSecondary = Color(0xFFCBD5E1)
+    val TextMuted = Color(0xFF94A3B8)
 }
 
 @Composable
@@ -135,8 +135,8 @@ fun LandingTopNavigationBar(
                             )
                     ) {
                         Image(
-                            painter = painterResource(id = R.drawable.splash_hero_art_1790544309720),
-                            contentDescription = AppStrings.tr(isEnglish, "شعار محاسبي الذكي", "Smart Accountant Logo"),
+                            painter = painterResource(id = R.drawable.mohaseb_ai_icon_1796328725491),
+                            contentDescription = AppStrings.tr(isEnglish, "شعار محاسب AI", "Mohaseb AI Logo"),
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Crop
                         )
@@ -145,7 +145,7 @@ fun LandingTopNavigationBar(
                     Column {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = AppStrings.tr(isEnglish, "محاسبي الذكي", "Smart Accountant"),
+                                text = AppStrings.tr(isEnglish, "محاسب AI", "Mohaseb AI"),
                                 fontFamily = CairoFontFamily,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 15.sp,
@@ -160,7 +160,7 @@ fun LandingTopNavigationBar(
                             )
                         }
                         Text(
-                            text = "Smart Financial OS",
+                            text = "Mohaseb AI • Financial OS",
                             fontFamily = IbmPlexArabicFontFamily,
                             fontSize = 10.sp,
                             color = LandingPalette.GoldBright
@@ -506,7 +506,7 @@ fun LandingHeroSection(
                 Box(modifier = Modifier.fillMaxSize()) {
                     Image(
                         painter = painterResource(id = R.drawable.landing_hero_showcase_1795718230675),
-                        contentDescription = AppStrings.tr(isEnglish, "عرض تطبيق محاسبي الذكي", "Smart Accountant App Preview"),
+                        contentDescription = AppStrings.tr(isEnglish, "عرض تطبيق محاسب AI", "Mohaseb AI App Preview"),
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop
                     )

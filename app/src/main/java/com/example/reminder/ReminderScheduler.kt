@@ -96,7 +96,7 @@ class ReminderScheduler(private val context: Context) {
     fun sendTestNotificationNow() {
         val intent = Intent(context, ReminderNotificationReceiver::class.java).apply {
             action = ReminderNotificationReceiver.ACTION_SHOW_REMINDER
-            putExtra(ReminderNotificationReceiver.EXTRA_TITLE, "🔔 إشعار تجريبي من المحاسب الذكي")
+            putExtra(ReminderNotificationReceiver.EXTRA_TITLE, "🔔 إشعار تجريبي من محاسب AI")
             putExtra(
                 ReminderNotificationReceiver.EXTRA_MESSAGE,
                 "تم تفعيل التذكيرات بنجاح! سيصلك تذكيرك القادم في الموعد المحدد."

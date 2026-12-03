@@ -286,7 +286,7 @@ fun SalesPurchasesScreen(
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = AppStrings.tr(isEnglish, "أصدر فاتورة جديدة بالضغط على الزر أدناه أو عبر المحاسب الذكي", "Create a new invoice below or via the Smart AI Accountant"),
+                                        text = AppStrings.tr(isEnglish, "أصدر فاتورة جديدة بالضغط على الزر أدناه أو عبر محاسب AI", "Create a new invoice below or via Mohaseb AI"),
                                         fontSize = 12.sp,
                                         color = MaterialTheme.colorScheme.outline
                                     )

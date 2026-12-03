@@ -72,7 +72,7 @@ object ExcelExportHelper {
             writer.write("${csvCell(AppStrings.tr(isEnglish, "ملاحظة التذييل:", "Footer Note:"))},${csvCell(profile.footerNote)}\n")
         }
         val orgName = profile.companyName.ifBlank { AppStrings.tr(isEnglish, "شركة المغز للتجارة", "Al-Maghz Trading Co.") }
-        writer.write("${csvCell(AppStrings.tr(isEnglish, "تقرير صادر عن:", "Issued by:"))},${csvCell("$orgName • ${AppStrings.tr(isEnglish, "نظام محاسبي الذكي", "Smart Accountant System")}")}\n")
+        writer.write("${csvCell(AppStrings.tr(isEnglish, "تقرير صادر عن:", "Issued by:"))},${csvCell("$orgName • ${AppStrings.tr(isEnglish, "نظام محاسب AI", "Mohaseb AI System")}")}\n")
     }
 
     private data class ComputedCsvRow(
@@ -420,7 +420,7 @@ object ExcelExportHelper {
         return exportCustomReportToExcel(
             context = context,
             reportTitle = reportTitle,
-            dateRangeText = AppStrings.tr(isEnglish, "تقرير فوري من المحاسب الذكي", "Instant AI Report"),
+            dateRangeText = AppStrings.tr(isEnglish, "تقرير فوري من محاسب AI", "Instant Mohaseb AI Report"),
             accountsText = AppStrings.tr(isEnglish, "كافة الحسابات المشمولة", "All Included Accounts"),
             typesText = AppStrings.tr(isEnglish, "جميع العمليات", "All Types"),
             transactions = transactions,
