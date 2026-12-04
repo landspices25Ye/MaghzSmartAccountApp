@@ -107,6 +107,51 @@ class AccountingAssistant(
         val productNames = resolvedProducts.map { it.name }
         val warehouseNames = resolvedWarehouses.map { it.name }
 
+        // Multi-turn clarification follow-up resolution when Turn-1 returned QUESTION
+        if (!isSubCommand && sessionContext.pendingClarification != null) {
+            val clarified = tryResolvePendingClarification(
+                replyText = expandedInput,
+                pending = sessionContext.pendingClarification!!,
+                defaultCurrencySymbol = defaultCurrencySymbol,
+                defaultCashBoxName = defaultBox.name,
+                categoryNames = categoryNames,
+                activeMemories = activeMemories,
+                productNames = productNames,
+                warehouseNames = warehouseNames,
+                defaultWarehouseName = defaultWarehouse.name,
+                partyNames = partyNames,
+                boxNames = boxNames,
+                isEnglish = isEnglish
+            )
+            if (clarified == null) {
+                // Explicit cancellation or clear request to abort pending question
+                if (isClarificationCancellation(expandedInput)) {
+                    sessionContext = sessionContext.copy(pendingClarification = null)
+                    return AssistantResult(
+                        reply = if (isEnglish) "Cancelled the pending operation." else "تم إلغاء العملية المعلقة. كيف يمكنني مساعدتك الآن؟",
+                        isSuccess = true,
+                        actionType = "CHAT"
+                    )
+                }
+            } else {
+                val resolvedClarified = SessionContextResolver.applyContextFallback(clarified, expandedInput, sessionContext)
+                return executePreResolvedIntent(
+                    intent = resolvedClarified,
+                    rawInput = "${sessionContext.pendingClarification!!.originalInput} — $expandedInput",
+                    repository = repository,
+                    existingParties = existingParties,
+                    existingBoxes = existingBoxes,
+                    existingCategories = existingCategories,
+                    existingCurrencies = existingCurrencies,
+                    activeMemories = activeMemories,
+                    existingProducts = resolvedProducts,
+                    existingWarehouses = resolvedWarehouses,
+                    existingWarehouseStocks = resolvedStocks,
+                    isEnglish = isEnglish
+                )
+            }
+        }
+
         val partiesWithBalances = existingParties.map { p ->
             val role = if (p.type == PartyType.CUSTOMER) "عميل" else "مورد"
             val balanceDesc = if (p.balance != 0.0) "رصيده: ${currencyFormat.format(p.balance)} $defaultCurrencySymbol" else "حسابه خالص"
@@ -126,7 +171,7 @@ class AccountingAssistant(
             "${w.name} (مخزون: ${currencyFormat.format(stockCount)})"
         }
 
-        var intent = geminiService.analyzeAccountingMessage(
+        val aiIntent = geminiService.analyzeAccountingMessage(
             userInput = expandedInput,
             existingParties = partyNames,
             existingCashBoxes = boxNames,
@@ -145,9 +190,9 @@ class AccountingAssistant(
             isEnglish = isEnglish
         )
 
-        if (!isSubCommand && intent != null && intent.action == "MULTI_COMMAND" && intent.subCommands.isNotEmpty()) {
+        if (!isSubCommand && aiIntent != null && aiIntent.action == "MULTI_COMMAND" && aiIntent.subCommands.isNotEmpty()) {
             return processBatchInternal(
-                fullPrompt = intent.subCommands.joinToString("\n"),
+                fullPrompt = aiIntent.subCommands.joinToString("\n"),
                 repository = repository,
                 existingParties = existingParties,
                 existingBoxes = existingBoxes,
@@ -161,40 +206,52 @@ class AccountingAssistant(
             )
         }
 
-        if (intent == null) {
-            intent = LocalAccountingNLP.parse(
-                input = expandedInput,
-                defaultCurrencySymbol = defaultCurrencySymbol,
-                defaultCashBoxName = defaultBox.name,
-                availableCategories = categoryNames,
-                activeMemories = activeMemories,
-                availableProducts = productNames,
-                availableWarehouses = warehouseNames,
-                defaultWarehouseName = defaultWarehouse.name,
-                availableParties = partyNames,
-                availableCashBoxes = boxNames
-            )
-        } else if (intent.action in listOf("CHAT", "ADVICE", "QUESTION")) {
-            val localInquiry = LocalAccountingNLP.parse(
-                input = expandedInput,
-                defaultCurrencySymbol = defaultCurrencySymbol,
-                defaultCashBoxName = defaultBox.name,
-                availableCategories = categoryNames,
-                activeMemories = activeMemories,
-                availableProducts = productNames,
-                availableWarehouses = warehouseNames,
-                defaultWarehouseName = defaultWarehouse.name,
-                availableParties = partyNames,
-                availableCashBoxes = boxNames
-            )
-            if (localInquiry.action in listOf("REPORT", "QUERY", "INVENTORY_QUERY", "AUDIT", "FINANCIAL_STATEMENTS", "TRIAL_BALANCE")) {
-                intent = localInquiry
-            }
-        }
+        val localIntent = LocalAccountingNLP.parse(
+            input = expandedInput,
+            defaultCurrencySymbol = defaultCurrencySymbol,
+            defaultCashBoxName = defaultBox.name,
+            availableCategories = categoryNames,
+            activeMemories = activeMemories,
+            availableProducts = productNames,
+            availableWarehouses = warehouseNames,
+            defaultWarehouseName = defaultWarehouse.name,
+            availableParties = partyNames,
+            availableCashBoxes = boxNames
+        )
+
+        val intent = reconcileGeminiWithLocalIntent(
+            aiIntent = aiIntent,
+            localIntent = localIntent,
+            rawInput = expandedInput,
+            defaultCashBoxName = defaultBox.name,
+            defaultWarehouseName = defaultWarehouse.name
+        )
 
         val resolvedIntent = SessionContextResolver.applyContextFallback(intent, expandedInput, sessionContext)
 
-        return executePreResolvedIntent(
+        // Prompt user cleanly if a transaction has an amount/party but lacks transactionType
+        if (!isSubCommand && resolvedIntent.action == "TRANSACTION" && resolvedIntent.transactionType == null && resolvedIntent.amount > 0.0) {
+            val askMsg = if (isEnglish) {
+                "Should I record ${currencyFormat.format(resolvedIntent.amount)} $defaultCurrencySymbol${resolvedIntent.partyName?.let { " for $it" } ?: ""} as a customer receipt, supplier payment, opening balance, or expense?"
+            } else {
+                val partyHint = resolvedIntent.partyName?.let { " مع ($it)" } ?: ""
+                "هل أسجل مبلغ ${currencyFormat.format(resolvedIntent.amount)} $defaultCurrencySymbol$partyHint كـ: **سند قبض** أم **دفع لمورد** أم **رصيد افتتاحي** أم **مصروف**؟"
+            }
+            sessionContext = sessionContext.copy(
+                pendingClarification = PendingClarificationState(
+                    originalInput = expandedInput,
+                    partialIntent = resolvedIntent,
+                    promptQuestion = askMsg
+                )
+            )
+            return AssistantResult(
+                reply = "❓ $askMsg",
+                isSuccess = true,
+                actionType = "QUESTION"
+            )
+        }
+
+        val execResult = executePreResolvedIntent(
             intent = resolvedIntent,
             rawInput = expandedInput,
             repository = repository,
@@ -208,6 +265,17 @@ class AccountingAssistant(
             existingWarehouseStocks = resolvedStocks,
             isEnglish = isEnglish
         )
+
+        if (!isSubCommand && execResult.actionType == "QUESTION") {
+            sessionContext = sessionContext.copy(
+                pendingClarification = PendingClarificationState(
+                    originalInput = expandedInput,
+                    partialIntent = resolvedIntent,
+                    promptQuestion = execResult.reply
+                )
+            )
+        }
+        return execResult
     }
 
     suspend fun executePreResolvedIntent(
@@ -240,6 +308,9 @@ class AccountingAssistant(
         )
         if (result.isSuccess && result.actionType !in listOf("CHAT", "QUESTION", "ERROR")) {
             sessionContext = SessionContextResolver.updateContext(sessionContext, intent, result.partyName)
+        } else if (result.actionType == "REPORT") {
+            sessionContext = SessionContextResolver.updateContext(sessionContext, intent, result.partyName)
+                .copy(pendingClarification = null)
         }
         return result
     }
@@ -354,7 +425,9 @@ class AccountingAssistant(
 
         // 3.2 Cash Box Reconciliation (تسوية ومطابقة الصندوق الفعلي)
         if (intent.action == "RECONCILE") {
-            val box = existingBoxes.firstOrNull { it.name.equals(intent.cashBoxName, ignoreCase = true) } ?: defaultBox
+            val box = intent.cashBoxName?.takeIf { it.isNotBlank() }?.let { boxQ ->
+                AccountingTaxonomy.findBestEntityMatch(boxQ, existingBoxes, allowContainerPrefixStrip = true) { it.name }
+            } ?: defaultBox
             val actual = intent.amount
             val tx = repository.reconcileCashBox(box.id, actual, "تسوية جرد فعلي عبر المساعد الذكي", timestamp = effectiveTimestamp)
             val replyMsg = if (tx != null) {
@@ -439,11 +512,47 @@ class AccountingAssistant(
                     "ADD_EXPENSE_CATEGORY", "UPDATE_EXPENSE_CATEGORY", "DELETE_EXPENSE_CATEGORY",
                     "SET_DEFAULT_CURRENCY", "ADD_CURRENCY", "DELETE_TRANSACTION",
                     "ADD_PRODUCT", "UPDATE_PRODUCT", "DELETE_PRODUCT",
-                    "ADD_WAREHOUSE", "UPDATE_WAREHOUSE", "DELETE_WAREHOUSE", "SET_DEFAULT_WAREHOUSE"
+                    "ADD_WAREHOUSE", "UPDATE_WAREHOUSE", "DELETE_WAREHOUSE", "SET_DEFAULT_WAREHOUSE",
+                    "PIN_SESSION_WAREHOUSE", "PIN_SESSION_CASH_BOX", "UNPIN_SESSION_CONTEXT"
                 )
 
         if (isEntityAction) {
             val op = (intent.entityOperation ?: intent.action).uppercase()
+            when (op) {
+                "PIN_SESSION_WAREHOUSE" -> {
+                    val targetWh = intent.warehouseName?.takeIf { it.isNotBlank() }?.let { wq ->
+                        AccountingTaxonomy.findBestEntityMatch(wq, resolvedWarehouses, allowContainerPrefixStrip = true) { it.name }?.name ?: wq
+                    } ?: defaultWarehouse.name
+                    return AssistantResult(
+                        reply = if (isEnglish) "📌 Pinned **$targetWh** as the active warehouse for this session."
+                        else "📌 تم اعتماد وتثبيت **$targetWh** كمخزن رئيسي لهذه الجلسة.",
+                        isSuccess = true,
+                        learnedMemory = savedMemoryFact,
+                        actionType = "MANAGE_ENTITY"
+                    )
+                }
+                "PIN_SESSION_CASH_BOX" -> {
+                    val targetBox = intent.cashBoxName?.takeIf { it.isNotBlank() }?.let { bq ->
+                        AccountingTaxonomy.findBestEntityMatch(bq, existingBoxes, allowContainerPrefixStrip = true) { it.name }?.name ?: bq
+                    } ?: defaultBox.name
+                    return AssistantResult(
+                        reply = if (isEnglish) "📌 Pinned **$targetBox** as the active cash box for this session."
+                        else "📌 تم اعتماد وتثبيت **$targetBox** كصندوق/حساب افتراضي لهذه الجلسة.",
+                        isSuccess = true,
+                        learnedMemory = savedMemoryFact,
+                        actionType = "MANAGE_ENTITY"
+                    )
+                }
+                "UNPIN_SESSION_CONTEXT" -> {
+                    return AssistantResult(
+                        reply = if (isEnglish) "🔓 Session warehouse and cash box pins cleared."
+                        else "🔓 تم إلغاء تثبيت المخزن والصندوق للجلسة والعودة للإعدادات الافتراضية.",
+                        isSuccess = true,
+                        learnedMemory = savedMemoryFact,
+                        actionType = "MANAGE_ENTITY"
+                    )
+                }
+            }
             SalesInventoryAssistantHelper.handleProductOrWarehouseEntityOp(
                 op = op,
                 intent = intent,
@@ -482,11 +591,12 @@ class AccountingAssistant(
                     val pType = intent.partyType ?: if (op.contains("SUPPLIER")) PartyType.SUPPLIER else PartyType.CUSTOMER
                     val phone = intent.partyPhone?.trim() ?: ""
                     val initBal = intent.initialBalance
-                    val existing = existingParties.firstOrNull { it.name.equals(pName, ignoreCase = true) }
+                    val existing = AccountingTaxonomy.findStrictEntityMatch(pName, existingParties, relaxAlPrefix = true) { it.name }
                     if (existing != null) {
                         return AssistantResult(
                             reply = "⚠️ الطرف '${existing.name}' موجود بالفعل في سجلاتك كرصيد: ${currencyFormat.format(existing.balance)} $defaultCurrencySymbol.",
                             isSuccess = true,
+                            partyName = existing.name,
                             learnedMemory = savedMemoryFact,
                             actionType = "MANAGE_ENTITY"
                         )
@@ -528,7 +638,7 @@ class AccountingAssistant(
 
                 op in listOf("UPDATE_PARTY", "EDIT_PARTY", "UPDATE_CUSTOMER", "UPDATE_SUPPLIER", "EDIT_CUSTOMER", "EDIT_SUPPLIER") -> {
                     val pName = intent.partyName?.trim() ?: ""
-                    val matchedParty = existingParties.firstOrNull { it.name.contains(pName, ignoreCase = true) }
+                    val matchedParty = AccountingTaxonomy.findBestEntityMatch(pName, existingParties) { it.name }
                     if (matchedParty != null) {
                         val newPhone = intent.partyPhone?.takeIf { it.isNotBlank() } ?: matchedParty.phone
                         val newName = intent.newName?.takeIf { it.isNotBlank() } ?: matchedParty.name
@@ -561,7 +671,7 @@ class AccountingAssistant(
 
                 op in listOf("DELETE_PARTY", "REMOVE_PARTY", "DELETE_CUSTOMER", "DELETE_SUPPLIER") -> {
                     val pName = intent.partyName?.trim() ?: ""
-                    val matchedParty = existingParties.firstOrNull { it.name.contains(pName, ignoreCase = true) }
+                    val matchedParty = AccountingTaxonomy.findBestEntityMatch(pName, existingParties) { it.name }
                     if (matchedParty != null) {
                         repository.deleteParty(matchedParty)
                         val role = if (matchedParty.type == PartyType.CUSTOMER) "العميل" else "المورد"
@@ -584,7 +694,7 @@ class AccountingAssistant(
                 op in listOf("ADD_CASH_BOX", "ADD_BOX", "ADD_BANK", "NEW_CASH_BOX", "NEW_BANK") -> {
                     val boxName = intent.cashBoxName?.trim()?.ifBlank { null } ?: "صندوق جديد"
                     val initBal = if (intent.amount > 0.0) intent.amount else intent.initialBalance
-                    val existing = existingBoxes.firstOrNull { it.name.equals(boxName, ignoreCase = true) }
+                    val existing = AccountingTaxonomy.findStrictEntityMatch(boxName, existingBoxes, relaxAlPrefix = true) { it.name }
                     if (existing != null) {
                         return AssistantResult(
                             reply = "⚠️ الصندوق أو الحساب البنكي '${existing.name}' موجود مسبقاً برصيد ${currencyFormat.format(existing.balance)} $defaultCurrencySymbol.",
@@ -625,7 +735,7 @@ class AccountingAssistant(
 
                 op in listOf("UPDATE_CASH_BOX", "EDIT_CASH_BOX", "EDIT_BOX", "UPDATE_BOX") -> {
                     val boxName = intent.cashBoxName?.trim() ?: ""
-                    val matchedBox = existingBoxes.firstOrNull { it.name.contains(boxName, ignoreCase = true) }
+                    val matchedBox = AccountingTaxonomy.findBestEntityMatch(boxName, existingBoxes, allowContainerPrefixStrip = true) { it.name }
                     if (matchedBox != null) {
                         if (intent.amount > 0) {
                             repository.setCashBoxBalance(matchedBox.id, intent.amount)
@@ -651,7 +761,7 @@ class AccountingAssistant(
 
                 op in listOf("DELETE_CASH_BOX", "REMOVE_CASH_BOX", "DELETE_BOX", "DELETE_BANK") -> {
                     val boxName = intent.cashBoxName?.trim() ?: ""
-                    val matchedBox = existingBoxes.firstOrNull { it.name.contains(boxName, ignoreCase = true) }
+                    val matchedBox = AccountingTaxonomy.findBestEntityMatch(boxName, existingBoxes, allowContainerPrefixStrip = true) { it.name }
                     if (matchedBox != null) {
                         if (matchedBox.isDefault) {
                             return AssistantResult(
@@ -681,8 +791,8 @@ class AccountingAssistant(
                 op in listOf("TRANSFER_CASH", "TRANSFER") -> {
                     val srcName = intent.cashBoxName?.trim() ?: ""
                     val dstName = intent.targetCashBoxName?.trim() ?: ""
-                    val srcBox = existingBoxes.firstOrNull { it.name.contains(srcName, ignoreCase = true) } ?: defaultBox
-                    val dstBox = existingBoxes.firstOrNull { it.name.contains(dstName, ignoreCase = true) }
+                    val srcBox = AccountingTaxonomy.findBestEntityMatch(srcName, existingBoxes, allowContainerPrefixStrip = true) { it.name } ?: defaultBox
+                    val dstBox = AccountingTaxonomy.findBestEntityMatch(dstName, existingBoxes, allowContainerPrefixStrip = true) { it.name }
                     if (dstBox == null) {
                         return AssistantResult(
                             reply = "⚠️ يرجى تحديد الصندوق أو الحساب البنكي المحول إليه بشكل واضح.",
@@ -722,7 +832,7 @@ class AccountingAssistant(
 
                 op in listOf("ADD_EXPENSE_CATEGORY", "ADD_CATEGORY", "CREATE_CATEGORY", "NEW_CATEGORY") -> {
                     val catName = intent.category.trim().ifBlank { intent.description.trim() }.ifBlank { "بند مصروف جديد" }
-                    val existing = existingCategories.firstOrNull { it.name.equals(catName, ignoreCase = true) }
+                    val existing = AccountingTaxonomy.findStrictEntityMatch(catName, existingCategories, relaxAlPrefix = true) { it.name }
                     if (existing != null) {
                         return AssistantResult(
                             reply = "⚠️ بند المصروف '${existing.name}' مسجل بالفعل في التصنيفات.",
@@ -747,7 +857,7 @@ class AccountingAssistant(
 
                 op in listOf("UPDATE_EXPENSE_CATEGORY", "EDIT_EXPENSE_CATEGORY", "UPDATE_CATEGORY", "RENAME_CATEGORY") -> {
                     val catName = intent.category.trim()
-                    val matched = existingCategories.firstOrNull { it.name.contains(catName, ignoreCase = true) }
+                    val matched = AccountingTaxonomy.findBestEntityMatch(catName, existingCategories) { it.name }
                     if (matched != null) {
                         val newName = intent.newName?.trim()?.takeIf { it.isNotBlank() } ?: matched.name
                         repository.updateExpenseCategory(matched.copy(name = newName))
@@ -769,7 +879,7 @@ class AccountingAssistant(
 
                 op in listOf("DELETE_EXPENSE_CATEGORY", "DELETE_CATEGORY", "REMOVE_CATEGORY") -> {
                     val catName = intent.category.trim()
-                    val matched = existingCategories.firstOrNull { it.name.contains(catName, ignoreCase = true) }
+                    val matched = AccountingTaxonomy.findBestEntityMatch(catName, existingCategories) { it.name }
                     if (matched != null) {
                         repository.deleteExpenseCategory(matched)
                         return AssistantResult(
@@ -863,7 +973,7 @@ class AccountingAssistant(
         // 4. Executable Transaction
         if (intent.transactionType != null && intent.amount > 0) {
             val chosenBox = if (!intent.cashBoxName.isNullOrBlank()) {
-                existingBoxes.firstOrNull { it.name.contains(intent.cashBoxName, ignoreCase = true) }
+                AccountingTaxonomy.findBestEntityMatch(intent.cashBoxName, existingBoxes, allowContainerPrefixStrip = true) { it.name }
                     ?: repository.findOrCreateCashBox(intent.cashBoxName)
             } else {
                 defaultBox
@@ -877,17 +987,15 @@ class AccountingAssistant(
                     TransactionType.SUPPLIER_PAYMENT, TransactionType.SUPPLIER_NEW_CREDIT -> PartyType.SUPPLIER
                     else -> PartyType.CUSTOMER
                 }
-                matchedParty = existingParties.firstOrNull {
-                    it.name.contains(intent.partyName, ignoreCase = true)
-                } ?: repository.findOrCreateParty(intent.partyName, partyType)
+                matchedParty = AccountingTaxonomy.findBestEntityMatch(intent.partyName, existingParties) { it.name }
+                    ?: repository.findOrCreateParty(intent.partyName, partyType)
             }
 
             // Target cash box for transfers
             var targetBox: CashBox? = null
             if (intent.transactionType == TransactionType.TRANSFER && !intent.targetCashBoxName.isNullOrBlank()) {
-                targetBox = existingBoxes.firstOrNull {
-                    it.name.contains(intent.targetCashBoxName, ignoreCase = true)
-                } ?: repository.findOrCreateCashBox(intent.targetCashBoxName)
+                targetBox = AccountingTaxonomy.findBestEntityMatch(intent.targetCashBoxName, existingBoxes, allowContainerPrefixStrip = true) { it.name }
+                    ?: repository.findOrCreateCashBox(intent.targetCashBoxName)
             }
 
             val finalCategory = if (intent.transactionType == TransactionType.EXPENSE) {
@@ -997,7 +1105,8 @@ class AccountingAssistant(
             existingProducts = resolvedProducts.map { it.name },
             existingWarehouses = resolvedWarehouses.map { it.name },
             defaultWarehouseName = defaultWarehouse.name,
-            initialSessionContext = sessionContext
+            initialSessionContext = sessionContext,
+            activeMemories = activeMemories
         )
 
         if (preprocessed.atomizedCommands.isEmpty()) {
@@ -1179,6 +1288,264 @@ class AccountingAssistant(
             isSuccess = reportRes.isSuccess,
             learnedMemory = savedMemoryFact,
             actionType = reportRes.actionType
+        )
+    }
+
+    internal fun reconcileGeminiWithLocalIntent(
+        aiIntent: ParsedAccountingIntent?,
+        localIntent: ParsedAccountingIntent,
+        rawInput: String,
+        defaultCashBoxName: String,
+        defaultWarehouseName: String
+    ): ParsedAccountingIntent {
+        if (aiIntent == null) return localIntent
+
+        if (aiIntent.action in listOf("CHAT", "ADVICE", "QUESTION")) {
+            val localReportOrQuery = localIntent.action in listOf(
+                "REPORT", "QUERY", "INVENTORY_QUERY", "AUDIT", "FINANCIAL_STATEMENTS", "TRIAL_BALANCE"
+            )
+            val localTradeOrStock = localIntent.action in listOf(
+                "SALE_INVOICE", "PURCHASE_INVOICE", "WAREHOUSE_TRANSFER", "ADJUST_STOCK"
+            ) && (localIntent.productItems.isNotEmpty() || localIntent.amount > 0.0)
+            val localEntity = localIntent.action == "MANAGE_ENTITY" && !localIntent.entityOperation.isNullOrBlank()
+            val localTransaction = localIntent.action == "TRANSACTION" &&
+                localIntent.transactionType != null &&
+                localIntent.amount > 0.0
+            if (localReportOrQuery || localTradeOrStock || localEntity || localTransaction) {
+                return localIntent
+            }
+            return aiIntent
+        }
+
+        val normReportOverride = if (
+            aiIntent.action == "REPORT" &&
+            aiIntent.reportType == "VOUCHERS" &&
+            AccountingTaxonomy.isExplicitInvoiceQuery(rawInput)
+        ) {
+            "SALES_PURCHASES_DETAILED"
+        } else {
+            aiIntent.reportType ?: localIntent.reportType
+        }
+
+        val mergedCashBox = when {
+            aiIntent.isCashBoxExplicit && !aiIntent.cashBoxName.isNullOrBlank() -> aiIntent.cashBoxName
+            localIntent.isCashBoxExplicit && !localIntent.cashBoxName.isNullOrBlank() -> localIntent.cashBoxName
+            !aiIntent.cashBoxName.isNullOrBlank() -> aiIntent.cashBoxName
+            else -> localIntent.cashBoxName
+        }
+
+        val mergedWarehouse = when {
+            aiIntent.isWarehouseExplicit && !aiIntent.warehouseName.isNullOrBlank() -> aiIntent.warehouseName
+            localIntent.isWarehouseExplicit && !localIntent.warehouseName.isNullOrBlank() -> localIntent.warehouseName
+            !aiIntent.warehouseName.isNullOrBlank() -> aiIntent.warehouseName
+            else -> localIntent.warehouseName
+        }
+
+        return aiIntent.copy(
+            transactionType = aiIntent.transactionType ?: localIntent.transactionType,
+            partyName = aiIntent.partyName?.takeIf { it.isNotBlank() } ?: localIntent.partyName,
+            partyType = aiIntent.partyType ?: localIntent.partyType,
+            partyPhone = aiIntent.partyPhone?.takeIf { it.isNotBlank() } ?: localIntent.partyPhone,
+            cashBoxName = mergedCashBox,
+            targetCashBoxName = aiIntent.targetCashBoxName?.takeIf { it.isNotBlank() } ?: localIntent.targetCashBoxName,
+            warehouseName = mergedWarehouse,
+            targetWarehouseName = aiIntent.targetWarehouseName?.takeIf { it.isNotBlank() } ?: localIntent.targetWarehouseName,
+            category = aiIntent.category.ifBlank { localIntent.category },
+            amount = if (aiIntent.amount > 0.0) aiIntent.amount else localIntent.amount,
+            productItems = aiIntent.productItems.ifEmpty { localIntent.productItems },
+            entityOperation = aiIntent.entityOperation?.takeIf { it.isNotBlank() } ?: localIntent.entityOperation,
+            newName = aiIntent.newName?.takeIf { it.isNotBlank() } ?: localIntent.newName,
+            transactionDateMillis = aiIntent.transactionDateMillis ?: localIntent.transactionDateMillis,
+            transactionDateLabel = aiIntent.transactionDateLabel ?: localIntent.transactionDateLabel,
+            referenceNumber = aiIntent.referenceNumber.ifBlank { localIntent.referenceNumber },
+            reportType = normReportOverride,
+            reportStartDateMillis = aiIntent.reportStartDateMillis ?: localIntent.reportStartDateMillis,
+            reportEndDateMillis = aiIntent.reportEndDateMillis ?: localIntent.reportEndDateMillis,
+            reportDateRangeLabel = aiIntent.reportDateRangeLabel ?: localIntent.reportDateRangeLabel,
+            invoiceNumberFilter = aiIntent.invoiceNumberFilter?.takeIf { it.isNotBlank() } ?: localIntent.invoiceNumberFilter,
+            tradeDirectionFilter = aiIntent.tradeDirectionFilter?.takeIf { it.isNotBlank() } ?: localIntent.tradeDirectionFilter,
+            referenceFilter = aiIntent.referenceFilter?.takeIf { it.isNotBlank() } ?: localIntent.referenceFilter,
+            voucherNumberFilter = aiIntent.voucherNumberFilter ?: localIntent.voucherNumberFilter,
+            searchKeyword = aiIntent.searchKeyword?.takeIf { it.isNotBlank() } ?: localIntent.searchKeyword,
+            isCashBoxExplicit = aiIntent.isCashBoxExplicit || localIntent.isCashBoxExplicit ||
+                (!mergedCashBox.isNullOrBlank() && !AccountingTaxonomy.normalizedEquals(mergedCashBox, defaultCashBoxName, relaxAlPrefix = true)),
+            isWarehouseExplicit = aiIntent.isWarehouseExplicit || localIntent.isWarehouseExplicit ||
+                (!mergedWarehouse.isNullOrBlank() && !AccountingTaxonomy.normalizedEquals(mergedWarehouse, defaultWarehouseName, relaxAlPrefix = true))
+        )
+    }
+
+    private fun isClarificationCancellation(text: String): Boolean {
+        val norm = AccountingTaxonomy.normalizeForMatching(text)
+        return norm in setOf(
+            "الغاء", "إلغاء", "تجاهل", "لا", "لا شكرا", "توقف", "cancel", "abort", "ignore", "never mind", "no"
+        )
+    }
+
+    private fun tryResolvePendingClarification(
+        replyText: String,
+        pending: PendingClarificationState,
+        defaultCurrencySymbol: String,
+        defaultCashBoxName: String,
+        categoryNames: List<String>,
+        activeMemories: List<AiMemoryFact>,
+        productNames: List<String>,
+        warehouseNames: List<String>,
+        defaultWarehouseName: String,
+        partyNames: List<String>,
+        boxNames: List<String>,
+        isEnglish: Boolean
+    ): ParsedAccountingIntent? {
+        if (isClarificationCancellation(replyText)) return null
+        val norm = AccountingTaxonomy.normalizeForMatching(replyText)
+        val tokens = norm.split(' ').filter { it.isNotBlank() }
+        if (tokens.isEmpty() || tokens.size > 8) return null
+
+        // Never hijack a brand-new report or query command
+        val startsWithNewQuery = listOf("كم", "اعرض", "تقرير", "كشف", "جرد", "ارباح", "ميزان", "show", "report", "statement", "what is")
+            .any { norm.startsWith(AccountingTaxonomy.normalizeForMatching(it)) }
+        if (startsWithNewQuery) return null
+
+        val base = pending.partialIntent
+
+        val forcedReceipt = AccountingTaxonomy.hasAnyNormalized(
+            replyText,
+            listOf("قبض", "سند قبض", "تحصيل", "استلام من عميل", "من العميل", "receipt", "customer receipt")
+        )
+        val forcedSupplierPay = AccountingTaxonomy.hasAnyNormalized(
+            replyText,
+            listOf("دفع للمورد", "دفع لمورد", "سداد لمورد", "سداد للمورد", "صرف لمورد", "صرف للمورد", "للمورد", "supplier payment", "vendor payment")
+        ) || norm == "دفع" || norm == "سداد"
+        val forcedOpeningCustomer = AccountingTaxonomy.hasAnyNormalized(
+            replyText,
+            listOf("رصيد افتتاحي عميل", "رصيد افتتاحي", "ذمة عميل", "ذمة", "عليه", "opening balance", "customer opening")
+        )
+        val forcedOpeningSupplier = AccountingTaxonomy.hasAnyNormalized(
+            replyText,
+            listOf("رصيد افتتاحي مورد", "رصيد مورد", "التزام", "له علينا", "supplier opening")
+        )
+        val forcedExpense = AccountingTaxonomy.hasAnyNormalized(
+            replyText,
+            listOf("مصروف", "مصاريف", "مصروفات", "نفقات", "expense")
+        )
+        val forcedIncome = AccountingTaxonomy.hasAnyNormalized(
+            replyText,
+            listOf("ايراد", "إيراد", "فائده", "فائدة", "income")
+        )
+        val forcedCashMode = AccountingTaxonomy.hasAnyNormalized(replyText, listOf("نقدا", "نقد", "كاش", "cash"))
+        val forcedCreditMode = AccountingTaxonomy.hasAnyNormalized(replyText, listOf("آجل", "اجل", "بالآجل", "بالاجل", "على الحساب", "credit"))
+
+        val mergedParty = base.partyName ?: AccountingTaxonomy.findMatchingNameInText(replyText, partyNames)
+        val mergedBox = AccountingTaxonomy.findMatchingNameInText(replyText, boxNames) ?: base.cashBoxName
+        val mergedWh = AccountingTaxonomy.findMatchingNameInText(replyText, warehouseNames) ?: base.warehouseName
+        val isBoxExplicitNow = AccountingTaxonomy.findMatchingNameInText(replyText, boxNames) != null || base.isCashBoxExplicit
+        val isWhExplicitNow = AccountingTaxonomy.findMatchingNameInText(replyText, warehouseNames) != null || base.isWarehouseExplicit
+
+        when {
+            forcedReceipt && base.amount > 0.0 -> {
+                return base.copy(
+                    action = "TRANSACTION",
+                    transactionType = TransactionType.CUSTOMER_RECEIPT,
+                    partyName = mergedParty,
+                    partyType = PartyType.CUSTOMER,
+                    cashBoxName = mergedBox,
+                    isCashBoxExplicit = isBoxExplicitNow,
+                    replyMessage = ""
+                )
+            }
+            forcedSupplierPay && base.amount > 0.0 -> {
+                return base.copy(
+                    action = "TRANSACTION",
+                    transactionType = TransactionType.SUPPLIER_PAYMENT,
+                    partyName = mergedParty,
+                    partyType = PartyType.SUPPLIER,
+                    cashBoxName = mergedBox,
+                    isCashBoxExplicit = isBoxExplicitNow,
+                    replyMessage = ""
+                )
+            }
+            forcedOpeningCustomer && base.amount > 0.0 -> {
+                return base.copy(
+                    action = "TRANSACTION",
+                    transactionType = TransactionType.CUSTOMER_NEW_DEBIT,
+                    partyName = mergedParty,
+                    partyType = PartyType.CUSTOMER,
+                    cashBoxName = mergedBox,
+                    isCashBoxExplicit = isBoxExplicitNow,
+                    replyMessage = ""
+                )
+            }
+            forcedOpeningSupplier && base.amount > 0.0 -> {
+                return base.copy(
+                    action = "TRANSACTION",
+                    transactionType = TransactionType.SUPPLIER_NEW_CREDIT,
+                    partyName = mergedParty,
+                    partyType = PartyType.SUPPLIER,
+                    cashBoxName = mergedBox,
+                    isCashBoxExplicit = isBoxExplicitNow,
+                    replyMessage = ""
+                )
+            }
+            forcedExpense && base.amount > 0.0 -> {
+                return base.copy(
+                    action = "TRANSACTION",
+                    transactionType = TransactionType.EXPENSE,
+                    partyName = null,
+                    cashBoxName = mergedBox,
+                    isCashBoxExplicit = isBoxExplicitNow,
+                    replyMessage = ""
+                )
+            }
+            forcedIncome && base.amount > 0.0 -> {
+                return base.copy(
+                    action = "TRANSACTION",
+                    transactionType = TransactionType.INCOME,
+                    cashBoxName = mergedBox,
+                    isCashBoxExplicit = isBoxExplicitNow,
+                    replyMessage = ""
+                )
+            }
+            (forcedCashMode || forcedCreditMode) && base.action in listOf("SALE_INVOICE", "PURCHASE_INVOICE") -> {
+                return base.copy(
+                    isCash = forcedCashMode,
+                    partyName = mergedParty,
+                    cashBoxName = mergedBox,
+                    warehouseName = mergedWh,
+                    isCashBoxExplicit = isBoxExplicitNow,
+                    isWarehouseExplicit = isWhExplicitNow,
+                    replyMessage = ""
+                )
+            }
+        }
+
+        // General re-parse of originalInput + clarification reply
+        val combined = "${pending.originalInput} $replyText".trim()
+        val combinedParsed = LocalAccountingNLP.parse(
+            input = combined,
+            defaultCurrencySymbol = defaultCurrencySymbol,
+            defaultCashBoxName = defaultCashBoxName,
+            availableCategories = categoryNames,
+            activeMemories = activeMemories,
+            availableProducts = productNames,
+            availableWarehouses = warehouseNames,
+            defaultWarehouseName = defaultWarehouseName,
+            availableParties = partyNames,
+            availableCashBoxes = boxNames
+        )
+        val isResolved = (combinedParsed.action == "TRANSACTION" && combinedParsed.transactionType != null && combinedParsed.amount > 0.0) ||
+            (combinedParsed.action in listOf("SALE_INVOICE", "PURCHASE_INVOICE", "WAREHOUSE_TRANSFER", "ADJUST_STOCK") &&
+                (combinedParsed.productItems.isNotEmpty() || combinedParsed.amount > 0.0)) ||
+            (combinedParsed.action == "MANAGE_ENTITY" && !combinedParsed.entityOperation.isNullOrBlank())
+
+        if (!isResolved) return null
+
+        return combinedParsed.copy(
+            partyName = combinedParsed.partyName ?: mergedParty,
+            cashBoxName = if (combinedParsed.isCashBoxExplicit) combinedParsed.cashBoxName else (mergedBox ?: combinedParsed.cashBoxName),
+            warehouseName = if (combinedParsed.isWarehouseExplicit) combinedParsed.warehouseName else (mergedWh ?: combinedParsed.warehouseName),
+            isCashBoxExplicit = combinedParsed.isCashBoxExplicit || isBoxExplicitNow,
+            isWarehouseExplicit = combinedParsed.isWarehouseExplicit || isWhExplicitNow,
+            amount = if (combinedParsed.amount > 0.0) combinedParsed.amount else base.amount,
+            replyMessage = if (isEnglish) "" else combinedParsed.replyMessage
         )
     }
 }

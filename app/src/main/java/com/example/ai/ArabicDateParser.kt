@@ -477,8 +477,22 @@ object ArabicDateParser {
         roleLabel: String,
         nowMillis: Long = System.currentTimeMillis()
     ): TabularRowParseResult? {
-        val trimmed = rawRow.trim()
+        var trimmed = rawRow.trim()
         if (trimmed.isBlank()) return null
+
+        // Ignore Markdown separator rows like |---|---|---| or ---
+        if (trimmed.matches(Regex("""^[\s|\-:+=]+$"""))) return null
+
+        // Normalize Markdown pipe-delimited rows "| Name | 5000 | 27-8-2026 |" -> tab-separated columns
+        if (trimmed.contains("|")) {
+            val pipeCells = trimmed.trim('|', ' ')
+                .split('|')
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+            if (pipeCells.size >= 2) {
+                trimmed = pipeCells.joinToString("\t")
+            }
+        }
 
         val dateInfo = extractDateInfo(trimmed, nowMillis)
         val withoutDate = dateInfo.strippedText

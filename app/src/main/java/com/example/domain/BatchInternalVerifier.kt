@@ -1,5 +1,6 @@
 package com.example.domain
 
+import com.example.ai.AccountingTaxonomy
 import com.example.ai.ArabicDateParser
 import com.example.ai.LocalAccountingNLP
 import com.example.ai.ParsedAccountingIntent
@@ -394,7 +395,9 @@ object BatchInternalVerifier {
                 if (intent.transactionType == TransactionType.TRANSFER) {
                     val src = intent.cashBoxName?.trim().orEmpty()
                     val dst = intent.targetCashBoxName?.trim().orEmpty()
-                    if (src.isNotBlank() && dst.isNotBlank() && src.equals(dst, ignoreCase = true)) {
+                    if (src.isNotBlank() && dst.isNotBlank() &&
+                        normalizeEntityToken(src) == normalizeEntityToken(dst)
+                    ) {
                         out.add(
                             BatchCommandWarning(
                                 "التحويل النقدي لنفس الصندوق ($src) غير منطقي في الأمر #$ordinal",
@@ -451,7 +454,7 @@ object BatchInternalVerifier {
                         )
                     )
                 }
-                if (intent.action == "SALE_INVOICE" && (lower.contains("من المورد") || lower.contains("للمورد"))) {
+                if (intent.action == "SALE_INVOICE" && (lower.contains("من المورد") || lower.contains("للمورد") || lower.contains("from supplier") || lower.contains("to supplier"))) {
                     out.add(
                         BatchCommandWarning(
                             "تعارض منطقي: فاتورة مبيعات مع طرف بصيغة 'مورد' في الأمر #$ordinal",
@@ -460,7 +463,7 @@ object BatchInternalVerifier {
                             suggestion = "استبدل 'للمورد/من المورد' بكلمة 'للعميل' إذا كانت بيعاً، أو استخدم 'اشتريت' إذا كانت شراءً."
                         )
                     )
-                } else if (intent.action == "PURCHASE_INVOICE" && (lower.contains("للعميل") || lower.contains("من العميل"))) {
+                } else if (intent.action == "PURCHASE_INVOICE" && (lower.contains("للعميل") || lower.contains("من العميل") || lower.contains("for customer") || lower.contains("from customer"))) {
                     out.add(
                         BatchCommandWarning(
                             "تعارض منطقي: فاتورة مشتريات مع طرف بصيغة 'عميل' في الأمر #$ordinal",
@@ -475,7 +478,9 @@ object BatchInternalVerifier {
             "WAREHOUSE_TRANSFER" -> {
                 val srcWh = intent.warehouseName?.trim().orEmpty()
                 val dstWh = intent.targetWarehouseName?.trim().orEmpty()
-                if (srcWh.isNotBlank() && dstWh.isNotBlank() && srcWh.equals(dstWh, ignoreCase = true)) {
+                if (srcWh.isNotBlank() && dstWh.isNotBlank() &&
+                    normalizeEntityToken(srcWh) == normalizeEntityToken(dstWh)
+                ) {
                     out.add(
                         BatchCommandWarning(
                             "المخزن المصدر والمستلم متطابقان ($srcWh) في الأمر #$ordinal",
@@ -514,7 +519,9 @@ object BatchInternalVerifier {
                 if (op == "TRANSFER_CASH") {
                     val src = intent.cashBoxName?.trim().orEmpty()
                     val dst = intent.targetCashBoxName?.trim().orEmpty()
-                    if (src.isNotBlank() && dst.isNotBlank() && src.equals(dst, ignoreCase = true)) {
+                    if (src.isNotBlank() && dst.isNotBlank() &&
+                        normalizeEntityToken(src) == normalizeEntityToken(dst)
+                    ) {
                         out.add(
                             BatchCommandWarning(
                                 "التحويل النقدي لنفس الصندوق ($src) في الأمر #$ordinal",
@@ -625,47 +632,46 @@ object BatchInternalVerifier {
         val partyRoleSeen = mutableMapOf<String, Pair<PartyType, Int>>() // lowerName -> (role, firstOrdinal)
         val pendingTransfers = mutableListOf<Triple<Int, Int, Triple<String, String, String>>>() // (ordinal, lineKey, (src, dst, itemOrCash))
 
-        val knownWhLower = existingWarehouseNames.map { it.trim().lowercase() }.toSet()
-        val knownProdLower = existingProductNames.map { it.trim().lowercase() }.toSet()
-        val knownBoxLower = existingCashBoxNames.map { it.trim().lowercase() }.toSet()
+        val knownWhLower = existingWarehouseNames.map { normalizeEntityToken(it) }.toSet()
+        val knownProdLower = existingProductNames.map { normalizeProductKey(it) }.toSet()
+        val knownBoxLower = existingCashBoxNames.map { normalizeEntityToken(it) }.toSet()
 
         // First scan: collect where entities are explicitly CREATED so we can catch inverted-order usage before creation
         val creationPositionWh = mutableMapOf<String, Int>()
         val creationPositionProd = mutableMapOf<String, Int>()
         val creationPositionBox = mutableMapOf<String, Int>()
-        val creationDateByEntity = mutableMapOf<String, Pair<Long, Int>>() // "party:name" / "prod:name" -> (millis, ordinal)
+        val creationDateByEntity = mutableMapOf<String, Pair<Long, Int>>() // "party:key" / "prod:key" -> (millis, ordinal)
 
         for ((ordinal, _, pair) in entries) {
             val intent = pair.second
             if (intent.action == "MANAGE_ENTITY") {
                 when (intent.entityOperation?.uppercase()) {
                     "ADD_WAREHOUSE", "NEW_WAREHOUSE" -> {
-                        val n = (intent.warehouseName ?: intent.newName)?.trim()?.lowercase().orEmpty()
+                        val n = (intent.warehouseName ?: intent.newName)?.let { normalizeEntityToken(it) }.orEmpty()
                         if (n.isNotBlank() && n !in creationPositionWh) creationPositionWh[n] = ordinal
                     }
                     "ADD_PRODUCT", "NEW_PRODUCT" -> {
-                        val n = (intent.newName ?: intent.productItems.firstOrNull()?.productName)?.trim()?.lowercase().orEmpty()
+                        val n = (intent.newName ?: intent.productItems.firstOrNull()?.productName)?.let { normalizeProductKey(it) }.orEmpty()
                         if (n.isNotBlank() && n !in creationPositionProd) creationPositionProd[n] = ordinal
                         if (n.isNotBlank() && intent.transactionDateMillis != null) {
                             creationDateByEntity["prod:$n"] = intent.transactionDateMillis to ordinal
                         }
                     }
                     "ADD_CASH_BOX", "ADD_BANK" -> {
-                        val n = intent.cashBoxName?.trim()?.lowercase().orEmpty()
+                        val n = intent.cashBoxName?.let { normalizeEntityToken(it) }.orEmpty()
                         if (n.isNotBlank() && n !in creationPositionBox) creationPositionBox[n] = ordinal
                     }
                     "ADD_PARTY" -> {
-                        val n = intent.partyName?.trim()?.lowercase().orEmpty()
+                        val n = intent.partyName?.let { normalizePartyKey(it) }.orEmpty()
                         if (n.isNotBlank() && intent.transactionDateMillis != null) {
                             creationDateByEntity["party:$n"] = intent.transactionDateMillis to ordinal
                         }
                     }
                 }
-            } else if (intent.action == "PURCHASE_INVOICE" && intent.transactionDateMillis != null) {
             }
         }
 
-        val prodPurchaseDate = mutableMapOf<String, Pair<Long, Int>>() // prodLower -> (millis, ordinal)
+        val prodPurchaseDate = mutableMapOf<String, Pair<Long, Int>>() // prodKey -> (millis, ordinal)
 
         for ((ordinal, lineKey, pair) in entries) {
             val (rawText, intent) = pair
@@ -694,27 +700,27 @@ object BatchInternalVerifier {
             if (intent.action == "MANAGE_ENTITY") {
                 when (op) {
                     "DELETE_PARTY" -> {
-                        val p = intent.partyName?.trim()?.lowercase().orEmpty()
+                        val p = intent.partyName?.let { normalizePartyKey(it) }.orEmpty()
                         if (p.isNotBlank()) deletedParties.add(p)
                     }
                     "DELETE_WAREHOUSE" -> {
-                        val w = (intent.warehouseName ?: intent.newName)?.trim()?.lowercase().orEmpty()
+                        val w = (intent.warehouseName ?: intent.newName)?.let { normalizeEntityToken(it) }.orEmpty()
                         if (w.isNotBlank()) deletedWarehouses.add(w)
                     }
                     "DELETE_PRODUCT" -> {
-                        val pr = (intent.newName ?: intent.productItems.firstOrNull()?.productName)?.trim()?.lowercase().orEmpty()
+                        val pr = (intent.newName ?: intent.productItems.firstOrNull()?.productName)?.let { normalizeProductKey(it) }.orEmpty()
                         if (pr.isNotBlank()) deletedProducts.add(pr)
                     }
                     "DELETE_CASH_BOX" -> {
-                        val b = (intent.cashBoxName ?: intent.newName)?.trim()?.lowercase().orEmpty()
+                        val b = (intent.cashBoxName ?: intent.newName)?.let { normalizeEntityToken(it) }.orEmpty()
                         if (b.isNotBlank()) deletedCashBoxes.add(b)
                     }
                     "ADD_PARTY" -> {
                         val pName = intent.partyName?.trim().orEmpty()
-                        val pLower = pName.lowercase()
-                        if (pLower.isNotBlank()) {
-                            deletedParties.remove(pLower)
-                            val prev = createdParties[pLower]
+                        val pKey = normalizePartyKey(pName)
+                        if (pKey.isNotBlank()) {
+                            deletedParties.remove(pKey)
+                            val prev = createdParties[pKey]
                             if (prev != null) {
                                 val (prevOrd, prevType, prevBal) = prev
                                 val conflict = prevType != intent.partyType || kotlin.math.abs(prevBal - intent.initialBalance) > 0.01
@@ -736,16 +742,16 @@ object BatchInternalVerifier {
                                     )
                                 )
                             } else {
-                                createdParties[pLower] = Triple(ordinal, intent.partyType, intent.initialBalance)
+                                createdParties[pKey] = Triple(ordinal, intent.partyType, intent.initialBalance)
                             }
                         }
                     }
                     "ADD_WAREHOUSE", "NEW_WAREHOUSE" -> {
                         val wName = (intent.warehouseName ?: intent.newName)?.trim().orEmpty()
-                        val wLower = wName.lowercase()
-                        if (wLower.isNotBlank()) {
-                            deletedWarehouses.remove(wLower)
-                            val prevOrd = createdWarehouses[wLower]
+                        val wKey = normalizeEntityToken(wName)
+                        if (wKey.isNotBlank()) {
+                            deletedWarehouses.remove(wKey)
+                            val prevOrd = createdWarehouses[wKey]
                             if (prevOrd != null) {
                                 recordConflict(
                                     lineKey,
@@ -757,16 +763,16 @@ object BatchInternalVerifier {
                                     )
                                 )
                             } else {
-                                createdWarehouses[wLower] = ordinal
+                                createdWarehouses[wKey] = ordinal
                             }
                         }
                     }
                     "ADD_PRODUCT", "NEW_PRODUCT" -> {
                         val prName = (intent.newName ?: intent.productItems.firstOrNull()?.productName)?.trim().orEmpty()
-                        val prLower = prName.lowercase()
-                        if (prLower.isNotBlank()) {
-                            deletedProducts.remove(prLower)
-                            val prevOrd = createdProducts[prLower]
+                        val prKey = normalizeProductKey(prName)
+                        if (prKey.isNotBlank()) {
+                            deletedProducts.remove(prKey)
+                            val prevOrd = createdProducts[prKey]
                             if (prevOrd != null) {
                                 recordConflict(
                                     lineKey,
@@ -778,16 +784,16 @@ object BatchInternalVerifier {
                                     )
                                 )
                             } else {
-                                createdProducts[prLower] = ordinal
+                                createdProducts[prKey] = ordinal
                             }
                         }
                     }
                     "ADD_CASH_BOX", "ADD_BANK" -> {
                         val bName = intent.cashBoxName?.trim().orEmpty()
-                        val bLower = bName.lowercase()
-                        if (bLower.isNotBlank()) {
-                            deletedCashBoxes.remove(bLower)
-                            val prev = createdCashBoxes[bLower]
+                        val bKey = normalizeEntityToken(bName)
+                        if (bKey.isNotBlank()) {
+                            deletedCashBoxes.remove(bKey)
+                            val prev = createdCashBoxes[bKey]
                             if (prev != null) {
                                 val (prevOrd, prevBal) = prev
                                 val diffBal = kotlin.math.abs(prevBal - intent.amount) > 0.01
@@ -801,7 +807,7 @@ object BatchInternalVerifier {
                                     )
                                 )
                             } else {
-                                createdCashBoxes[bLower] = ordinal to intent.amount
+                                createdCashBoxes[bKey] = ordinal to intent.amount
                             }
                         }
                     }
@@ -810,7 +816,8 @@ object BatchInternalVerifier {
 
             // C. Check references to DELETED entities
             val refParty = intent.partyName?.trim().orEmpty()
-            if (refParty.isNotBlank() && refParty.lowercase() in deletedParties && op != "DELETE_PARTY") {
+            val refPartyKey = normalizePartyKey(refParty)
+            if (refPartyKey.isNotBlank() && refPartyKey in deletedParties && op != "DELETE_PARTY") {
                 recordConflict(
                     lineKey,
                     BatchCommandWarning(
@@ -823,7 +830,8 @@ object BatchInternalVerifier {
             }
             listOfNotNull(intent.warehouseName, intent.targetWarehouseName).forEach { w ->
                 val clean = w.trim()
-                if (clean.isNotBlank() && clean.lowercase() in deletedWarehouses && op != "DELETE_WAREHOUSE") {
+                val wKey = normalizeEntityToken(clean)
+                if (wKey.isNotBlank() && wKey in deletedWarehouses && op != "DELETE_WAREHOUSE") {
                     recordConflict(
                         lineKey,
                         BatchCommandWarning(
@@ -837,7 +845,8 @@ object BatchInternalVerifier {
             }
             listOfNotNull(intent.cashBoxName, intent.targetCashBoxName).forEach { b ->
                 val clean = b.trim()
-                if (clean.isNotBlank() && clean.lowercase() in deletedCashBoxes && op != "DELETE_CASH_BOX") {
+                val bKey = normalizeEntityToken(clean)
+                if (bKey.isNotBlank() && bKey in deletedCashBoxes && op != "DELETE_CASH_BOX") {
                     recordConflict(
                         lineKey,
                         BatchCommandWarning(
@@ -850,8 +859,8 @@ object BatchInternalVerifier {
                 }
             }
             intent.productItems.forEach { item ->
-                val prLower = item.productName.trim().lowercase()
-                if (prLower.isNotBlank() && prLower in deletedProducts && op != "DELETE_PRODUCT") {
+                val prKey = normalizeProductKey(item.productName)
+                if (prKey.isNotBlank() && prKey in deletedProducts && op != "DELETE_PRODUCT") {
                     recordConflict(
                         lineKey,
                         BatchCommandWarning(
@@ -868,9 +877,9 @@ object BatchInternalVerifier {
             val isAddWarehouseOp = intent.action == "MANAGE_ENTITY" && (op == "ADD_WAREHOUSE" || op == "NEW_WAREHOUSE")
             if (!isAddWarehouseOp) {
                 listOfNotNull(intent.warehouseName, intent.targetWarehouseName).forEach { w ->
-                    val wLower = w.trim().lowercase()
-                    val createOrd = creationPositionWh[wLower]
-                    if (wLower.isNotBlank() && createOrd != null && ordinal < createOrd && !warehouseMatchesKnown(wLower, knownWhLower)) {
+                    val wKey = normalizeEntityToken(w)
+                    val createOrd = creationPositionWh[wKey]
+                    if (wKey.isNotBlank() && createOrd != null && ordinal < createOrd && !warehouseMatchesKnown(wKey, knownWhLower)) {
                         recordConflict(
                             lineKey,
                             BatchCommandWarning(
@@ -887,9 +896,9 @@ object BatchInternalVerifier {
             val isAddProductOp = intent.action == "MANAGE_ENTITY" && (op == "ADD_PRODUCT" || op == "NEW_PRODUCT")
             if (!isAddProductOp) {
                 intent.productItems.forEach { prodLine ->
-                    val pLower = prodLine.productName.trim().lowercase()
-                    val createOrd = creationPositionProd[pLower]
-                    if (pLower.isNotBlank() && createOrd != null && ordinal < createOrd && pLower !in knownProdLower) {
+                    val pKey = normalizeProductKey(prodLine.productName)
+                    val createOrd = creationPositionProd[pKey]
+                    if (pKey.isNotBlank() && createOrd != null && ordinal < createOrd && pKey !in knownProdLower) {
                         recordConflict(
                             lineKey,
                             BatchCommandWarning(
@@ -906,9 +915,9 @@ object BatchInternalVerifier {
             val isAddBoxOp = intent.action == "MANAGE_ENTITY" && (op == "ADD_CASH_BOX" || op == "ADD_BANK")
             if (!isAddBoxOp) {
                 listOfNotNull(intent.cashBoxName, intent.targetCashBoxName).forEach { b ->
-                    val bLower = b.trim().lowercase()
-                    val createOrd = creationPositionBox[bLower]
-                    if (bLower.isNotBlank() && createOrd != null && ordinal < createOrd && !cashBoxMatchesKnown(bLower, knownBoxLower)) {
+                    val bKey = normalizeEntityToken(b)
+                    val createOrd = creationPositionBox[bKey]
+                    if (bKey.isNotBlank() && createOrd != null && ordinal < createOrd && !cashBoxMatchesKnown(bKey, knownBoxLower)) {
                         recordConflict(
                             lineKey,
                             BatchCommandWarning(
@@ -923,7 +932,7 @@ object BatchInternalVerifier {
             }
 
             // E. Party Role Conflict (same party used as both CUSTOMER and SUPPLIER in the same batch)
-            if (refParty.isNotBlank()) {
+            if (refPartyKey.isNotBlank()) {
                 val inferredRole: PartyType? = when {
                     intent.partyType != null -> intent.partyType
                     intent.action == "SALE_INVOICE" -> PartyType.CUSTOMER
@@ -933,8 +942,7 @@ object BatchInternalVerifier {
                     else -> null
                 }
                 if (inferredRole != null) {
-                    val pKey = refParty.lowercase()
-                    val prevRole = partyRoleSeen[pKey]
+                    val prevRole = partyRoleSeen[refPartyKey]
                     if (prevRole != null && prevRole.first != inferredRole) {
                         val prevLabel = if (prevRole.first == PartyType.CUSTOMER) "عميل" else "مورد"
                         val currLabel = if (inferredRole == PartyType.CUSTOMER) "عميل" else "مورد"
@@ -948,7 +956,7 @@ object BatchInternalVerifier {
                             )
                         )
                     } else if (prevRole == null) {
-                        partyRoleSeen[pKey] = inferredRole to ordinal
+                        partyRoleSeen[refPartyKey] = inferredRole to ordinal
                     }
                 }
             }
@@ -956,8 +964,8 @@ object BatchInternalVerifier {
             // F. Date Chronology Conflict (dependent operation dated explicitly BEFORE creation/purchase date in same batch)
             val currentDate = intent.transactionDateMillis
             if (currentDate != null && !intent.transactionDateLabel.isNullOrBlank()) {
-                if (refParty.isNotBlank() && op != "ADD_PARTY") {
-                    val cDate = creationDateByEntity["party:${refParty.lowercase()}"]
+                if (refPartyKey.isNotBlank() && op != "ADD_PARTY") {
+                    val cDate = creationDateByEntity["party:$refPartyKey"]
                     if (cDate != null && currentDate < cDate.first - 86_400_000L) {
                         recordConflict(
                             lineKey,
@@ -972,14 +980,14 @@ object BatchInternalVerifier {
                 }
                 if (intent.action == "PURCHASE_INVOICE") {
                     intent.productItems.forEach { prodLine ->
-                        val pKey = prodLine.productName.trim().lowercase()
+                        val pKey = normalizeProductKey(prodLine.productName)
                         if (pKey.isNotBlank() && pKey !in prodPurchaseDate) {
                             prodPurchaseDate[pKey] = currentDate to ordinal
                         }
                     }
                 } else if (intent.action == "SALE_INVOICE" || intent.action == "WAREHOUSE_TRANSFER") {
                     intent.productItems.forEach { prodLine ->
-                        val pKey = prodLine.productName.trim().lowercase()
+                        val pKey = normalizeProductKey(prodLine.productName)
                         val buyInfo = prodPurchaseDate[pKey] ?: creationDateByEntity["prod:$pKey"]
                         if (buyInfo != null && currentDate < buyInfo.first - 86_400_000L) {
                             recordConflict(
@@ -998,9 +1006,9 @@ object BatchInternalVerifier {
 
             // G. Circular Transfer Detection (A -> B and B -> A in the same batch for identical item/cash)
             if (intent.action == "WAREHOUSE_TRANSFER") {
-                val src = intent.warehouseName?.trim()?.lowercase().orEmpty()
-                val dst = intent.targetWarehouseName?.trim()?.lowercase().orEmpty()
-                val prodKey = intent.productItems.firstOrNull()?.productName?.trim()?.lowercase().orEmpty()
+                val src = intent.warehouseName?.let { normalizeEntityToken(it) }.orEmpty()
+                val dst = intent.targetWarehouseName?.let { normalizeEntityToken(it) }.orEmpty()
+                val prodKey = intent.productItems.firstOrNull()?.productName?.let { normalizeProductKey(it) }.orEmpty()
                 if (src.isNotBlank() && dst.isNotBlank() && src != dst) {
                     val reverse = pendingTransfers.firstOrNull { (_, _, triple) ->
                         triple.first == dst && triple.second == src && triple.third == "wh:$prodKey"
@@ -1009,7 +1017,7 @@ object BatchInternalVerifier {
                         recordConflict(
                             lineKey,
                             BatchCommandWarning(
-                                "تحويل مخزني دائري متعاكس مع الأمر #${reverse.first} لنفس الصنف ('$src' ↔ '$dst')",
+                                "تحويل مخزني دائري متعاكس مع الأمر #${reverse.first} لنفس الصنف ('${intent.warehouseName}' ↔ '${intent.targetWarehouseName}')",
                                 ConflictSeverity.WARNING,
                                 "CIRCULAR_TRANSFER",
                                 suggestion = "استبعد أحد التحويلين المتعاكسين (#${reverse.first} أو #$ordinal) أو احتفظ بصافي الكمية المنقولة فقط."
@@ -1022,8 +1030,8 @@ object BatchInternalVerifier {
             } else if ((intent.action == "TRANSACTION" && intent.transactionType == TransactionType.TRANSFER) ||
                 (intent.action == "MANAGE_ENTITY" && op == "TRANSFER_CASH")
             ) {
-                val src = intent.cashBoxName?.trim()?.lowercase().orEmpty()
-                val dst = intent.targetCashBoxName?.trim()?.lowercase().orEmpty()
+                val src = intent.cashBoxName?.let { normalizeEntityToken(it) }.orEmpty()
+                val dst = intent.targetCashBoxName?.let { normalizeEntityToken(it) }.orEmpty()
                 if (src.isNotBlank() && dst.isNotBlank() && src != dst) {
                     val reverse = pendingTransfers.firstOrNull { (_, _, triple) ->
                         triple.first == dst && triple.second == src && triple.third == "cash:${intent.amount}"
@@ -1049,25 +1057,36 @@ object BatchInternalVerifier {
     }
 
     private fun normalizeEntityToken(name: String): String {
-        return name.trim().lowercase()
-            .replace(Regex("^(?:مخزن|المخزن|مستودع|المستودع|صندوق|الصندوق|خزينة|الخزينة)\\s+"), "")
-            .replace(Regex("\\s+"), " ")
-            .trim()
+        return AccountingTaxonomy.stripArabicAlPrefix(
+            AccountingTaxonomy.normalizeEntityKey(name, stripContainerPrefix = true)
+        )
     }
 
-    private fun warehouseMatchesKnown(wLower: String, knownWhLower: Set<String>): Boolean {
-        val normTarget = normalizeEntityToken(wLower)
-        return knownWhLower.any { known ->
+    private fun normalizePartyKey(name: String): String {
+        return AccountingTaxonomy.stripArabicAlPrefix(
+            AccountingTaxonomy.normalizeEntityKey(name)
+        )
+    }
+
+    private fun normalizeProductKey(name: String): String {
+        return AccountingTaxonomy.stripArabicAlPrefix(
+            AccountingTaxonomy.normalizeEntityKey(name)
+        )
+    }
+
+    private fun warehouseMatchesKnown(wKey: String, knownWhKeys: Set<String>): Boolean {
+        val normTarget = normalizeEntityToken(wKey)
+        return knownWhKeys.any { known ->
             val normKnown = normalizeEntityToken(known)
-            known == wLower || normKnown == normTarget || known.contains(wLower) || wLower.contains(known)
+            normKnown == normTarget || known.contains(normTarget) || normTarget.contains(known)
         }
     }
 
-    private fun cashBoxMatchesKnown(bLower: String, knownBoxLower: Set<String>): Boolean {
-        val normTarget = normalizeEntityToken(bLower)
-        return knownBoxLower.any { known ->
+    private fun cashBoxMatchesKnown(bKey: String, knownBoxKeys: Set<String>): Boolean {
+        val normTarget = normalizeEntityToken(bKey)
+        return knownBoxKeys.any { known ->
             val normKnown = normalizeEntityToken(known)
-            known == bLower || normKnown == normTarget || known.contains(bLower) || bLower.contains(known)
+            normKnown == normTarget || known.contains(normTarget) || normTarget.contains(known)
         }
     }
 
@@ -1078,14 +1097,14 @@ object BatchInternalVerifier {
 
     private fun hasContradictoryPaymentModes(raw: String, intent: ParsedAccountingIntent? = null): Boolean {
         if (intent != null && intent.action == "TRANSACTION") return false
-        val lower = raw.lowercase()
-        val isReceiptOrPayment = Regex("""(?:^|\s)(?:قبضت|قبض|استلمت|استلم|تحصيل|سددت|سداد|تسديد|دفعت\s+للمورد)(?=\s|$)""")
-            .containsMatchIn(lower)
+        val norm = AccountingTaxonomy.normalizeForMatching(raw)
+        val isReceiptOrPayment = Regex("""(?:^|\s)(?:قبضت|قبض|استلمت|استلم|تحصيل|سددت|سداد|تسديد|دفعت\s+للمورد|\breceived\b|\bcollected\b|\bpaid\s+to\b)(?=\s|$)""")
+            .containsMatchIn(norm)
         if (isReceiptOrPayment) return false
-        val hasCash = Regex("""(?:^|\s)(?:نقداً|نقدا|كاش|نقدي)(?=\s|$)""").containsMatchIn(lower)
-        val hasCredit = Regex("""(?:^|\s)(?:بالآجل|بالاجل|آجل|اجل|على الحساب)(?=\s|$)""").containsMatchIn(lower)
-        val hasPartial = Regex("""(?:دفع\s+(?:منها|منهم|\d)|دفعت\s+(?:منها|منهم|\d)|سدد\s+(?:منها|منهم|\d)|سددت\s+(?:منها|منهم|\d)|مدفوع|المدفوع|عربون|دفعة|والباقي|متبقي)""")
-            .containsMatchIn(lower)
+        val hasCash = Regex("""(?:^|\s)(?:نقدا|كاش|نقدي|\bin\s+cash\b|\bcash\b)(?=\s|$)""").containsMatchIn(norm)
+        val hasCredit = Regex("""(?:^|\s)(?:بالاجل|اجل|علي الحساب|\bon\s+credit\b)(?=\s|$)""").containsMatchIn(norm)
+        val hasPartial = Regex("""(?:دفع\s+(?:منها|منهم|\d)|دفعت\s+(?:منها|منهم|\d)|سدد\s+(?:منها|منهم|\d)|سددت\s+(?:منها|منهم|\d)|مدفوع|المدفوع|عربون|دفعه|والباقي|متبقي|\bpartial\b|\bdeposit\b|\bpaid\s+\d)""")
+            .containsMatchIn(norm)
         return hasCash && hasCredit && !hasPartial
     }
 
@@ -1120,26 +1139,26 @@ object BatchInternalVerifier {
 
     private fun buildCommandSignature(intent: ParsedAccountingIntent, rawText: String): String? {
         if (intent.action in listOf("CHAT", "QUESTION")) {
-            return "RAW:${rawText.trim().lowercase().replace(Regex("\\s+"), " ")}"
+            return "RAW:${AccountingTaxonomy.normalizeEntityKey(rawText)}"
         }
         val itemsSig = intent.productItems.joinToString(",") {
-            "${it.productName.trim().lowercase()}:${it.quantity}:${it.unitPrice ?: 0.0}"
+            "${normalizeProductKey(it.productName)}:${it.quantity}:${it.unitPrice ?: 0.0}"
         }
         val descSig = if (intent.productItems.isEmpty()) {
-            intent.description.trim().lowercase().replace(Regex("\\s+"), " ")
+            AccountingTaxonomy.normalizeEntityKey(intent.description)
         } else ""
         return listOf(
             intent.action,
             intent.entityOperation.orEmpty(),
             intent.transactionType?.name.orEmpty(),
-            intent.category.trim().lowercase(),
+            AccountingTaxonomy.normalizeEntityKey(intent.category),
             intent.amount.toString(),
-            intent.partyName?.trim()?.lowercase().orEmpty(),
-            intent.warehouseName?.trim()?.lowercase().orEmpty(),
-            intent.targetWarehouseName?.trim()?.lowercase().orEmpty(),
-            intent.cashBoxName?.trim()?.lowercase().orEmpty(),
-            intent.targetCashBoxName?.trim()?.lowercase().orEmpty(),
-            intent.newName?.trim()?.lowercase().orEmpty(),
+            intent.partyName?.let { normalizePartyKey(it) }.orEmpty(),
+            intent.warehouseName?.let { normalizeEntityToken(it) }.orEmpty(),
+            intent.targetWarehouseName?.let { normalizeEntityToken(it) }.orEmpty(),
+            intent.cashBoxName?.let { normalizeEntityToken(it) }.orEmpty(),
+            intent.targetCashBoxName?.let { normalizeEntityToken(it) }.orEmpty(),
+            intent.newName?.let { normalizeProductKey(it) }.orEmpty(),
             itemsSig,
             descSig,
             intent.transactionDateLabel.orEmpty()

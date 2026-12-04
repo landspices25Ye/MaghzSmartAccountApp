@@ -1,5 +1,6 @@
 package com.example.domain
 
+import com.example.ai.AccountingTaxonomy
 import com.example.ai.ParsedAccountingIntent
 import com.example.ai.SalesInventoryAssistantHelper
 import com.example.data.model.CashBox
@@ -18,6 +19,10 @@ object BatchConflictAnalyzer {
 
     private val fmt = DecimalFormat("#,##0.##")
 
+    private fun whKey(name: String): String = AccountingTaxonomy.normalizeEntityKey(name, stripContainerPrefix = true)
+    private fun boxKey(name: String): String = AccountingTaxonomy.normalizeEntityKey(name, stripContainerPrefix = true)
+    private fun prodKey(name: String): String = AccountingTaxonomy.stripArabicAlPrefix(AccountingTaxonomy.normalizeEntityKey(name))
+
     fun analyze(
         items: List<BatchCommandItem>,
         products: List<Product>,
@@ -32,13 +37,13 @@ object BatchConflictAnalyzer {
         val simParties = parties.toMutableList()
         val simBoxes = cashBoxes.toMutableList()
 
-        // Track virtual warehouse stock keyed by (warehouseName.lowercase(), productName.lowercase())
+        // Track virtual warehouse stock keyed by canonical (warehouseKey, productKey)
         val whIdToName = warehouses.associate { it.id to it.name }
         val prodIdToName = products.associate { it.id to it.name }
         val simStock = mutableMapOf<Pair<String, String>, Double>()
         for (ws in warehouseStocks) {
-            val wName = whIdToName[ws.warehouseId]?.lowercase() ?: continue
-            val pName = prodIdToName[ws.productId]?.lowercase() ?: continue
+            val wName = whIdToName[ws.warehouseId]?.let { whKey(it) } ?: continue
+            val pName = prodIdToName[ws.productId]?.let { prodKey(it) } ?: continue
             simStock[wName to pName] = (simStock[wName to pName] ?: 0.0) + ws.quantity
         }
         val defaultWhName = (warehouses.firstOrNull { it.isDefault }?.name ?: warehouses.firstOrNull()?.name ?: "المخزن الرئيسي")
@@ -46,13 +51,13 @@ object BatchConflictAnalyzer {
         for (p in products) {
             val hasRow = warehouseStocks.any { it.productId == p.id }
             if (!hasRow && p.quantity != 0.0) {
-                simStock[defaultWhName.lowercase() to p.name.lowercase()] = p.quantity
+                simStock[whKey(defaultWhName) to prodKey(p.name)] = p.quantity
             }
         }
 
         val simCash = mutableMapOf<String, Double>()
         for (b in cashBoxes) {
-            simCash[b.name.lowercase()] = b.balance
+            simCash[boxKey(b.name)] = b.balance
         }
         val defaultBoxName = cashBoxes.firstOrNull { it.isDefault }?.name ?: cashBoxes.firstOrNull()?.name ?: "الصندوق الرئيسي"
 
@@ -94,7 +99,11 @@ object BatchConflictAnalyzer {
 
             fun resolveOrSimulateCashBox(name: String?): String {
                 val clean = name?.trim().takeIf { !it.isNullOrBlank() } ?: defaultBoxName
-                val matched = simBoxes.firstOrNull { it.name.contains(clean, ignoreCase = true) || clean.contains(it.name, ignoreCase = true) }
+                val matched = AccountingTaxonomy.findBestEntityMatch(
+                    query = clean,
+                    candidates = simBoxes,
+                    allowContainerPrefixStrip = true
+                ) { it.name }
                 if (matched != null) return matched.name
                 warnings.add(
                     BatchCommandWarning(
@@ -104,14 +113,18 @@ object BatchConflictAnalyzer {
                     )
                 )
                 simBoxes.add(CashBox(id = virtualIdCounter--, name = clean, balance = 0.0))
-                simCash[clean.lowercase()] = 0.0
+                simCash[boxKey(clean)] = 0.0
                 return clean
             }
 
             fun checkPartyAutoCreate(partyName: String?, isSupplier: Boolean) {
                 val clean = partyName?.trim() ?: return
                 if (clean.isBlank()) return
-                val matched = simParties.firstOrNull { it.name.contains(clean, ignoreCase = true) || clean.contains(it.name, ignoreCase = true) }
+                val matched = AccountingTaxonomy.findStrictEntityMatch(
+                    query = clean,
+                    candidates = simParties,
+                    relaxAlPrefix = true
+                ) { it.name }
                 if (matched == null) {
                     warnings.add(
                         BatchCommandWarning(
@@ -168,7 +181,7 @@ object BatchConflictAnalyzer {
                             }
                             computedTotal += line.quantity * effectivePrice
 
-                            val stockKey = whName.lowercase() to prod.name.lowercase()
+                            val stockKey = whKey(whName) to prodKey(prod.name)
                             val available = simStock[stockKey] ?: 0.0
                             if (available < line.quantity) {
                                 warnings.add(
@@ -185,7 +198,8 @@ object BatchConflictAnalyzer {
                         val net = (computedTotal - intent.discount).coerceAtLeast(0.0)
                         val paid = intent.paidAmount ?: if (intent.isCash != false) net else 0.0
                         if (paid > 0.0) {
-                            simCash[boxName.lowercase()] = (simCash[boxName.lowercase()] ?: 0.0) + paid
+                            val bKey = boxKey(boxName)
+                            simCash[bKey] = (simCash[bKey] ?: 0.0) + paid
                         }
                     }
                 }
@@ -217,15 +231,16 @@ object BatchConflictAnalyzer {
                             }
                             computedTotal += line.quantity * effectiveCost
 
-                            val stockKey = whName.lowercase() to prod.name.lowercase()
+                            val stockKey = whKey(whName) to prodKey(prod.name)
                             simStock[stockKey] = (simStock[stockKey] ?: 0.0) + line.quantity
                         }
 
                         val net = (computedTotal - intent.discount).coerceAtLeast(0.0)
                         val paid = intent.paidAmount ?: if (intent.isCash != false) net else 0.0
                         if (paid > 0.0) {
-                            val newBal = (simCash[boxName.lowercase()] ?: 0.0) - paid
-                            simCash[boxName.lowercase()] = newBal
+                            val bKey = boxKey(boxName)
+                            val newBal = (simCash[bKey] ?: 0.0) - paid
+                            simCash[bKey] = newBal
                             if (newBal < -0.001) {
                                 warnings.add(
                                     BatchCommandWarning(
@@ -246,15 +261,15 @@ object BatchConflictAnalyzer {
                     } else {
                         val srcWh = resolveOrSimulateWarehouse(intent.warehouseName)
                         val dstWh = resolveOrSimulateWarehouse(intent.targetWarehouseName)
-                        if (srcWh.equals(dstWh, ignoreCase = true)) {
+                        if (whKey(srcWh) == whKey(dstWh)) {
                             warnings.add(BatchCommandWarning("المخزن المصدر والمستلم متطابقان ($srcWh)", ConflictSeverity.CRITICAL, "SAME_WAREHOUSE"))
                         } else {
                             val prod = SalesInventoryAssistantHelper.findBestProduct(line.productName, simProducts)
                             if (prod == null) {
                                 warnings.add(BatchCommandWarning("الصنف '${line.productName}' غير موجود في النظام حالياً", ConflictSeverity.WARNING, "MISSING_PRODUCT"))
                             } else {
-                                val srcKey = srcWh.lowercase() to prod.name.lowercase()
-                                val dstKey = dstWh.lowercase() to prod.name.lowercase()
+                                val srcKey = whKey(srcWh) to prodKey(prod.name)
+                                val dstKey = whKey(dstWh) to prodKey(prod.name)
                                 val available = simStock[srcKey] ?: 0.0
                                 if (available < line.quantity) {
                                     warnings.add(
@@ -282,7 +297,7 @@ object BatchConflictAnalyzer {
                         val prod = SalesInventoryAssistantHelper.findBestProduct(prodName, simProducts)
                         if (prod != null) {
                             val newQty = line?.quantity ?: intent.amount
-                            simStock[whName.lowercase() to prod.name.lowercase()] = newQty
+                            simStock[whKey(whName) to prodKey(prod.name)] = newQty
                         } else {
                             warnings.add(BatchCommandWarning("الصنف '$prodName' غير مسجل في قاعدة البيانات", ConflictSeverity.WARNING, "MISSING_PRODUCT"))
                         }
@@ -306,7 +321,7 @@ object BatchConflictAnalyzer {
                                         quantity = qty
                                     )
                                 )
-                                simStock[whName.lowercase() to pName.lowercase()] = qty
+                                simStock[whKey(whName) to prodKey(pName)] = qty
                             }
                         }
                         "ADD_WAREHOUSE", "NEW_WAREHOUSE" -> {
@@ -317,15 +332,15 @@ object BatchConflictAnalyzer {
                         }
                         "ADD_PARTY", "ADD_CUSTOMER", "ADD_SUPPLIER" -> {
                             val pName = intent.partyName ?: ""
-                            if (pName.isNotBlank() && simParties.none { it.name.equals(pName, ignoreCase = true) }) {
+                            if (pName.isNotBlank() && simParties.none { AccountingTaxonomy.normalizedEquals(it.name, pName, relaxAlPrefix = true) }) {
                                 simParties.add(Party(id = virtualIdCounter--, name = pName, type = intent.partyType ?: com.example.data.model.PartyType.CUSTOMER))
                             }
                         }
                         "ADD_CASH_BOX", "ADD_BANK" -> {
                             val bName = intent.cashBoxName ?: ""
-                            if (bName.isNotBlank() && simBoxes.none { it.name.equals(bName, ignoreCase = true) }) {
+                            if (bName.isNotBlank() && simBoxes.none { boxKey(it.name) == boxKey(bName) }) {
                                 simBoxes.add(CashBox(id = virtualIdCounter--, name = bName, balance = intent.amount))
-                                simCash[bName.lowercase()] = intent.amount
+                                simCash[boxKey(bName)] = intent.amount
                             }
                         }
                         "TRANSFER_CASH", "TRANSFER" -> {
@@ -334,9 +349,11 @@ object BatchConflictAnalyzer {
                             } else {
                                 val src = resolveOrSimulateCashBox(intent.cashBoxName)
                                 val dst = resolveOrSimulateCashBox(intent.targetCashBoxName)
-                                val newSrc = (simCash[src.lowercase()] ?: 0.0) - intent.amount
-                                simCash[src.lowercase()] = newSrc
-                                simCash[dst.lowercase()] = (simCash[dst.lowercase()] ?: 0.0) + intent.amount
+                                val srcKey = boxKey(src)
+                                val dstKey = boxKey(dst)
+                                val newSrc = (simCash[srcKey] ?: 0.0) - intent.amount
+                                simCash[srcKey] = newSrc
+                                simCash[dstKey] = (simCash[dstKey] ?: 0.0) + intent.amount
                                 if (newSrc < -0.001) {
                                     warnings.add(BatchCommandWarning("قد ينكشف رصيد [$src] بعد التحويل (${fmt.format(newSrc)})", ConflictSeverity.WARNING, "CASH_OVERDRAFT"))
                                 }
@@ -350,16 +367,17 @@ object BatchConflictAnalyzer {
                         warnings.add(BatchCommandWarning("المبلغ مفقود أو يساوي صفر", ConflictSeverity.CRITICAL, "INVALID_AMOUNT"))
                     } else {
                         val boxName = resolveOrSimulateCashBox(intent.cashBoxName)
+                        val bKey = boxKey(boxName)
                         val isSupplierOp = intent.transactionType == TransactionType.SUPPLIER_PAYMENT || intent.transactionType == TransactionType.SUPPLIER_NEW_CREDIT
                         checkPartyAutoCreate(intent.partyName, isSupplier = isSupplierOp)
 
                         when (intent.transactionType) {
                             TransactionType.CUSTOMER_RECEIPT, TransactionType.INCOME -> {
-                                simCash[boxName.lowercase()] = (simCash[boxName.lowercase()] ?: 0.0) + intent.amount
+                                simCash[bKey] = (simCash[bKey] ?: 0.0) + intent.amount
                             }
                             TransactionType.SUPPLIER_PAYMENT, TransactionType.EXPENSE -> {
-                                val newBal = (simCash[boxName.lowercase()] ?: 0.0) - intent.amount
-                                simCash[boxName.lowercase()] = newBal
+                                val newBal = (simCash[bKey] ?: 0.0) - intent.amount
+                                simCash[bKey] = newBal
                                 if (newBal < -0.001) {
                                     warnings.add(
                                         BatchCommandWarning(
@@ -372,9 +390,10 @@ object BatchConflictAnalyzer {
                             }
                             TransactionType.TRANSFER -> {
                                 val dst = resolveOrSimulateCashBox(intent.targetCashBoxName)
-                                val newSrc = (simCash[boxName.lowercase()] ?: 0.0) - intent.amount
-                                simCash[boxName.lowercase()] = newSrc
-                                simCash[dst.lowercase()] = (simCash[dst.lowercase()] ?: 0.0) + intent.amount
+                                val dstKey = boxKey(dst)
+                                val newSrc = (simCash[bKey] ?: 0.0) - intent.amount
+                                simCash[bKey] = newSrc
+                                simCash[dstKey] = (simCash[dstKey] ?: 0.0) + intent.amount
                                 if (newSrc < -0.001) {
                                     warnings.add(BatchCommandWarning("سينخفض رصيد [$boxName] إلى ${fmt.format(newSrc)}", ConflictSeverity.WARNING, "CASH_OVERDRAFT"))
                                 }

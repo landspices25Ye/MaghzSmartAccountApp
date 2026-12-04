@@ -1,7 +1,9 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.io.StringReader
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import java.util.Properties
 
 plugins {
   alias(libs.plugins.android.application)
@@ -16,6 +18,23 @@ android {
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
+    val versionPropsText = providers.fileContents(
+      rootProject.layout.projectDirectory.file("version.properties")
+    ).asText.orNull
+    val versionProps = Properties().apply {
+      if (!versionPropsText.isNullOrBlank()) {
+        load(StringReader(versionPropsText))
+      }
+    }
+    val pinnedVersionName = versionProps.getProperty("VERSION_NAME")
+      ?.trim()
+      ?.takeIf { it.isNotBlank() }
+      ?: "0.4.0"
+    val pinnedVersionCode = versionProps.getProperty("VERSION_CODE")
+      ?.trim()
+      ?.toIntOrNull()
+      ?: 4
+
     val ciTagVersion = System.getenv("GITHUB_REF_NAME")
       ?.takeIf { System.getenv("GITHUB_REF_TYPE") == "tag" }
       ?.trim()
@@ -27,13 +46,12 @@ android {
       ?.trim()
       ?.takeIf { it.isNotBlank() }
       ?: ciTagVersion
-      ?: "1.0"
+      ?: pinnedVersionName
 
     val resolvedVersionCode = providers.gradleProperty("appVersionCode").orNull
       ?.trim()
       ?.toIntOrNull()
-      ?: System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
-      ?: 1
+      ?: pinnedVersionCode
 
     val nowUtc = ZonedDateTime.now(ZoneOffset.UTC)
     val resolvedBuildDate = providers.gradleProperty("appBuildDate").orNull

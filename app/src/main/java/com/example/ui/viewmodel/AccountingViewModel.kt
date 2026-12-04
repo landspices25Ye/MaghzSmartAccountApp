@@ -1466,6 +1466,7 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                     existingWarehouses = warehouseList.map { it.name },
                     defaultWarehouseName = defaultWh,
                     initialSessionContext = assistant.sessionContext,
+                    activeMemories = aiMemories.value,
                     onProgress = { _, _, stageLabel ->
                         _batchAnalysisProgress.value = stageLabel
                     }
@@ -1521,6 +1522,8 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                     defaultCurrencySymbol = defaultCurr,
                     defaultCashBoxName = defaultBox,
                     availableCategories = categories,
+                    parties = parties.value,
+                    cashBoxes = cashBoxes.value,
                     availableProducts = products.value.map { it.name },
                     availableWarehouses = warehouses.value.map { it.name }
                 )
@@ -1643,14 +1646,26 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         val defaultWh = warehouses.value.firstOrNull { it.isDefault }?.name ?: "المخزن الرئيسي"
         val categories = expenseCategories.value.map { it.name }
 
-        val reparsed = com.example.ai.LocalAccountingNLP.parse(
-            input = trimmed,
+        val expanded = com.example.ai.SessionContextResolver.expandContextualReferences(
+            trimmed,
+            assistant.sessionContext
+        )
+        val baseReparsed = com.example.ai.LocalAccountingNLP.parse(
+            input = expanded,
             defaultCurrencySymbol = defaultCurr,
             defaultCashBoxName = defaultBox,
             availableCategories = categories,
+            activeMemories = aiMemories.value,
             availableProducts = products.value.map { it.name },
             availableWarehouses = warehouses.value.map { it.name },
-            defaultWarehouseName = defaultWh
+            defaultWarehouseName = defaultWh,
+            availableParties = parties.value.map { it.name },
+            availableCashBoxes = cashBoxes.value.map { it.name }
+        )
+        val reparsed = com.example.ai.SessionContextResolver.applyContextFallback(
+            intent = baseReparsed,
+            rawInput = expanded,
+            context = assistant.sessionContext
         )
 
         val updated = _batchItems.value.map { item ->

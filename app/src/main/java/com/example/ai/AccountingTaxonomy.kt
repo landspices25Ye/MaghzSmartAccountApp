@@ -245,9 +245,171 @@ object AccountingTaxonomy {
             .replace('إ', 'ا')
             .replace('آ', 'ا')
             .replace('ى', 'ي')
+            .replace('ة', 'ه')
             .lowercase()
             .replace(Regex("\\s+"), " ")
             .trim()
+    }
+
+    private val CONTAINER_ENTITY_PREFIX_REGEX = Regex(
+        "^(?:مخزن|المخزن|مستودع|المستودع|صندوق|الصندوق|خزينة|خزينه|الخزينة|الخزينه|بنك|البنك|محفظة|محفظه|المحفظة|المحفظه)\\s+"
+    )
+
+    private val NON_ALNUM_AR_EN_REGEX = Regex("[^\\p{L}\\p{N}\\s]+")
+
+    fun stripArabicAlPrefix(normText: String): String {
+        if (normText.isBlank()) return ""
+        return normText.split(' ')
+            .filter { it.isNotBlank() }
+            .joinToString(" ") { token ->
+                if (token.startsWith("ال") && token.length >= 4 && token != "الله") {
+                    token.removePrefix("ال")
+                } else {
+                    token
+                }
+            }
+    }
+
+    /**
+     * Canonical normalized key for deduplicating & tracking entities across orthography variants:
+     * normalizes أ/إ/آ->ا, ى->ي, ة->ه, removes diacritics/punctuation, and trims redundant spaces.
+     */
+    fun normalizeEntityKey(text: String, stripContainerPrefix: Boolean = false): String {
+        var cleaned = normalizeForMatching(text)
+            .replace(NON_ALNUM_AR_EN_REGEX, " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        if (stripContainerPrefix && cleaned.isNotBlank()) {
+            cleaned = cleaned.replace(CONTAINER_ENTITY_PREFIX_REGEX, "").trim()
+        }
+        return cleaned
+    }
+
+    fun normalizedEquals(a: String?, b: String?, relaxAlPrefix: Boolean = false): Boolean {
+        if (a.isNullOrBlank() || b.isNullOrBlank()) return false
+        val keyA = normalizeEntityKey(a)
+        val keyB = normalizeEntityKey(b)
+        if (keyA == keyB) return true
+        return relaxAlPrefix && stripArabicAlPrefix(keyA) == stripArabicAlPrefix(keyB)
+    }
+
+    /**
+     * Exact normalized match (handles أ/ا, ى/ي, ة/ه, diacritics, extra spaces & optional "ال" difference)
+     * without accidentally merging distinct entities like "أحمد" and "أحمد علي".
+     */
+    fun <T> findStrictEntityMatch(
+        query: String,
+        candidates: List<T>,
+        relaxAlPrefix: Boolean = true,
+        nameSelector: (T) -> String
+    ): T? {
+        val normQ = normalizeEntityKey(query)
+        if (normQ.isBlank()) return null
+        candidates.firstOrNull { normalizeEntityKey(nameSelector(it)) == normQ }?.let { return it }
+        if (!relaxAlPrefix) return null
+        val noAlQ = stripArabicAlPrefix(normQ)
+        return candidates.firstOrNull { stripArabicAlPrefix(normalizeEntityKey(nameSelector(it))) == noAlQ }
+    }
+
+    /**
+     * Scored bilingual entity matcher handling Arabic orthography (أ/ا, ة/ه, ى/ي),
+     * optional "ال" prefix, container prefixes (مخزن/صندوق/بنك), and whole-phrase containment
+     * while preventing accidental cross-person collisions ("أحمد علي" vs "علي").
+     */
+    fun <T> findBestEntityMatch(
+        query: String,
+        candidates: List<T>,
+        allowContainerPrefixStrip: Boolean = false,
+        nameSelector: (T) -> String
+    ): T? {
+        val normQ = normalizeEntityKey(query)
+        if (normQ.isBlank() || candidates.isEmpty()) return null
+        val noAlQ = stripArabicAlPrefix(normQ)
+        val containerStrippedQ = if (allowContainerPrefixStrip) {
+            stripArabicAlPrefix(normalizeEntityKey(query, stripContainerPrefix = true))
+        } else noAlQ
+        val qTokens = noAlQ.split(' ').filter { it.length >= 2 }
+
+        var bestCandidate: T? = null
+        var bestScore = Int.MIN_VALUE
+
+        for (candidate in candidates) {
+            val rawName = nameSelector(candidate)
+            val normC = normalizeEntityKey(rawName)
+            if (normC.isBlank()) continue
+            val noAlC = stripArabicAlPrefix(normC)
+            val containerStrippedC = if (allowContainerPrefixStrip) {
+                stripArabicAlPrefix(normalizeEntityKey(rawName, stripContainerPrefix = true))
+            } else noAlC
+
+            val score = when {
+                normC == normQ -> 1000
+                noAlC == noAlQ -> 920
+                allowContainerPrefixStrip && containerStrippedC.isNotBlank() && containerStrippedC == containerStrippedQ -> 860
+                noAlQ.length >= 2 && noAlC.contains(noAlQ) -> {
+                    val isWordBoundary = (" $noAlC ").contains(" $noAlQ ")
+                    (if (isWordBoundary) 760 else 700) - kotlin.math.abs(noAlC.length - noAlQ.length)
+                }
+                qTokens.size == 1 && noAlC.length >= 3 && noAlQ.contains(noAlC) -> {
+                    620 - kotlin.math.abs(noAlQ.length - noAlC.length)
+                }
+                allowContainerPrefixStrip && containerStrippedQ.length >= 2 &&
+                    (containerStrippedC.contains(containerStrippedQ) ||
+                        (containerStrippedC.length >= 3 && containerStrippedQ.contains(containerStrippedC))) -> {
+                    580 - kotlin.math.abs(containerStrippedC.length - containerStrippedQ.length)
+                }
+                qTokens.isNotEmpty() -> {
+                    val cTokens = noAlC.split(' ').filter { it.length >= 2 }
+                    val matchedTokens = qTokens.count { qt ->
+                        cTokens.any { ct -> ct == qt || (qt.length >= 3 && ct.startsWith(qt)) }
+                    }
+                    // Require all query tokens to match when query has >= 2 tokens to avoid "أحمد علي" -> "أحمد محمد"
+                    if ((qTokens.size >= 2 && matchedTokens == qTokens.size) ||
+                        (qTokens.size == 1 && matchedTokens == 1 && qTokens[0].length >= 3)
+                    ) {
+                        500 + matchedTokens * 40 - kotlin.math.abs(cTokens.size - qTokens.size) * 15
+                    } else {
+                        Int.MIN_VALUE
+                    }
+                }
+                else -> Int.MIN_VALUE
+            }
+
+            if (score > bestScore) {
+                bestScore = score
+                bestCandidate = candidate
+            }
+        }
+        return bestCandidate
+    }
+
+    /**
+     * Finds the longest candidate name mentioned inside raw text using normalized Arabic/English matching
+     * (أ/ا, ة/ه, ى/ي, optional "ال"). Returns the canonical candidate name as stored in DB.
+     */
+    fun findMatchingNameInText(rawText: String, candidates: List<String>): String? {
+        val paddedRaw = " ${normalizeEntityKey(rawText)} "
+        val paddedRawNoAl = " ${stripArabicAlPrefix(paddedRaw.trim())} "
+        if (paddedRaw.isBlank()) return null
+
+        val sorted = candidates.distinct().sortedByDescending { it.length }
+        // Pass 1: exact normalized phrase with space boundaries
+        sorted.firstOrNull { cand ->
+            val key = normalizeEntityKey(cand)
+            key.length >= 2 && paddedRaw.contains(" $key ")
+        }?.let { return it }
+
+        // Pass 2: relaxed "ال" prefix match with space boundaries
+        sorted.firstOrNull { cand ->
+            val key = stripArabicAlPrefix(normalizeEntityKey(cand))
+            key.length >= 2 && paddedRawNoAl.contains(" $key ")
+        }?.let { return it }
+
+        // Pass 3: fallback containment for multi-char names (e.g., attached prefix like "لأحمد" / "بالقهوة")
+        return sorted.firstOrNull { cand ->
+            val key = stripArabicAlPrefix(normalizeEntityKey(cand))
+            key.length >= 3 && paddedRawNoAl.contains(key)
+        }
     }
 
     /**

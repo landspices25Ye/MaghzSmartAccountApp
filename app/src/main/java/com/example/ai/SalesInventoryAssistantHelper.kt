@@ -52,7 +52,7 @@ internal object SalesInventoryAssistantHelper {
         }
 
         val box = if (!intent.cashBoxName.isNullOrBlank()) {
-            existingBoxes.firstOrNull { it.name.contains(intent.cashBoxName, ignoreCase = true) }
+            AccountingTaxonomy.findBestEntityMatch(intent.cashBoxName, existingBoxes, allowContainerPrefixStrip = true) { it.name }
                 ?: repository.findOrCreateCashBox(intent.cashBoxName)
         } else {
             defaultBox
@@ -60,7 +60,9 @@ internal object SalesInventoryAssistantHelper {
 
         val party = if (!intent.partyName.isNullOrBlank()) {
             val expectedType = if (isSale) PartyType.CUSTOMER else PartyType.SUPPLIER
-            existingParties.firstOrNull { it.name.contains(intent.partyName, ignoreCase = true) }
+            val typedParties = existingParties.filter { it.type == expectedType }
+            AccountingTaxonomy.findBestEntityMatch(intent.partyName, typedParties) { it.name }
+                ?: AccountingTaxonomy.findBestEntityMatch(intent.partyName, existingParties) { it.name }
                 ?: repository.findOrCreateParty(intent.partyName, expectedType)
         } else null
 
@@ -406,8 +408,8 @@ internal object SalesInventoryAssistantHelper {
         return when (op) {
             "ADD_WAREHOUSE" -> {
                 val whName = intent.warehouseName?.trim()?.ifBlank { null } ?: intent.newName?.trim()?.ifBlank { null } ?: "مخزن جديد"
-                val existing = findBestWarehouse(whName, existingWarehouses)
-                if (existing != null && existing.name.equals(whName, ignoreCase = true)) {
+                val existing = AccountingTaxonomy.findStrictEntityMatch(whName, existingWarehouses) { it.name }
+                if (existing != null) {
                     return AssistantResult(
                         reply = "⚠️ المخزن '${existing.name}' مسجل بالفعل في النظام.",
                         isSuccess = true,
@@ -479,7 +481,7 @@ internal object SalesInventoryAssistantHelper {
                 val pName = intent.newName?.trim()?.ifBlank { null }
                     ?: intent.productItems.firstOrNull()?.productName?.trim()?.ifBlank { null }
                     ?: "صنف جديد"
-                val existing = existingProducts.firstOrNull { it.name.equals(pName, ignoreCase = true) }
+                val existing = AccountingTaxonomy.findStrictEntityMatch(pName, existingProducts) { it.name }
                 if (existing != null) {
                     return AssistantResult(
                         reply = "⚠️ الصنف '${existing.name}' مسجل بالفعل برصيد ${fmt.format(existing.quantity)} ${existing.unit}.",
@@ -514,6 +516,52 @@ internal object SalesInventoryAssistantHelper {
                     actionType = "MANAGE_ENTITY"
                 )
             }
+            "UPDATE_PRODUCT" -> {
+                val pName = intent.productItems.firstOrNull()?.productName?.trim()?.ifBlank { null }
+                    ?: intent.partyName?.trim()?.ifBlank { null }
+                    ?: intent.newName?.trim().orEmpty()
+                val matched = findBestProduct(pName, existingProducts)
+                    ?: return AssistantResult(
+                        reply = "⚠️ لم أجد صنفاً باسم '$pName' لتعديل بياناته.",
+                        isSuccess = false,
+                        learnedMemory = savedMemoryFact,
+                        actionType = "MANAGE_ENTITY"
+                    )
+                val updatedProd = matched.copy(
+                    name = intent.newName?.trim()?.ifBlank { null }?.takeUnless { AccountingTaxonomy.normalizedEquals(it, matched.name) } ?: matched.name,
+                    sellingPrice = intent.sellingPrice?.takeIf { it > 0 } ?: matched.sellingPrice,
+                    costPrice = intent.costPrice?.takeIf { it > 0 } ?: matched.costPrice,
+                    unit = intent.productUnit?.ifBlank { null } ?: matched.unit
+                )
+                repository.updateProduct(updatedProd)
+                AssistantResult(
+                    reply = "✅ تم تحديث الصنف **${updatedProd.name}** (سعر البيع: ${fmt.format(updatedProd.sellingPrice)} $defaultCurrencySymbol | التكلفة: ${fmt.format(updatedProd.costPrice)} $defaultCurrencySymbol).",
+                    isSuccess = true,
+                    learnedMemory = savedMemoryFact,
+                    actionType = "MANAGE_ENTITY"
+                )
+            }
+            "UPDATE_WAREHOUSE" -> {
+                val whName = intent.warehouseName?.trim().orEmpty()
+                val matched = findBestWarehouse(whName, existingWarehouses)
+                    ?: return AssistantResult(
+                        reply = "⚠️ لم أجد مخزناً باسم '$whName' لتعديل بياناته.",
+                        isSuccess = false,
+                        learnedMemory = savedMemoryFact,
+                        actionType = "MANAGE_ENTITY"
+                    )
+                val updatedWh = matched.copy(
+                    name = intent.newName?.trim()?.ifBlank { null } ?: matched.name,
+                    location = intent.description.trim().ifBlank { matched.location }
+                )
+                repository.updateWarehouse(updatedWh)
+                AssistantResult(
+                    reply = "✅ تم تحديث اسم/بيانات المخزن إلى **${updatedWh.name}**.",
+                    isSuccess = true,
+                    learnedMemory = savedMemoryFact,
+                    actionType = "MANAGE_ENTITY"
+                )
+            }
             "DELETE_PRODUCT" -> {
                 val pName = intent.newName?.trim() ?: intent.productItems.firstOrNull()?.productName ?: ""
                 val matched = findBestProduct(pName, existingProducts)
@@ -541,19 +589,20 @@ internal object SalesInventoryAssistantHelper {
     fun findBestProduct(query: String, products: List<Product>): Product? {
         val clean = query.trim()
         if (clean.isBlank()) return null
-        products.firstOrNull { it.name.equals(clean, ignoreCase = true) || it.sku.equals(clean, ignoreCase = true) }?.let { return it }
-        products.firstOrNull { it.name.contains(clean, ignoreCase = true) || clean.contains(it.name, ignoreCase = true) }?.let { return it }
-        val qTokens = clean.lowercase().split(Regex("\\s+")).filter { it.length >= 2 }
-        return products.firstOrNull { prod ->
-            val pTokens = prod.name.lowercase().split(Regex("\\s+"))
-            qTokens.any { qt -> pTokens.any { it == qt || (qt.length >= 3 && it.contains(qt)) } }
-        }
+        products.firstOrNull {
+            AccountingTaxonomy.normalizedEquals(it.name, clean, relaxAlPrefix = true) ||
+                it.sku.equals(clean, ignoreCase = true)
+        }?.let { return it }
+        return AccountingTaxonomy.findBestEntityMatch(clean, products) { it.name }
     }
 
     fun findBestWarehouse(query: String, warehouses: List<Warehouse>): Warehouse? {
         val clean = query.trim()
         if (clean.isBlank()) return null
-        warehouses.firstOrNull { it.name.equals(clean, ignoreCase = true) }?.let { return it }
-        return warehouses.firstOrNull { it.name.contains(clean, ignoreCase = true) || clean.contains(it.name, ignoreCase = true) }
+        return AccountingTaxonomy.findBestEntityMatch(
+            query = clean,
+            candidates = warehouses,
+            allowContainerPrefixStrip = true
+        ) { it.name }
     }
 }

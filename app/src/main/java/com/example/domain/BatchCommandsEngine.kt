@@ -106,7 +106,7 @@ object BatchCommandsEngine {
     ).sortedByDescending { it.length }.joinToString("|") { Regex.escape(it) }
 
     private val DIRECTIVE_HEADER_PREFIX_REGEX = Regex(
-        """^((?:في|بـ?|من)\s+(?:مخزن|المخزن|مستودع|المستودع|صندوق|الصندوق|خزينة|بنك)\b[^:]*|(?:للعميل|للمورد|العميل|المورد)\b[^:]*|اجعل\b[^:]*|(?:تاريخ العمليات|تاريخ الأرصدة|بتاريخ|تاريخ)\b[^:]*|(?:ضيف|أضف|اضف|سجل)\s+(?:العملاء|الموردين)[^:]*|بالآجل|بالاجل|نقداً|نقدا)\s*:\s*(.+)$""",
+        """^((?:في|بـ?|من)\s+(?:مخزن|المخزن|مستودع|المستودع|صندوق|الصندوق|خزينة|بنك)\b[^:]*|(?:للعميل|للمورد|العميل|المورد)\b[^:]*|اجعل\b[^:]*|(?:تاريخ العمليات|تاريخ الأرصدة|تاريخ الارصدة|بتاريخ|تاريخ)\b[^:]*|(?:ضيف|أضف|اضف|سجل)\s+(?:العملاء|الموردين)[^:]*|بالآجل|بالاجل|نقداً|نقدا|(?:in|from)\s+(?:warehouse|main warehouse|branch)\b[^:]*|(?:for\s+(?:customer|client|supplier|vendor)|customer|supplier)\b[^:]*|(?:use\s+.+?\s+for\s+all|on\s+credit|cash\s+only|date)\b[^:]*|(?:add|import)\s+(?:customers|suppliers)\b[^:]*)\s*:\s*(.+)$""",
         RegexOption.IGNORE_CASE
     )
 
@@ -122,16 +122,22 @@ object BatchCommandsEngine {
     fun containsBatchDirective(input: String): Boolean {
         val trimmed = input.trim()
         if (trimmed.isBlank()) return false
-        val lower = trimmed.lowercase()
+        val norm = com.example.ai.AccountingTaxonomy.normalizeForMatching(trimmed)
         val hasSplitDirective = Regex(
-            """(اقسم|قسم|مناصفة|بالنصف)\s+(?:المبلغ|المبالغ|بين|\d+(?:\.\d+)?|مناصفة|بالنصف|\s)*?(?:بين\s+)?[^\n؛,]+?\s+و\s*[^\n؛,]+""",
+            """(اقسم|قسم|مناصفة|مناصفه|بالنصف)\s+(?:المبلغ|المبالغ|بين|\d+(?:\.\d+)?|مناصفة|مناصفه|بالنصف|\s)*?(?:بين\s+)?[^\n؛,]+?\s+و\s*[^\n؛,]+""",
+            RegexOption.IGNORE_CASE
+        ).containsMatchIn(trimmed) || Regex(
+            """(?:split|divide)\s+(?:the\s+amounts?|amounts?|it|them|50/50|equally|\d+(?:\.\d+)?|\s)*?(?:between\s+)?[A-Za-z0-9\s._'-]+?\s+and\s+[A-Za-z0-9\s._'-]+""",
             RegexOption.IGNORE_CASE
         ).containsMatchIn(trimmed)
-        val hasTabularHeader = lower.contains("ضيف العملاء") || lower.contains("أضف العملاء") ||
-            lower.contains("اضف العملاء") || lower.contains("إضافة عملاء") || lower.contains("سجل العملاء") ||
-            lower.contains("ضيف الموردين") || lower.contains("أضف الموردين") ||
-            lower.contains("اضف الموردين") || lower.contains("إضافة موردين") || lower.contains("سجل الموردين")
-        return hasSplitDirective || hasTabularHeader
+        val hasTabularHeader = listOf(
+            "ضيف العملاء", "اضف العملاء", "اضافه عملاء", "سجل العملاء",
+            "ضيف الموردين", "اضف الموردين", "اضافه موردين", "سجل الموردين",
+            "add customers", "add suppliers", "import customers", "import suppliers"
+        ).any { norm.contains(com.example.ai.AccountingTaxonomy.normalizeForMatching(it)) }
+        val hasForAllDirective = norm.contains("for all") || norm.contains("جميع العمليات") ||
+            norm.contains("كل العمليات") || norm.contains("اجعل")
+        return hasSplitDirective || hasTabularHeader || hasForAllDirective
     }
 
     fun splitBatchText(input: String): List<String> {
@@ -201,7 +207,8 @@ object BatchCommandsEngine {
         val lower = text.trim().lowercase()
         val isMemoryOrSplit = lower.startsWith("تذكر ان") || lower.startsWith("تذكر أن") ||
             lower.startsWith("احفظ عندك") || lower.startsWith("remember") ||
-            lower.startsWith("اقسم") || lower.startsWith("قسم ")
+            lower.startsWith("اقسم") || lower.startsWith("قسم ") ||
+            lower.startsWith("split ") || lower.startsWith("divide ")
         if (isMemoryOrSplit) return true
 
         val reportStarters = listOf(
@@ -263,12 +270,16 @@ object BatchCommandsEngine {
         if (rawCommands.isEmpty()) return Pair("لم يتم العثور على أوامر", emptyList())
 
         val directivesApplied = mutableListOf<String>()
-        val lowerInput = input.lowercase()
+        val normInput = com.example.ai.AccountingTaxonomy.normalizeForMatching(input)
 
-        val isBatchAddCustomer = lowerInput.contains("ضيف العملاء") || lowerInput.contains("أضف العملاء") ||
-                lowerInput.contains("اضف العملاء") || lowerInput.contains("إضافة عملاء") || lowerInput.contains("سجل العملاء")
-        val isBatchAddSupplier = lowerInput.contains("ضيف الموردين") || lowerInput.contains("أضف الموردين") ||
-                lowerInput.contains("اضف الموردين") || lowerInput.contains("إضافة موردين") || lowerInput.contains("سجل الموردين")
+        val isBatchAddCustomer = listOf(
+            "ضيف العملاء", "اضف العملاء", "اضافه عملاء", "سجل العملاء",
+            "add customers", "import customers"
+        ).any { normInput.contains(com.example.ai.AccountingTaxonomy.normalizeForMatching(it)) }
+        val isBatchAddSupplier = listOf(
+            "ضيف الموردين", "اضف الموردين", "اضافه موردين", "سجل الموردين",
+            "add suppliers", "import suppliers"
+        ).any { normInput.contains(com.example.ai.AccountingTaxonomy.normalizeForMatching(it)) }
 
         val finalCommands = mutableListOf<String>()
 
@@ -277,41 +288,55 @@ object BatchCommandsEngine {
             directivesApplied.add("استخراج وتفكيك جدول إضافة الـ ${entityTypeLabel}ين")
 
             for (cmd in rawCommands) {
-                if ((cmd.contains("العملاء") || cmd.contains("الموردين") || cmd.contains("الرصيد") || cmd.contains("تاريخ")) &&
-                    !cmd.contains(Regex("""\d+"""))
+                val trimmed = cmd.trim()
+                if (trimmed.matches(Regex("""^[\|\s\-:=+]+$"""))) continue
+                val normCmd = com.example.ai.AccountingTaxonomy.normalizeForMatching(trimmed)
+                if ((normCmd.contains("العملاء") || normCmd.contains("الموردين") || normCmd.contains("الرصيد") ||
+                        normCmd.contains("تاريخ") || normCmd.contains("customer") || normCmd.contains("supplier") ||
+                        normCmd.contains("balance")) &&
+                    !trimmed.contains(Regex("""[0-9٠-٩]"""))
                 ) {
                     continue
                 }
 
-                val parsedRow = com.example.ai.ArabicDateParser.parseTabularEntityRow(cmd, entityTypeLabel)
+                val parsedRow = com.example.ai.ArabicDateParser.parseTabularEntityRow(trimmed, entityTypeLabel)
                 if (parsedRow != null) {
                     finalCommands.add(parsedRow.explicitCommandText)
                 } else {
-                    finalCommands.add(cmd)
+                    finalCommands.add(trimmed)
                 }
             }
         } else {
-            val boxMatch = Regex("""(من صندوق|من خزينة|من حساب بنك|من بنك)\s+([^\n؛,]+)""", RegexOption.IGNORE_CASE).find(input)
-            val boxOverride = boxMatch?.groupValues?.get(2)?.trim()
+            val boxMatchAr = Regex("""(?:من صندوق|من خزينة|من حساب بنك|من بنك|اعتمد صندوق)\s+([^\n؛,.:]+)""", RegexOption.IGNORE_CASE).find(input)
+            val boxMatchEn = Regex("""(?:use|from)\s+(?:cash\s*box|box|bank)?\s*([A-Za-z0-9\s._'-]+?\s*(?:cash\s*box|box|bank))\s*(?:for all|:)?""", RegexOption.IGNORE_CASE).find(input)
+            val boxOverride = boxMatchAr?.groupValues?.get(1)?.trim() ?: boxMatchEn?.groupValues?.get(1)?.trim()
 
-            val splitMatch = Regex("""(اقسم|قسم|مناصفة|بالنصف)\s+(?:المبلغ|المبالغ|بين)?\s+([^\n؛,و]+)\s+و\s+([^\n؛,]+)""", RegexOption.IGNORE_CASE).find(input)
+            val splitMatchAr = Regex("""(اقسم|قسم|مناصفة|مناصفه|بالنصف)\s+(?:المبلغ|المبالغ|بين|\d+(?:\.\d+)?|مناصفة|مناصفه|بالنصف|\s)*?(?:بين\s+)?([^\n؛,]+?)\s+و\s+([^\n؛,]+)""", RegexOption.IGNORE_CASE).find(input)
+            val splitMatchEn = Regex("""(?:split|divide)\s+(?:the\s+amounts?|amounts?|it|them|50/50|equally|\d+(?:\.\d+)?|\s)*?(?:between\s+)?([A-Za-z0-9\s._'-]+?)\s+and\s+([A-Za-z0-9\s._'-]+)""", RegexOption.IGNORE_CASE).find(input)
 
-            if (splitMatch != null) {
-                val partyA = splitMatch.groupValues[2].trim()
-                val partyB = splitMatch.groupValues[3].trim()
+            if (splitMatchAr != null || splitMatchEn != null) {
+                val partyA = (splitMatchAr?.groupValues?.get(2) ?: splitMatchEn!!.groupValues[1]).trim()
+                val partyB = (splitMatchAr?.groupValues?.get(3) ?: splitMatchEn!!.groupValues[2]).trim()
                 directivesApplied.add("تقسيم المبالغ مناصفة بين $partyA و $partyB")
 
                 for (cmd in rawCommands) {
-                    if (cmd.contains("اقسم") || cmd.contains("قسم")) continue
+                    val normCmd = com.example.ai.AccountingTaxonomy.normalizeForMatching(cmd)
+                    if (normCmd.contains("اقسم") || normCmd.contains("قسم") || normCmd.startsWith("split ") || normCmd.startsWith("divide ")) continue
 
                     val amountMatch = Regex("""\d+(\.\d+)?""").find(cmd)
                     if (amountMatch != null) {
                         val fullAmount = amountMatch.value.toDoubleOrNull() ?: 0.0
                         val halfAmount = fullAmount / 2.0
-                        val formattedHalf = if (halfAmount % 1.0 == 0.0) halfAmount.toLong().toString() else String.format("%.2f", halfAmount)
+                        val formattedHalf = if (halfAmount % 1.0 == 0.0) halfAmount.toLong().toString() else String.format(java.util.Locale.US, "%.2f", halfAmount)
+                        val isEnglishCmd = !Regex("""[\u0600-\u06FF]""").containsMatchIn(cmd)
 
-                        finalCommands.add(cmd.replace(amountMatch.value, formattedHalf) + " للعميل $partyA")
-                        finalCommands.add(cmd.replace(amountMatch.value, formattedHalf) + " للعميل $partyB")
+                        if (isEnglishCmd) {
+                            finalCommands.add(cmd.replace(amountMatch.value, formattedHalf) + " for customer $partyA")
+                            finalCommands.add(cmd.replace(amountMatch.value, formattedHalf) + " for customer $partyB")
+                        } else {
+                            finalCommands.add(cmd.replace(amountMatch.value, formattedHalf) + " للعميل $partyA")
+                            finalCommands.add(cmd.replace(amountMatch.value, formattedHalf) + " للعميل $partyB")
+                        }
                     } else {
                         finalCommands.add(cmd)
                     }
@@ -319,8 +344,11 @@ object BatchCommandsEngine {
             } else {
                 for (cmd in rawCommands) {
                     var processedCmd = cmd
-                    if (boxOverride != null && !cmd.contains("صندوق") && !cmd.contains("بنك") && !cmd.contains("مخزن")) {
-                        processedCmd = "$cmd من صندوق $boxOverride"
+                    if (boxOverride != null && !cmd.contains("صندوق") && !cmd.contains("بنك") && !cmd.contains("مخزن") &&
+                        !cmd.lowercase().contains("cash box") && !cmd.lowercase().contains("bank")
+                    ) {
+                        val isEnglishCmd = !Regex("""[\u0600-\u06FF]""").containsMatchIn(cmd)
+                        processedCmd = if (isEnglishCmd) "$cmd from cash box $boxOverride" else "$cmd من صندوق $boxOverride"
                     }
                     finalCommands.add(processedCmd)
                 }
@@ -425,7 +453,9 @@ object BatchCommandsEngine {
                 availableCategories = availableCategories,
                 availableProducts = availableProducts,
                 availableWarehouses = availableWarehouses,
-                defaultWarehouseName = defaultWhName
+                defaultWarehouseName = defaultWhName,
+                availableParties = parties.map { it.name },
+                availableCashBoxes = cashBoxes.map { it.name }
             )
 
             result.add(
@@ -518,14 +548,18 @@ object BatchCommandsEngine {
                 val currentStocks = repository.getAllWarehouseStocksList()
 
                 val assistantResult = if (item.parsedIntent != null && !item.isEdited) {
+                    val expandedRaw = com.example.ai.SessionContextResolver.expandContextualReferences(
+                        item.rawText,
+                        assistant.sessionContext
+                    )
                     val contextualIntent = com.example.ai.SessionContextResolver.applyContextFallback(
                         intent = item.parsedIntent,
-                        rawInput = item.rawText,
+                        rawInput = expandedRaw,
                         context = assistant.sessionContext
                     )
                     assistant.executePreResolvedIntent(
                         intent = contextualIntent,
-                        rawInput = item.rawText,
+                        rawInput = expandedRaw,
                         repository = repository,
                         existingParties = currentParties,
                         existingBoxes = currentBoxes,

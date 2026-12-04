@@ -160,4 +160,18 @@ class AboutUsScreenRobolectricTest {
         assertEquals(0, compareSemanticVersions("1.0.0", "1.0"))
         assertTrue(compareSemanticVersions("0.9", "1.0") < 0)
     }
+
+    @Test
+    fun buildConfigHasValidSemVerAndMinimumVersionCode() {
+        val semVerPattern = Regex("""^\d+\.\d+\.\d+(?:[-+].+)?$""")
+        assertTrue(
+            "Expected semantic version name, got '${BuildConfig.VERSION_NAME}'",
+            semVerPattern.matches(BuildConfig.VERSION_NAME)
+        )
+        assertTrue(
+            "Expected VERSION_CODE >= 4, got ${BuildConfig.VERSION_CODE}",
+            BuildConfig.VERSION_CODE >= 4
+        )
+        assertTrue(BuildConfig.BUILD_DATE.isNotBlank())
+    }
 }

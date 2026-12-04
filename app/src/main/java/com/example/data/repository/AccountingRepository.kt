@@ -392,6 +392,11 @@ class AccountingRepository(val database: AppDatabase) {
     suspend fun findOrCreateParty(name: String, type: PartyType, phone: String = ""): Party {
         val cleanName = name.trim()
         val existing = partyDao.getPartyByName(cleanName)
+            ?: com.example.ai.AccountingTaxonomy.findStrictEntityMatch(
+                cleanName,
+                partyDao.getAllParties(),
+                relaxAlPrefix = true
+            ) { it.name }
         if (existing != null) return existing
         val newParty = Party(
             name = cleanName,
@@ -406,6 +411,11 @@ class AccountingRepository(val database: AppDatabase) {
     suspend fun findOrCreateCashBox(name: String): CashBox {
         val cleanName = name.trim()
         val existing = cashBoxDao.getCashBoxByName(cleanName)
+            ?: com.example.ai.AccountingTaxonomy.findStrictEntityMatch(
+                cleanName,
+                cashBoxDao.getAllCashBoxes(),
+                relaxAlPrefix = true
+            ) { it.name }
         if (existing != null) return existing
         val newBox = CashBox(
             name = cleanName,
@@ -806,9 +816,15 @@ class AccountingRepository(val database: AppDatabase) {
 
     suspend fun findOrCreateWarehouse(name: String): Warehouse {
         val cleanName = name.trim()
+        val allWh = warehouseDao.getAllWarehouses()
         val existing = warehouseDao.getWarehouseByName(cleanName)
+            ?: com.example.ai.AccountingTaxonomy.findStrictEntityMatch(
+                cleanName,
+                allWh,
+                relaxAlPrefix = true
+            ) { it.name }
         if (existing != null) return existing
-        val hasAny = warehouseDao.getAllWarehouses().isNotEmpty()
+        val hasAny = allWh.isNotEmpty()
         val newWh = Warehouse(
             name = cleanName,
             isDefault = !hasAny

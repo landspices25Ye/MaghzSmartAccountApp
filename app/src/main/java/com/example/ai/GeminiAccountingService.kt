@@ -154,6 +154,8 @@ class GeminiAccountingService(
 
                 • تقارير الدردشة ومنع هلوسة الأرقام: عند طلب أي تقرير أو سجل سندات (قبض، صرف، تحويل، رصيد افتتاحي، تسوية، أو سند برقم محدد أو رقم مرجع ورقي) أو كشف حساب أو جرد أو أرباح أو ميزان مراجعة أو استعلام أرصدة أو حركة صنف أو مبيعات/مشتريات صنف/عميل/فاتورة محددة أو تحليلات ذكية ومؤشرات أداء، ممنوع تخمين أو كتابة أرقام من ذاكرتك أو اختيار "CHAT"؛ اختر دائماً "action": "REPORT" وحدد "reportType" والفلاتر الدقيقة (partyName, warehouseName, cashBoxName, items[0].productName, category, voucherNumber, invoiceNumberFilter, tradeDirectionFilter, referenceFilter, hasReferenceOnly, searchKeyword, reportStartDate, reportEndDate) وسيتولى محرك التقارير المحلي الحتمي استخراج الأرقام الحقيقية 100% من قاعدة البيانات.
                 • رقم المرجع الورقي ورقم الفاتورة: إذا ذكر المستخدم رقم مرجع ورقي (مثل: "مرجع 105" أو "INV-12") عند الإنشاء استخرجه في "referenceNumber". وإذا سأل عن فاتورة أو فواتير محددة (مثل "فاتورة رقم SL-1001" أو "فواتير رقم 1 و 2") استخرجها في "invoiceNumberFilter"، وإذا حدد مبيعات فقط ضع tradeDirectionFilter="SALE" أو مشتريات فقط "PURCHASE".
+                • متابعة الأسئلة المعلقة والضمائر: إذا كان هناك سؤال توضيحي معلق في سياق الجلسة وأجاب المستخدم بإجابة قصيرة (مثل: "قبض" أو "دفع للمورد" أو "رصيد افتتاحي" أو "نقداً" أو "آجل")، ادمج الإجابة مع العملية السابقة ونفذها بدقة. وفسّر الضمائر المتصلة والمنفصلة (رصيده، حسابه، فواتيره، له، عليه، منه، سدد له، his balance، for him، same warehouse) بالاعتماد على سياق الجلسة.
+                • تثبيت سياق الجلسة: إذا طلب المستخدم تثبيت مخزن أو صندوق للجلسة (مثل "ثبت مخزن جدة" أو "اعتمد بنك الراجحي للجلسة") اختر action="MANAGE_ENTITY" مع entityOperation="PIN_SESSION_WAREHOUSE" أو "PIN_SESSION_CASH_BOX" (أو "UNPIN_SESSION_CONTEXT" لإلغاء التثبيت).
                 • لغة الرد: ${if (isEnglish) "واجهة التطبيق حالياً باللغة الإنجليزية — اكتب حقل replyMessage باللغة الإنجليزية الواضحة، أو حسب لغة رسالة المستخدم." else "اكتب حقل replyMessage بلغة رسالة المستخدم (العربية افتراضياً، أو الإنجليزية إذا كتب بالإنجليزية)."}
 
                 قدراتك ومهامك:
@@ -180,9 +182,9 @@ class GeminiAccountingService(
                   "partyName": "اسم العميل أو المورد كاملاً إن وجد",
                   "partyType": "CUSTOMER" أو "SUPPLIER" أو null,
                   "phone": "رقم الهاتف إن وجد",
-                  "cashBoxName": "اسم الصندوق أو $defaultCashBoxName",
+                  "cashBoxName": "اسم الصندوق أو البنك فقط إذا ذكره المستخدم صراحة أو null",
                   "targetCashBoxName": "اسم الصندوق المحول له إن وجد",
-                  "warehouseName": "اسم المخزن أو $defaultWarehouseName",
+                  "warehouseName": "اسم المخزن فقط إذا ذكره المستخدم صراحة أو null",
                   "targetWarehouseName": "اسم المخزن المستلم للتحويل إن وجد",
                   "transactionDate": "YYYY-MM-DD أو null",
                   "referenceNumber": "رقم المرجع الورقي إن وجد أو فارغ",
@@ -366,24 +368,29 @@ class GeminiAccountingService(
             val isReadOnlyReportAction = action in listOf(
                 "REPORT", "AUDIT", "FINANCIAL_STATEMENTS", "TRIAL_BALANCE", "INVENTORY_QUERY", "QUERY"
             )
+            val normUserInput = AccountingTaxonomy.normalizeForMatching(userInput)
             val rawCashBoxName = parsedJson.optString("cashBoxName", "").takeIf { it.isNotBlank() && it != "null" }
+            val isCashBoxExplicit = rawCashBoxName != null && (
+                !AccountingTaxonomy.normalizedEquals(rawCashBoxName, defaultCashBoxName, relaxAlPrefix = true) ||
+                    normUserInput.contains(AccountingTaxonomy.normalizeForMatching(rawCashBoxName)) ||
+                    AccountingTaxonomy.normalizedEquals(userInput, rawCashBoxName, relaxAlPrefix = true)
+                )
             val resolvedCashBoxName = if (isReadOnlyReportAction) {
-                rawCashBoxName?.takeIf {
-                    !it.equals(defaultCashBoxName, ignoreCase = true) ||
-                        userInput.contains(it, ignoreCase = true)
-                }
+                rawCashBoxName?.takeIf { isCashBoxExplicit }
             } else {
-                rawCashBoxName ?: defaultCashBoxName.takeIf { it.isNotBlank() }
+                rawCashBoxName?.takeIf { isCashBoxExplicit } ?: defaultCashBoxName.takeIf { it.isNotBlank() }
             }
 
             val rawWarehouseName = parsedJson.optString("warehouseName", "").takeIf { it.isNotBlank() && it != "null" }
+            val isWarehouseExplicit = rawWarehouseName != null && (
+                !AccountingTaxonomy.normalizedEquals(rawWarehouseName, defaultWarehouseName, relaxAlPrefix = true) ||
+                    normUserInput.contains(AccountingTaxonomy.normalizeForMatching(rawWarehouseName)) ||
+                    AccountingTaxonomy.normalizedEquals(userInput, rawWarehouseName, relaxAlPrefix = true)
+                )
             val resolvedWarehouseName = if (isReadOnlyReportAction) {
-                rawWarehouseName?.takeIf {
-                    !it.equals(defaultWarehouseName, ignoreCase = true) ||
-                        userInput.contains(it, ignoreCase = true)
-                }
+                rawWarehouseName?.takeIf { isWarehouseExplicit }
             } else {
-                rawWarehouseName
+                rawWarehouseName?.takeIf { isWarehouseExplicit }
             }
 
             ParsedAccountingIntent(
@@ -453,7 +460,9 @@ class GeminiAccountingService(
                 invoiceNumberFilter = parsedJson.optString("invoiceNumberFilter", "").takeIf { it.isNotBlank() && it != "null" }
                     ?: AccountingTaxonomy.extractInvoiceNumbers(userInput),
                 tradeDirectionFilter = parsedJson.optString("tradeDirectionFilter", "").takeIf { it.isNotBlank() && it != "null" }?.uppercase()
-                    ?: AccountingTaxonomy.detectTradeDirection(userInput)
+                    ?: AccountingTaxonomy.detectTradeDirection(userInput),
+                isCashBoxExplicit = isCashBoxExplicit,
+                isWarehouseExplicit = isWarehouseExplicit
             )
         } catch (e: Exception) {
             e.printStackTrace()
@@ -615,10 +624,10 @@ class GeminiAccountingService(
                 • العملة الافتراضية: $defaultCurrencySymbol
 
                 مهامك المطلوبة بدقة (دون قص أو هلوسة):
-                1. قراءة وفهم الإدخال كاملاً وسياق توجيهات المستخدم وتفاصيل القواعد التي حددها.
-                2. الحفاظ التام والكامل على أسماء العملاء والموردين والأصناف والأرقام والتواريخ كما وردت حرفياً (مثل "العميل 1" و "27-8-2026") دون حذف أو اختصار أو تقطيع.
-                3. تطبيق كافة التعليمات والقواعد والتقسيمات الصريحة أو الضمنية على كل عملية (مثل تحديد مخزن محدد أو صندوق محدد أو عميل/مورد محدد أو تاريخ محدد).
-                4. إعادة ترتيب وتفكيك كافة العمليات الناتجة إلى "قائمة أوامر فردية صريحة وواضحة" متضمنة تواريخها المذكورة إن وجدت.
+                1. قراءة وفهم الإدخال كاملاً (بالعربية أو الإنجليزية) وسياق توجيهات المستخدم والكتل المتعددة وتفاصيل القواعد التي حددها.
+                2. الحفاظ التام والكامل على أسماء العملاء والموردين والأصناف والأرقام والتواريخ كما وردت حرفياً (مثل "العميل 1" و "27-8-2026") دون حذف أو اختصار أو تقطيع، وتجاهل صفوف الفواصل الشكلية في جداول Markdown مثل |---|---|.
+                3. تطبيق كافة التعليمات والقواعد والتقسيمات الصريحة أو الضمنية على كل كتلة/عملية (مثل تبديل المخزن أو الصندوق أو العميل من كتلة لأخرى، مع بقاء المصروفات النثرية مستقلة عن العميل الموروث).
+                4. إعادة ترتيب وتفكيك كافة العمليات الناتجة إلى "قائمة أوامر فردية صريحة وواضحة" متضمنة تواريخها وأرقام مراجعها المذكورة إن وجدت.
                 5. إذا اشترط المستخدم تقسيم مبلغ أو عملية بين شخصين أو أكثر، قم بتوليد أمر فردي صريح لكل طرف بمبلغه المخصص.
 
                 يجب أن يكون المخرج حصراً كائن JSON بدون أي أسور أو كود خارجي بهذا الشكل:

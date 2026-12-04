@@ -255,21 +255,27 @@ object ChatReportEngine {
         warehouses: List<Warehouse>
     ): ParsedAccountingIntent {
         val lower = ArabicDateParser.normalizeDigits(rawInput).lowercase()
-        val resolvedParty = intent.partyName?.takeIf { it.isNotBlank() }
-            ?: findMatchingParty(rawInput, parties)?.name
-        val resolvedBox = intent.cashBoxName?.takeIf { it.isNotBlank() }
-            ?: boxes.sortedByDescending { it.name.length }.firstOrNull { lower.contains(it.name.lowercase()) }?.name
-        val resolvedWh = intent.warehouseName?.takeIf { it.isNotBlank() }
-            ?: warehouses.sortedByDescending { it.name.length }.firstOrNull { lower.contains(it.name.lowercase()) }?.name
-        val resolvedCat = intent.category.takeIf { it.isNotBlank() }
-            ?: categories.sortedByDescending { it.name.length }.firstOrNull { lower.contains(it.name.lowercase()) }?.name
+        val resolvedParty = intent.partyName?.takeIf { it.isNotBlank() }?.let { rawP ->
+            findMatchingParty(rawP, parties)?.name ?: rawP
+        } ?: findMatchingParty(rawInput, parties)?.name
+        val resolvedBox = intent.cashBoxName?.takeIf { it.isNotBlank() }?.let { rawB ->
+            AccountingTaxonomy.findBestEntityMatch(rawB, boxes, allowContainerPrefixStrip = true) { it.name }?.name ?: rawB
+        } ?: AccountingTaxonomy.findMatchingNameInText(rawInput, boxes.map { it.name })
+        val resolvedWh = intent.warehouseName?.takeIf { it.isNotBlank() }?.let { rawW ->
+            AccountingTaxonomy.findBestEntityMatch(rawW, warehouses, allowContainerPrefixStrip = true) { it.name }?.name ?: rawW
+        } ?: AccountingTaxonomy.findMatchingNameInText(rawInput, warehouses.map { it.name })
+        val resolvedCat = intent.category.takeIf { it.isNotBlank() }?.let { rawC ->
+            AccountingTaxonomy.findBestEntityMatch(rawC, categories) { it.name }?.name ?: rawC
+        } ?: AccountingTaxonomy.findMatchingNameInText(rawInput, categories.map { it.name })
             ?: ""
         val resolvedProducts = if (intent.productItems.isNotEmpty()) {
-            intent.productItems
+            intent.productItems.map { item ->
+                val canonical = AccountingTaxonomy.findBestEntityMatch(item.productName, products) { it.name }?.name
+                if (canonical != null) item.copy(productName = canonical) else item
+            }
         } else {
-            val prodMatch = products.sortedByDescending { it.name.length }
-                .firstOrNull { lower.contains(it.name.lowercase()) }
-            if (prodMatch != null) listOf(ParsedInvoiceItem(prodMatch.name)) else emptyList()
+            val prodMatch = AccountingTaxonomy.findMatchingNameInText(rawInput, products.map { it.name })
+            if (prodMatch != null) listOf(ParsedInvoiceItem(prodMatch)) else emptyList()
         }
         val resolvedRefFilter = intent.referenceFilter?.takeIf { it.isNotBlank() }
             ?: ReferenceNumberUtils.extractReferenceNumber(rawInput)
@@ -3172,9 +3178,15 @@ object ChatReportEngine {
     internal fun findMatchingParty(queryOrText: String, parties: List<Party>): Party? {
         val clean = queryOrText.trim()
         if (clean.isBlank() || parties.isEmpty()) return null
-        val sorted = parties.sortedByDescending { it.name.length }
-        sorted.firstOrNull { it.name.equals(clean, ignoreCase = true) }?.let { return it }
-        sorted.firstOrNull { clean.contains(it.name, ignoreCase = true) || it.name.contains(clean, ignoreCase = true) }?.let { return it }
+        AccountingTaxonomy.findStrictEntityMatch(clean, parties, relaxAlPrefix = true) { it.name }?.let { return it }
+        val inText = AccountingTaxonomy.findMatchingNameInText(clean, parties.map { it.name })
+        if (inText != null) {
+            parties.firstOrNull { it.name == inText }?.let { return it }
+        }
+        val tokenCount = clean.split(Regex("\\s+")).count { it.isNotBlank() }
+        if (tokenCount <= 3) {
+            return AccountingTaxonomy.findBestEntityMatch(clean, parties, allowContainerPrefixStrip = false) { it.name }
+        }
         return null
     }
 
