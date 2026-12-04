@@ -3,14 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>محاسبي الذكي | إدارة الأموال والمبيعات والمخزون بالصوت والذكاء الاصطناعي</title>
-  <meta name="description" content="أول تطبيق محاسبي شخصي وتجاري ذكي باللغة العربية. سجّل عملياتك بالصوت أو النص، أنشئ قيوداً مزدوجة متوازنة تلقائياً، أدر صناديقك ومستودعاتك، وصدّر تقارير PDF و Excel بضغطة زر." />
-  <meta name="keywords" content="محاسبي الذكي, تطبيق محاسبة, محاسبة بالذكاء الاصطناعي, إدارة المخزون, فواتير مبيعات, قيد مزدوج, تقارير PDF, Gemini AI" />
+  <title>محاسب AI | إدارة الأموال والمبيعات والمخزون بالصوت والذكاء الاصطناعي</title>
+  <meta name="description" content="محاسب AI — أول تطبيق محاسبي شخصي وتجاري ذكي باللغة العربية والإنجليزية. سجّل عملياتك بالصوت أو النص، أنشئ قيوداً مزدوجة متوازنة تلقائياً، أدر صناديقك ومستودعاتك، وصدّر تقارير PDF و Excel بضغطة زر." />
+  <meta name="keywords" content="محاسب AI, Mohaseb AI, تطبيق محاسبة, محاسبة بالذكاء الاصطناعي, إدارة المخزون, فواتير مبيعات, قيد مزدوج, تقارير PDF, Gemini AI" />
   <meta name="theme-color" content="#03140e" />
 
   <!-- Open Graph / Social Sharing -->
   <meta property="og:type" content="website" />
-  <meta property="og:title" content="محاسبي الذكي — محاسبك الشخصي والتجاري بالصوت والذكاء الاصطناعي" />
+  <meta property="og:title" content="محاسب AI — محاسبك الشخصي والتجاري بالصوت والذكاء الاصطناعي" />
   <meta property="og:description" content="أدِر صناديقك ومبيعاتك ومخزونك بصوتك في ثوانٍ، مع قيد مزدوج آلي وتقارير احترافية PDF و Excel وتشفير AES-256." />
   <meta property="og:locale" content="ar_AR" />
 
@@ -24,11 +24,20 @@
     {
       "@context": "https://schema.org",
       "@type": "SoftwareApplication",
-      "name": "محاسبي الذكي",
+      "name": "محاسب AI",
+      "alternateName": "Mohaseb AI",
+      "softwareVersion": "0.4.0",
       "operatingSystem": "Android",
       "applicationCategory": "FinanceApplication",
-      "inLanguage": "ar",
-      "description": "تطبيق محاسبي شخصي وتجاري ذكي لإدارة الصناديق والديون والمبيعات والمخزون بالصوت والذكاء الاصطناعي مع تصدير تقارير PDF و Excel.",
+      "inLanguage": ["ar", "en"],
+      "downloadUrl": "https://github.com/MaghzERP/SmartAccountant/releases/latest",
+      "releaseNotes": "https://github.com/MaghzERP/SmartAccountant/releases",
+      "author": {
+        "@type": "Person",
+        "name": "م/ أحمد المغز",
+        "url": "https://github.com/MaghzERP"
+      },
+      "description": "تطبيق محاسب AI لإدارة الصناديق والديون والمبيعات والمخزون بالصوت والذكاء الاصطناعي مع تصدير تقارير PDF و Excel.",
       "offers": {
         "@type": "Offer",
         "price": "0",
@@ -55,19 +64,19 @@
   <!-- Sticky Glassmorphic Header -->
   <header class="site-header" id="siteHeader">
     <div class="container header-inner">
-      <a href="#hero" class="brand" aria-label="محاسبي الذكي - الرئيسية">
+      <a href="#hero" class="brand" aria-label="محاسب AI - الرئيسية">
         <div class="brand-logo-wrap">
           <img
-            src="../app/src/main/res/drawable/splash_hero_art_1790544309720.jpg"
-            alt="شعار تطبيق محاسبي الذكي"
+            src="../app/src/main/res/drawable/mohaseb_ai_icon_1796328725491.jpg"
+            alt="شعار تطبيق محاسب AI"
             class="brand-logo-img"
             onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';"
           />
-          <span class="brand-logo-fallback" aria-hidden="true">م</span>
+          <span class="brand-logo-fallback" aria-hidden="true">AI</span>
         </div>
         <div class="brand-text">
-          <span class="brand-name">محاسبي الذكي <span class="verified-dot" title="موثوق">✓</span></span>
-          <span class="brand-sub">Smart Financial OS</span>
+          <span class="brand-name">محاسب AI <span class="verified-dot" title="موثوق">✓</span></span>
+          <span class="brand-sub">Mohaseb AI • Financial OS</span>
         </div>
       </a>
 
@@ -75,6 +84,7 @@
         <a href="#demo" class="nav-link">المحاكاة الحية</a>
         <a href="#features" class="nav-link">المزايا</a>
         <a href="./guide.html" class="nav-link" style="color:var(--emerald-bright); font-weight:700;">📚 الدليل التعليمي</a>
+        <a href="#releases" class="nav-link">الإصدارات</a>
         <a href="#comparison" class="nav-link">لماذا نحن؟</a>
         <a href="#security" class="nav-link">الأمان</a>
         <a href="#faq" class="nav-link">الأسئلة الشائعة</a>
@@ -122,6 +132,7 @@
     <!-- Mobile Navigation Drawer -->
     <div class="mobile-drawer" id="mobileDrawer" hidden>
       <a href="./guide.html" class="mobile-nav-link" style="color:var(--emerald-bright); font-weight:700;">📚 الدليل التعليمي المصوّر</a>
+      <a href="#releases" class="mobile-nav-link">🚀 الإصدارات والتحديثات</a>
       <a href="#demo" class="mobile-nav-link">⚡ المحاكاة الحية</a>
       <a href="#features" class="mobile-nav-link">✨ المزايا الذكية</a>
       <a href="#comparison" class="mobile-nav-link">⚖️ قبل وبعد الاستخدام</a>
@@ -137,7 +148,7 @@
         <div class="hero-copy reveal">
           <div class="eyebrow-pill">
             <span class="pulse-dot" aria-hidden="true"></span>
-            <span>الجيل الجديد من المحاسبة • مدعوم بـ Gemini AI</span>
+            <span id="heroVersionBadge">الإصدار الحالي v0.4.0 • مدعوم بـ Gemini AI</span>
           </div>
 
           <h1 class="hero-title">
@@ -180,14 +191,14 @@
           <div class="showcase-frame">
             <img
               src="../app/src/main/res/drawable/landing_hero_showcase_1795718230675.jpg"
-              alt="عرض ثلاثي الأبعاد لتطبيق محاسبي الذكي مع الرسوم البيانية والموجة الصوتية"
+              alt="عرض ثلاثي الأبعاد لتطبيق محاسب AI مع الرسوم البيانية والموجة الصوتية"
               class="showcase-img"
               onerror="this.style.display='none'; document.getElementById('heroSvgFallback').style.display='flex';"
             />
             <!-- Crisp SVG Fallback if image path unavailable in isolated hosting -->
             <div id="heroSvgFallback" class="showcase-fallback" style="display:none;" aria-hidden="true">
               <div class="mini-phone-mock">
-                <div class="mock-header">محاسبي الذكي</div>
+                <div class="mock-header">محاسب AI</div>
                 <div class="mock-balance">+ 148,500</div>
                 <div class="mock-bars">
                   <span style="height:40%"></span><span style="height:65%"></span><span style="height:52%"></span><span style="height:82%"></span><span style="height:95%"></span>
@@ -468,7 +479,7 @@
         <div class="section-head centered reveal">
           <span class="section-eyebrow">⚖️ الفرق واضح من اليوم الأول</span>
           <h2 class="section-title">وداعاً للفوضى الورقية والجداول المعقدة</h2>
-          <p class="section-desc">اكتشف كيف يختصر «محاسبي الذكي» ساعات العمل الأسبوعية إلى ثوانٍ معدودة.</p>
+          <p class="section-desc">اكتشف كيف يختصر «محاسب AI» ساعات العمل الأسبوعية إلى ثوانٍ معدودة.</p>
         </div>
 
         <div class="comparison-grid">
@@ -487,7 +498,7 @@
 
           <div class="compare-card after reveal">
             <div class="compare-header">
-              <span class="compare-pill green">بعد: تجربة محاسبي الذكي</span>
+              <span class="compare-pill green">بعد: تجربة محاسب AI</span>
               <h3>سرعة الذكاء الاصطناعي ودقة المحاسبة</h3>
             </div>
             <ul>
@@ -630,7 +641,126 @@
       </div>
     </section>
 
-    <!-- SECTION 9: FAQ ACCORDION -->
+    <!-- SECTION 9: RELEASES & CHANGELOG -->
+    <section id="releases" class="section-block">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="section-eyebrow">🚀 الإصدارات والتحديثات التلقائية</span>
+          <h2 class="section-title">سجل إصدارات تطبيق محاسب AI</h2>
+          <p class="section-desc">
+            يتم بناء وتوقيع حزم APK و AAB آلياً عبر GitHub Actions عند كل إصدار مع ملفات التحقق الأمني SHA-256.
+          </p>
+        </div>
+
+        <div class="releases-layout">
+          <!-- Latest Release Spotlight -->
+          <article class="release-spotlight-card reveal" id="latestReleaseCard">
+            <div class="release-top-row">
+              <div class="release-badges">
+                <span class="release-version-badge" id="latestReleaseTag">v0.4.0</span>
+                <span class="release-status-pill" id="releasesSyncStatus">الإصدار المثبت الحالي</span>
+              </div>
+              <span class="release-date-label" id="latestReleaseDate">الإصدار الرسمي</span>
+            </div>
+
+            <h3 class="release-spotlight-title" id="latestReleaseTitle">
+              محاسب AI — الإصدار v0.4.0 (Mohaseb AI)
+            </h3>
+
+            <ul class="release-changelog-list" id="latestReleaseHighlights">
+              <li><span class="ok-mark">✓</span> ترقية شاملة لمعالج الدفعات الذكي والسياقي وفهم العامية العربية والإنجليزية بدقة وموثوقية عالية.</li>
+              <li><span class="ok-mark">✓</span> إطلاق الهوية البصرية الجديدة والأيقونة العصرية باسم «محاسب AI».</li>
+              <li><span class="ok-mark">✓</span> صفحة «من نحن» التفاعلية مع فحص التحديثات الآلي والتواصل المباشر عبر واتساب والبريد.</li>
+              <li><span class="ok-mark">✓</span> أتمتة بناء ونشر الإصدارات عبر GitHub Actions بصيغتي APK و AAB مع التحقق بـ SHA-256.</li>
+            </ul>
+
+            <div class="release-actions-row">
+              <a
+                href="https://github.com/MaghzERP/SmartAccountant/releases/download/v0.4.0/Mohaseb-AI-v0.4.0.apk"
+                id="latestApkDownloadBtn"
+                class="btn btn-primary btn-sm"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <span>تنزيل حزمة APK (v0.4.0)</span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                  <path d="M12 3v12m0 0l-5-5m5 5l5-5M5 20h14"></path>
+                </svg>
+              </a>
+              <a
+                href="https://github.com/MaghzERP/SmartAccountant/releases"
+                id="allReleasesLink"
+                class="btn btn-glass btn-sm"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <span>عرض كافة الإصدارات على GitHub</span>
+              </a>
+            </div>
+
+            <div class="release-meta-foot">
+              <span>📦 الحزم: <code>Mohaseb-AI-v0.4.0.apk</code> &bull; <code>.aab</code></span>
+              <a
+                href="https://github.com/MaghzERP/SmartAccountant/releases/latest"
+                target="_blank"
+                rel="noopener noreferrer"
+                style="color: var(--emerald-bright); font-weight: 700;"
+              >
+                ملف SHA-256 والتحقق ↗
+              </a>
+            </div>
+          </article>
+
+          <!-- Release History Timeline -->
+          <div class="release-history-grid reveal" id="releasesHistoryGrid" aria-live="polite">
+            <article class="release-history-card">
+              <div class="release-history-head">
+                <span class="release-tag-chip">v0.4.0 • الأحدث</span>
+                <span class="release-date-label">الإصدار المثبت</span>
+              </div>
+              <h4 class="release-history-title">محاسب AI — ترقية الوكيل الذكي ومعالج الدفعات</h4>
+              <p class="release-history-notes">
+                هوية محاسب AI الجديدة، الوكيل الذكي متعدد الأوامر مع الذاكرة السياقية، وأتمتة الإصدارات على GitHub.
+              </p>
+              <div class="release-history-links">
+                <a href="https://github.com/MaghzERP/SmartAccountant/releases/tag/v0.4.0" target="_blank" rel="noopener noreferrer">تفاصيل الإصدار ↗</a>
+                <a href="https://github.com/MaghzERP/SmartAccountant/releases/download/v0.4.0/Mohaseb-AI-v0.4.0.apk" target="_blank" rel="noopener noreferrer">تنزيل APK ⬇</a>
+              </div>
+            </article>
+
+            <article class="release-history-card">
+              <div class="release-history-head">
+                <span class="release-tag-chip">v0.3.2</span>
+                <span class="release-date-label">تحديث الاستقرار</span>
+              </div>
+              <h4 class="release-history-title">النسخ التلقائي وصفحة المطور والأذونات</h4>
+              <p class="release-history-notes">
+                ضبط الإعدادات الافتراضية (الريال اليمني، Gemini)، طلب إذن الميكروفون الذكي، وصفحة من نحن والمطور.
+              </p>
+              <div class="release-history-links">
+                <a href="https://github.com/MaghzERP/SmartAccountant/releases" target="_blank" rel="noopener noreferrer">سجل GitHub Releases ↗</a>
+              </div>
+            </article>
+
+            <article class="release-history-card">
+              <div class="release-history-head">
+                <span class="release-tag-chip">v0.3.0</span>
+                <span class="release-date-label">إطلاق الأساس</span>
+              </div>
+              <h4 class="release-history-title">المحرك المزدوج والفواتير والمستودعات</h4>
+              <p class="release-history-notes">
+                إطلاق القيد المزدوج التلقائي، تعدد الصناديق والعملات، المخزون والفواتير، وتصدير PDF و Excel.
+              </p>
+              <div class="release-history-links">
+                <a href="./guide.html">الدليل التعليمي المصوّر ↗</a>
+              </div>
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 10: FAQ ACCORDION -->
     <section id="faq" class="section-block">
       <div class="container faq-container">
         <div class="section-head centered reveal">
@@ -646,7 +776,7 @@
             </button>
             <div class="faq-panel">
               <div class="faq-panel-inner">
-                إطلاقاً! صُمم «محاسبي الذكي» بلغة عربية واضحة وبسيطة لرواد الأعمال والأفراد، بينما يتولى النظام إنشاء القيود المزدوجة ومطابقة الصناديق والمخزون تلقائياً.
+                إطلاقاً! صُمم «محاسب AI» بلغة عربية واضحة وبسيطة لرواد الأعمال والأفراد، بينما يتولى النظام إنشاء القيود المزدوجة ومطابقة الصناديق والمخزون تلقائياً.
               </div>
             </div>
           </div>
@@ -701,12 +831,12 @@
           </p>
           <div class="final-cta-actions">
             <button type="button" class="btn btn-primary btn-lg open-download-modal">
-              <span>حمّل تطبيق محاسبي الذكي الآن</span>
+              <span>حمّل تطبيق محاسب AI الآن</span>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
                 <path d="M19 12H5m6-7l-7 7 7 7"></path>
               </svg>
             </button>
-            <a href="#demo" class="btn btn-glass btn-lg">جرّب المحاكاة مرة أخرى</a>
+            <a href="#releases" class="btn btn-glass btn-lg">🚀 تصفّح الإصدارات</a>
           </div>
         </div>
       </div>
@@ -717,16 +847,16 @@
   <footer class="site-footer">
     <div class="container footer-inner">
       <div class="footer-brand">
-        <strong>محاسبي الذكي</strong>
-        <span>الإصدار 0.4.0 • مصمم لرواد الأعمال والأفراد</span>
+        <strong>محاسب AI • Mohaseb AI</strong>
+        <span id="footerVersionText">الإصدار v0.4.0 • تطوير م/ أحمد المغز</span>
       </div>
       <div class="footer-links">
         <a href="#hero">الأعلى</a>
+        <a href="#releases" style="color:var(--gold-bright); font-weight:700;">الإصدارات (v0.4.0)</a>
         <a href="./guide.html" style="color:var(--emerald-bright); font-weight:700;">الدليل التعليمي</a>
-        <a href="#demo">المحاكاة</a>
-        <a href="#features">المزايا</a>
-        <a href="#security">الأمان</a>
-        <a href="#faq">الأسئلة الشائعة</a>
+        <a href="https://github.com/MaghzERP/SmartAccountant/releases" target="_blank" rel="noopener noreferrer">GitHub Releases</a>
+        <a href="https://wa.me/967777781844" target="_blank" rel="noopener noreferrer">واتساب المطور</a>
+        <a href="mailto:MaghzERP@gmail.com">البريد الإلكتروني</a>
       </div>
     </div>
   </footer>
@@ -735,15 +865,32 @@
   <div class="modal-backdrop" id="downloadModal" hidden role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal-card">
       <button type="button" class="modal-close" id="closeModalBtn" aria-label="إغلاق النافذة">✕</button>
-      <div class="modal-badge">🚀 جاهز للانطلاق</div>
-      <h3 id="modalTitle">ابدأ مع تطبيق محاسبي الذكي</h3>
+      <div class="modal-badge" id="modalVersionBadge">🚀 الإصدار الحالي v0.4.0</div>
+      <h3 id="modalTitle">ابدأ مع تطبيق محاسب AI</h3>
       <p class="modal-desc">
-        يمكنك تثبيت نسخة الأندرويد مباشرة أو الاشتراك لتصلك التحديثات والإصدارات الجديدة فوراً.
+        نزّل أحدث إصدار رسمي موقّع للأندرويد مباشرة من مستودع GitHub Releases أو اشترك لتصلك إشعارات التحديثات الجديدة.
       </p>
 
       <div class="modal-actions">
-        <a href="../.build-outputs/app-debug.apk" download class="btn btn-primary btn-full">
-          <span>تنزيل حزمة التطبيق (Android APK)</span>
+        <a
+          href="https://github.com/MaghzERP/SmartAccountant/releases/download/v0.4.0/Mohaseb-AI-v0.4.0.apk"
+          id="modalLatestApkLink"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="btn btn-primary btn-full"
+        >
+          <span>تنزيل الإصدار الأحدث (Mohaseb-AI-v0.4.0.apk)</span>
+        </a>
+        <a
+          href="https://github.com/MaghzERP/SmartAccountant/releases"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="btn btn-glass btn-full"
+        >
+          <span>صفحة الإصدارات على GitHub Releases ↗</span>
+        </a>
+        <a href="../.build-outputs/app-debug.apk" download class="btn btn-glass btn-sm">
+          <span>نسخة المعاينة المحلية (app-debug.apk)</span>
         </a>
       </div>
 

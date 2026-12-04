@@ -94,4 +94,27 @@ class LandingScreenRobolectricTest {
 
         assertTrue(capturedDestination == LandingDestination.VOICE_ENTRY)
     }
+
+    @Test
+    fun `landing screen displays mohaseb ai brand and releases section`() {
+        composeRule.setContent {
+            MyApplicationTheme {
+                LandingScreen(
+                    isModalOverlay = false,
+                    onContinue = { _, _ -> }
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("محاسب AI").assertIsDisplayed()
+        composeRule.onNodeWithTag("landing_nav_releases").assertIsDisplayed().performClick()
+
+        composeRule.onNodeWithTag("landing_scroll_container")
+            .performScrollToIndex(8)
+
+        composeRule.onNodeWithTag("landing_releases_section").assertIsDisplayed()
+        composeRule.onNodeWithTag("landing_releases_github_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
 }

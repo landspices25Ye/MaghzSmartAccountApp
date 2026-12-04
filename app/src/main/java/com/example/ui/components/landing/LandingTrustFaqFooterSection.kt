@@ -56,10 +56,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.NewReleases
+import androidx.compose.ui.platform.LocalUriHandler
+import com.example.BuildConfig
 import com.example.R
 import com.example.localization.AppStrings
 import com.example.localization.LocalIsEnglish
 import com.example.ui.landing.LandingContentRepository
+import com.example.ui.screens.AboutDeveloperConfig
 import com.example.ui.theme.CairoFontFamily
 import com.example.ui.theme.IbmPlexArabicFontFamily
 
@@ -363,6 +368,153 @@ fun LandingFaqSection() {
 }
 
 @Composable
+fun LandingReleasesSection() {
+    val isEnglish = LocalIsEnglish.current
+    val uriHandler = LocalUriHandler.current
+    val releases = LandingContentRepository.releaseHistory(isEnglish)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp, vertical = 14.dp)
+            .testTag("landing_releases_section"),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        LandingSectionHeader(
+            eyebrow = AppStrings.tr(
+                isEnglish,
+                "🚀 الإصدارات والتحديثات الرسمية",
+                "🚀 Official Releases & Updates"
+            ),
+            title = AppStrings.tr(
+                isEnglish,
+                "محاسب AI — الإصدار v${BuildConfig.VERSION_NAME}",
+                "Mohaseb AI — Release v${BuildConfig.VERSION_NAME}"
+            ),
+            subtitle = AppStrings.tr(
+                isEnglish,
+                "تاريخ البناء: ${BuildConfig.BUILD_DATE} • بناء وتوقيع آلي لحزم APK و AAB عبر GitHub Actions",
+                "Build Date: ${BuildConfig.BUILD_DATE} • Automated APK & AAB builds via GitHub Actions"
+            )
+        )
+
+        releases.forEach { release ->
+            val displayTag = if (release.isCurrent) "v${BuildConfig.VERSION_NAME}" else release.versionTag
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = if (release.isCurrent) LandingPalette.EmeraldSurface else LandingPalette.GlassCardBg,
+                border = BorderStroke(
+                    1.dp,
+                    if (release.isCurrent) LandingPalette.EmeraldBright.copy(alpha = 0.55f) else LandingPalette.GlassBorder
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (release.isCurrent) LandingPalette.EmeraldGlow else LandingPalette.GoldSoft
+                            ) {
+                                Text(
+                                    text = displayTag,
+                                    fontFamily = CairoFontFamily,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (release.isCurrent) LandingPalette.DeepObsidian else LandingPalette.GoldBright,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                )
+                            }
+                            if (release.isCurrent) {
+                                Text(
+                                    text = AppStrings.tr(isEnglish, "الإصدار الحالي المثبت", "Current Installed"),
+                                    fontFamily = CairoFontFamily,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = LandingPalette.GoldBright
+                                )
+                            }
+                        }
+                        Icon(
+                            imageVector = Icons.Default.NewReleases,
+                            contentDescription = null,
+                            tint = if (release.isCurrent) LandingPalette.EmeraldBright else LandingPalette.TextMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    Text(
+                        text = release.title,
+                        fontFamily = CairoFontFamily,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = LandingPalette.TextPrimary
+                    )
+
+                    Text(
+                        text = release.summary,
+                        fontFamily = IbmPlexArabicFontFamily,
+                        fontSize = 12.5.sp,
+                        lineHeight = 19.sp,
+                        color = LandingPalette.TextSecondary
+                    )
+                }
+            }
+        }
+
+        Surface(
+            onClick = { uriHandler.openUri(AboutDeveloperConfig.RELEASES_URL) },
+            shape = RoundedCornerShape(16.dp),
+            color = LandingPalette.GlassCardSoft,
+            border = BorderStroke(1.dp, LandingPalette.GoldBright.copy(alpha = 0.55f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .minimumInteractiveComponentSize()
+                .testTag("landing_releases_github_button")
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                    contentDescription = null,
+                    tint = LandingPalette.GoldBright,
+                    modifier = Modifier.size(17.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = AppStrings.tr(
+                        isEnglish,
+                        "فتح صفحة الإصدارات والتحديثات على GitHub",
+                        "Open Releases & Downloads on GitHub"
+                    ),
+                    fontFamily = CairoFontFamily,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = LandingPalette.GoldBright
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun LandingFinalCtaFooterSection(
     isModalOverlay: Boolean,
     skipOnNextLaunch: Boolean,
@@ -518,8 +670,8 @@ fun LandingFinalCtaFooterSection(
         Text(
             text = AppStrings.tr(
                 isEnglish,
-                "محاسب AI • الإصدار 1.0 • مصمم لرواد الأعمال والأفراد",
-                "Mohaseb AI • v1.0 • Built for Entrepreneurs & Individuals"
+                "محاسب AI • الإصدار v${BuildConfig.VERSION_NAME} (${BuildConfig.BUILD_DATE}) • تطوير م/ أحمد المغز",
+                "Mohaseb AI • v${BuildConfig.VERSION_NAME} (${BuildConfig.BUILD_DATE}) • By Eng. Ahmed Al-Maghz"
             ),
             fontFamily = IbmPlexArabicFontFamily,
             fontSize = 11.sp,

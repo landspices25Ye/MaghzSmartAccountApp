@@ -69,6 +69,13 @@ data class LandingFaqItem(
     val answer: String
 )
 
+data class LandingReleaseNote(
+    val versionTag: String,
+    val title: String,
+    val summary: String,
+    val isCurrent: Boolean = false
+)
+
 object LandingContentRepository {
 
     val impactMetrics = listOf(
@@ -424,6 +431,47 @@ object LandingContentRepository {
     fun quickStartSteps(isEnglish: Boolean): List<LandingStepItem> =
         if (isEnglish) quickStartStepsEn else quickStartSteps
 
+    private val releaseHistoryAr = listOf(
+        LandingReleaseNote(
+            versionTag = "v0.4.0",
+            title = "الهوية الجديدة محاسب AI وترقية الوكيل الذكي",
+            summary = "تحديث الاسم والأيقونة إلى محاسب AI، ترقية معالج الدفعات السياقي وفهم العامية، وتوقيع حزم APK / AAB تلقائياً.",
+            isCurrent = true
+        ),
+        LandingReleaseNote(
+            versionTag = "v0.3.2",
+            title = "الإصدارات التلقائية وصفحة المطور والأذونات",
+            summary = "إضافة صفحة من نحن، الفحص التلقائي لتحديثات GitHub، وضبط الريال اليمني وإذن الميكروفون الذكي."
+        ),
+        LandingReleaseNote(
+            versionTag = "v0.3.0",
+            title = "المحرك المحاسبي المزدوج والمستودعات",
+            summary = "القيد المزدوج الآلي، تعدد الصناديق والعملات، إدارة المخزون والفواتير، وتصدير تقارير PDF و Excel."
+        )
+    )
+
+    private val releaseHistoryEn = listOf(
+        LandingReleaseNote(
+            versionTag = "v0.4.0",
+            title = "Mohaseb AI Rebrand & Smart Agent Upgrade",
+            summary = "New Mohaseb AI identity & icon, contextual multi-command batch engine, Arabic/English NLP, and automated APK/AAB releases.",
+            isCurrent = true
+        ),
+        LandingReleaseNote(
+            versionTag = "v0.3.2",
+            title = "Auto Releases, Developer Hub & Permissions",
+            summary = "Added About Us & Developer screen, automatic GitHub release check, YER defaults, and smart microphone permission flow."
+        ),
+        LandingReleaseNote(
+            versionTag = "v0.3.0",
+            title = "Double-Entry Engine & Multi-Warehouse",
+            summary = "Automated double-entry bookkeeping, multi-currency cash boxes, inventory invoices, and pro PDF & Excel exports."
+        )
+    )
+
     fun faqItems(isEnglish: Boolean): List<LandingFaqItem> =
         if (isEnglish) faqItemsEn else faqItems
+
+    fun releaseHistory(isEnglish: Boolean): List<LandingReleaseNote> =
+        if (isEnglish) releaseHistoryEn else releaseHistoryAr
 }

@@ -69,6 +69,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.BuildConfig
 import com.example.R
 import com.example.localization.AppStrings
 import com.example.localization.LocalIsEnglish
@@ -99,6 +100,7 @@ fun LandingTopNavigationBar(
     onJumpToFeatures: () -> Unit,
     onJumpToSecurity: () -> Unit,
     onJumpToFaq: () -> Unit,
+    onJumpToReleases: () -> Unit = {},
     onPrimaryCta: () -> Unit
 ) {
     val isEnglish = LocalIsEnglish.current
@@ -160,7 +162,7 @@ fun LandingTopNavigationBar(
                             )
                         }
                         Text(
-                            text = "Mohaseb AI • Financial OS",
+                            text = "Mohaseb AI • v${BuildConfig.VERSION_NAME}",
                             fontFamily = IbmPlexArabicFontFamily,
                             fontSize = 10.sp,
                             color = LandingPalette.GoldBright
@@ -220,6 +222,11 @@ fun LandingTopNavigationBar(
                 SectionJumpChip(AppStrings.tr(isEnglish, "✨ المزايا الذكية", "✨ Features"), onJumpToFeatures, "landing_nav_features")
                 SectionJumpChip(AppStrings.tr(isEnglish, "🛡️ الأمان والخصوصية", "🛡️ Security"), onJumpToSecurity, "landing_nav_security")
                 SectionJumpChip(AppStrings.tr(isEnglish, "❓ الأسئلة الشائعة", "❓ FAQ"), onJumpToFaq, "landing_nav_faq")
+                SectionJumpChip(
+                    AppStrings.tr(isEnglish, "🚀 الإصدارات v${BuildConfig.VERSION_NAME}", "🚀 Releases v${BuildConfig.VERSION_NAME}"),
+                    onJumpToReleases,
+                    "landing_nav_releases"
+                )
             }
         }
     }
@@ -303,8 +310,8 @@ fun LandingHeroSection(
                 Text(
                     text = AppStrings.tr(
                         isEnglish,
-                        "الجيل الجديد من المحاسبة الذكية • مدعوم بـ Gemini AI",
-                        "Next-Gen Smart Accounting • Powered by Gemini AI"
+                        "الإصدار الحالي v${BuildConfig.VERSION_NAME} • مدعوم بـ Gemini AI",
+                        "Release v${BuildConfig.VERSION_NAME} • Powered by Gemini AI"
                     ),
                     fontFamily = CairoFontFamily,
                     fontSize = 11.5.sp,

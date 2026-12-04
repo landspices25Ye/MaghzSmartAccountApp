@@ -235,7 +235,7 @@
         <div style="font-size:0.84rem;">سجّل بيع 3 شاشات لـ مؤسسة الأمل بـ 6,000 وادفع 500 شحن</div>
       </div>
       <div class="phone-card">
-        <div class="phone-card-title">🤖 المحاسب الذكي (Gemini)</div>
+        <div class="phone-card-title">🤖 محاسب AI (Gemini)</div>
         <div style="font-size:0.82rem; color:#cbd5e1;">تم تنفيذ عمليتين بنجاح وتحديث المخزون والصندوق:</div>
         <div style="font-size:0.78rem; color:#34d399; margin-top:6px;">✓ فاتورة بيع +6,000 | ✓ مصروف شحن -500</div>
       </div>
@@ -340,4 +340,171 @@
     }
     notifyForm.reset();
   });
+
+  // 9. Dynamic GitHub Releases Sync (Mohaseb AI / MaghzERP/SmartAccountant)
+  const GITHUB_RELEASES_API = 'https://api.github.com/repos/MaghzERP/SmartAccountant/releases?per_page=6';
+  const RELEASES_PAGE_URL = 'https://github.com/MaghzERP/SmartAccountant/releases';
+
+  const formatReleaseDate = (isoString) => {
+    if (!isoString) return 'إصدار رسمي';
+    try {
+      const date = new Date(isoString);
+      if (Number.isNaN(date.getTime())) return 'إصدار رسمي';
+      return new Intl.DateTimeFormat('ar-EG', {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric'
+      }).format(date);
+    } catch {
+      return isoString.slice(0, 10);
+    }
+  };
+
+  const extractBullets = (bodyText) => {
+    if (!bodyText || typeof bodyText !== 'string') return [];
+    return bodyText
+      .split(/\r?\n/)
+      .map((line) => line.replace(/^[\s*\-•#]+/, '').trim())
+      .filter((line) => line.length >= 6 && !line.startsWith('SHA-256') && !line.startsWith('|'))
+      .slice(0, 4);
+  };
+
+  const findAsset = (assets, ext) => {
+    if (!Array.isArray(assets)) return null;
+    return assets.find((a) => typeof a?.name === 'string' && a.name.toLowerCase().endsWith(ext)) || null;
+  };
+
+  const loadGitHubReleases = async () => {
+    const heroVersionBadge = document.getElementById('heroVersionBadge');
+    const modalVersionBadge = document.getElementById('modalVersionBadge');
+    const footerVersionText = document.getElementById('footerVersionText');
+    const latestTagEl = document.getElementById('latestReleaseTag');
+    const syncStatusEl = document.getElementById('releasesSyncStatus');
+    const latestDateEl = document.getElementById('latestReleaseDate');
+    const latestTitleEl = document.getElementById('latestReleaseTitle');
+    const latestHighlightsEl = document.getElementById('latestReleaseHighlights');
+    const latestApkBtn = document.getElementById('latestApkDownloadBtn');
+    const modalLatestApkLink = document.getElementById('modalLatestApkLink');
+    const historyGridEl = document.getElementById('releasesHistoryGrid');
+
+    if (!latestTagEl && !historyGridEl) return;
+
+    try {
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 5000);
+      const response = await fetch(GITHUB_RELEASES_API, {
+        headers: { Accept: 'application/vnd.github+json' },
+        signal: controller.signal
+      });
+      window.clearTimeout(timeoutId);
+
+      if (!response.ok) return;
+      const releases = await response.json();
+      if (!Array.isArray(releases) || releases.length === 0) return;
+
+      const published = releases.filter((r) => !r.draft);
+      if (published.length === 0) return;
+
+      const latest = published[0];
+      const tag = latest.tag_name || 'v0.4.0';
+      const apkAsset = findAsset(latest.assets, '.apk');
+      const apkUrl = apkAsset?.browser_download_url || latest.html_url || RELEASES_PAGE_URL;
+      const releaseUrl = latest.html_url || RELEASES_PAGE_URL;
+      const publishedDate = formatReleaseDate(latest.published_at || latest.created_at);
+
+      if (heroVersionBadge) heroVersionBadge.textContent = `الإصدار الحالي ${tag} • مدعوم بـ Gemini AI`;
+      if (modalVersionBadge) modalVersionBadge.textContent = `🚀 الإصدار الحالي ${tag}`;
+      if (footerVersionText) footerVersionText.textContent = `الإصدار ${tag} • تطوير م/ أحمد المغز`;
+      if (latestTagEl) latestTagEl.textContent = tag;
+      if (syncStatusEl) syncStatusEl.textContent = 'متزامن مع GitHub Releases';
+      if (latestDateEl) latestDateEl.textContent = publishedDate;
+      if (latestTitleEl) latestTitleEl.textContent = latest.name || `محاسب AI — الإصدار ${tag}`;
+
+      if (latestApkBtn) {
+        latestApkBtn.href = apkUrl;
+        const labelSpan = latestApkBtn.querySelector('span');
+        if (labelSpan) labelSpan.textContent = `تنزيل حزمة APK (${tag})`;
+      }
+      if (modalLatestApkLink) {
+        modalLatestApkLink.href = apkUrl;
+        const modalLabel = modalLatestApkLink.querySelector('span');
+        const assetLabel = apkAsset?.name || `Mohaseb-AI-${tag}.apk`;
+        if (modalLabel) modalLabel.textContent = `تنزيل الإصدار الأحدث (${assetLabel})`;
+      }
+
+      const bullets = extractBullets(latest.body);
+      if (latestHighlightsEl && bullets.length > 0) {
+        latestHighlightsEl.textContent = '';
+        bullets.forEach((line) => {
+          const li = document.createElement('li');
+          const mark = document.createElement('span');
+          mark.className = 'ok-mark';
+          mark.textContent = '✓';
+          const text = document.createElement('span');
+          text.textContent = line;
+          li.append(mark, ' ', text);
+          latestHighlightsEl.appendChild(li);
+        });
+      }
+
+      if (historyGridEl) {
+        historyGridEl.textContent = '';
+        published.slice(0, 4).forEach((rel, idx) => {
+          const card = document.createElement('article');
+          card.className = 'release-history-card';
+
+          const head = document.createElement('div');
+          head.className = 'release-history-head';
+
+          const chip = document.createElement('span');
+          chip.className = 'release-tag-chip';
+          const relTag = rel.tag_name || 'v0.4.0';
+          chip.textContent = idx === 0 ? `${relTag} • الأحدث` : relTag;
+
+          const dateSpan = document.createElement('span');
+          dateSpan.className = 'release-date-label';
+          dateSpan.textContent = formatReleaseDate(rel.published_at || rel.created_at);
+          head.append(chip, dateSpan);
+
+          const titleEl = document.createElement('h4');
+          titleEl.className = 'release-history-title';
+          titleEl.textContent = rel.name || `محاسب AI — ${relTag}`;
+
+          const notesEl = document.createElement('p');
+          notesEl.className = 'release-history-notes';
+          const summaryLines = extractBullets(rel.body);
+          notesEl.textContent = summaryLines.length > 0
+            ? summaryLines.slice(0, 2).join(' • ')
+            : 'تحديث تحسينات الأداء والاستقرار وحزم التوزيع الرسمية.';
+
+          const linksRow = document.createElement('div');
+          linksRow.className = 'release-history-links';
+
+          const detailsLink = document.createElement('a');
+          detailsLink.href = rel.html_url || releaseUrl;
+          detailsLink.target = '_blank';
+          detailsLink.rel = 'noopener noreferrer';
+          detailsLink.textContent = 'تفاصيل الإصدار ↗';
+          linksRow.appendChild(detailsLink);
+
+          const relApk = findAsset(rel.assets, '.apk');
+          if (relApk?.browser_download_url) {
+            const apkLink = document.createElement('a');
+            apkLink.href = relApk.browser_download_url;
+            apkLink.target = '_blank';
+            apkLink.rel = 'noopener noreferrer';
+            apkLink.textContent = 'تنزيل APK ⬇';
+            linksRow.appendChild(apkLink);
+          }
+
+          card.append(head, titleEl, notesEl, linksRow);
+          historyGridEl.appendChild(card);
+        });
+      }
+    } catch {
+      // Silent fallback to curated static v0.4.0 release cards
+    }
+  };
+
+  loadGitHubReleases();
 })();

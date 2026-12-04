@@ -36,6 +36,7 @@ import com.example.ui.components.landing.LandingImpactMetricsSection
 import com.example.ui.components.landing.LandingInteractiveDemoSection
 import com.example.ui.components.landing.LandingPalette
 import com.example.ui.components.landing.LandingQuickStartStepsSection
+import com.example.ui.components.landing.LandingReleasesSection
 import com.example.ui.components.landing.LandingSecuritySpotlightSection
 import com.example.ui.components.landing.LandingTopNavigationBar
 import com.example.ui.landing.LandingDestination
@@ -116,6 +117,9 @@ fun LandingScreen(
                     onJumpToFaq = {
                         coroutineScope.launch { listState.animateScrollToItem(7) }
                     },
+                    onJumpToReleases = {
+                        coroutineScope.launch { listState.animateScrollToItem(8) }
+                    },
                     onPrimaryCta = {
                         onContinue(LandingDestination.DASHBOARD, skipOnNextLaunch)
                     }
@@ -189,7 +193,12 @@ fun LandingScreen(
                             LandingFaqSection()
                         }
 
-                        // 8: Final CTA & Footer
+                        // 8: Releases & Version History
+                        item(key = "releases") {
+                            LandingReleasesSection()
+                        }
+
+                        // 9: Final CTA & Footer
                         item(key = "footer") {
                             LandingFinalCtaFooterSection(
                                 isModalOverlay = isModalOverlay,
