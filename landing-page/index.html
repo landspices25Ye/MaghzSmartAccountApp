@@ -26,11 +26,11 @@
       "@type": "SoftwareApplication",
       "name": "محاسب AI",
       "alternateName": "Mohaseb AI",
-      "softwareVersion": "0.4.0",
+      "softwareVersion": "{VERSION_NO}",
       "operatingSystem": "Android",
       "applicationCategory": "FinanceApplication",
       "inLanguage": ["ar", "en"],
-      "downloadUrl": "https://github.com/MaghzERP/SmartAccountant/releases/latest",
+      "downloadUrl": "{APP_URL}/build-outputs/Mohaseb-AI-{version}.apk",
       "releaseNotes": "https://github.com/MaghzERP/SmartAccountant/releases",
       "author": {
         "@type": "Person",
@@ -67,7 +67,7 @@
       <a href="#hero" class="brand" aria-label="محاسب AI - الرئيسية">
         <div class="brand-logo-wrap">
           <img
-            src="../app/src/main/res/drawable/mohaseb_ai_icon_1796328725491.jpg"
+            src="{IMAGES_URL}/mohaseb_ai_icon_1796328725491.jpg"
             alt="شعار تطبيق محاسب AI"
             class="brand-logo-img"
             onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';"
@@ -148,7 +148,7 @@
         <div class="hero-copy reveal">
           <div class="eyebrow-pill">
             <span class="pulse-dot" aria-hidden="true"></span>
-            <span id="heroVersionBadge">الإصدار الحالي v0.4.0 • مدعوم بـ Gemini AI</span>
+            <span id="heroVersionBadge">الإصدار الحالي {VERSION_NO} • مدعوم بـ Gemini AI</span>
           </div>
 
           <h1 class="hero-title">
@@ -190,7 +190,7 @@
         <div class="hero-stage reveal">
           <div class="showcase-frame">
             <img
-              src="../app/src/main/res/drawable/landing_hero_showcase_1795718230675.jpg"
+              src="{IMAGES_URL}/landing_hero_showcase_1795718230675.jpg"
               alt="عرض ثلاثي الأبعاد لتطبيق محاسب AI مع الرسوم البيانية والموجة الصوتية"
               class="showcase-img"
               onerror="this.style.display='none'; document.getElementById('heroSvgFallback').style.display='flex';"
@@ -396,7 +396,7 @@
           <article class="bento-card bento-wide reveal">
             <div class="bento-media">
               <img
-                src="../app/src/main/res/drawable/landing_voice_ai_1795718231798.jpg"
+                src="{IMAGES_URL}/landing_voice_ai_1795718231798.jpg"
                 alt="المساعد الصوتي والذكاء الاصطناعي لتحليل العمليات المالية"
                 onerror="this.style.display='none';"
               />
@@ -550,7 +550,7 @@
             <div style="display: flex; flex-direction: column; gap: 14px;">
               <div style="border-radius: 16px; overflow: hidden; border: 1px solid rgba(255,255,255,0.15); box-shadow: 0 16px 36px rgba(0,0,0,0.5);">
                 <img
-                  src="../app/src/main/res/drawable/guide_inventory_invoice_1796182072840.jpg"
+                  src="{IMAGES_URL}/guide_inventory_invoice_1796182072840.jpg"
                   alt="شرح فواتير المبيعات والمخزون في الدليل التعليمي"
                   style="width: 100%; height: auto; display: block;"
                 />
@@ -571,7 +571,7 @@
         <div class="security-card reveal">
           <div class="security-visual">
             <img
-              src="../app/src/main/res/drawable/landing_vault_security_1795718230469.jpg"
+              src="{IMAGES_URL}/landing_vault_security_1795718230469.jpg"
               alt="درع الحماية والتشفير AES-256 وقفل البصمة"
               onerror="this.style.display='none';"
             />
@@ -657,14 +657,14 @@
           <article class="release-spotlight-card reveal" id="latestReleaseCard">
             <div class="release-top-row">
               <div class="release-badges">
-                <span class="release-version-badge" id="latestReleaseTag">v0.4.0</span>
+                <span class="release-version-badge" id="latestReleaseTag">{VERSION_NO}</span>
                 <span class="release-status-pill" id="releasesSyncStatus">الإصدار المثبت الحالي</span>
               </div>
               <span class="release-date-label" id="latestReleaseDate">الإصدار الرسمي</span>
             </div>
 
             <h3 class="release-spotlight-title" id="latestReleaseTitle">
-              محاسب AI — الإصدار v0.4.0 (Mohaseb AI)
+              محاسب AI — الإصدار {VERSION_NO} (Mohaseb AI)
             </h3>
 
             <ul class="release-changelog-list" id="latestReleaseHighlights">
@@ -676,13 +676,12 @@
 
             <div class="release-actions-row">
               <a
-                href="https://github.com/MaghzERP/SmartAccountant/releases/download/v0.4.0/Mohaseb-AI-v0.4.0.apk"
+                href="{APP_URL}/build-outputs/Mohaseb-AI-{version}.apk"
                 id="latestApkDownloadBtn"
                 class="btn btn-primary btn-sm"
-                target="_blank"
-                rel="noopener noreferrer"
+                download
               >
-                <span>تنزيل حزمة APK (v0.4.0)</span>
+                <span>تنزيل حزمة APK ({VERSION_NO})</span>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
                   <path d="M12 3v12m0 0l-5-5m5 5l5-5M5 20h14"></path>
                 </svg>
@@ -699,7 +698,7 @@
             </div>
 
             <div class="release-meta-foot">
-              <span>📦 الحزم: <code>Mohaseb-AI-v0.4.0.apk</code> &bull; <code>.aab</code></span>
+              <span>📦 الحزم: <code>Mohaseb-AI-{version}.apk</code> &bull; <code>.aab</code></span>
               <a
                 href="https://github.com/MaghzERP/SmartAccountant/releases/latest"
                 target="_blank"
@@ -715,7 +714,7 @@
           <div class="release-history-grid reveal" id="releasesHistoryGrid" aria-live="polite">
             <article class="release-history-card">
               <div class="release-history-head">
-                <span class="release-tag-chip">v0.4.0 • الأحدث</span>
+                <span class="release-tag-chip">{VERSION_NO} • الأحدث</span>
                 <span class="release-date-label">الإصدار المثبت</span>
               </div>
               <h4 class="release-history-title">محاسب AI — ترقية الوكيل الذكي ومعالج الدفعات</h4>
@@ -723,8 +722,8 @@
                 هوية محاسب AI الجديدة، الوكيل الذكي متعدد الأوامر مع الذاكرة السياقية، وأتمتة الإصدارات على GitHub.
               </p>
               <div class="release-history-links">
-                <a href="https://github.com/MaghzERP/SmartAccountant/releases/tag/v0.4.0" target="_blank" rel="noopener noreferrer">تفاصيل الإصدار ↗</a>
-                <a href="https://github.com/MaghzERP/SmartAccountant/releases/download/v0.4.0/Mohaseb-AI-v0.4.0.apk" target="_blank" rel="noopener noreferrer">تنزيل APK ⬇</a>
+                <a href="https://github.com/MaghzERP/SmartAccountant/releases/tag/{version}" target="_blank" rel="noopener noreferrer">تفاصيل الإصدار ↗</a>
+                <a href="{APP_URL}/build-outputs/Mohaseb-AI-{version}.apk" download>تنزيل APK ⬇</a>
               </div>
             </article>
 
@@ -848,11 +847,11 @@
     <div class="container footer-inner">
       <div class="footer-brand">
         <strong>محاسب AI • Mohaseb AI</strong>
-        <span id="footerVersionText">الإصدار v0.4.0 • تطوير م/ أحمد المغز</span>
+        <span id="footerVersionText">الإصدار {VERSION_NO} • تطوير م/ أحمد المغز</span>
       </div>
       <div class="footer-links">
         <a href="#hero">الأعلى</a>
-        <a href="#releases" style="color:var(--gold-bright); font-weight:700;">الإصدارات (v0.4.0)</a>
+        <a href="#releases" style="color:var(--gold-bright); font-weight:700;">الإصدارات ({VERSION_NO})</a>
         <a href="./guide.html" style="color:var(--emerald-bright); font-weight:700;">الدليل التعليمي</a>
         <a href="https://github.com/MaghzERP/SmartAccountant/releases" target="_blank" rel="noopener noreferrer">GitHub Releases</a>
         <a href="https://wa.me/967777781844" target="_blank" rel="noopener noreferrer">واتساب المطور</a>
@@ -865,21 +864,20 @@
   <div class="modal-backdrop" id="downloadModal" hidden role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal-card">
       <button type="button" class="modal-close" id="closeModalBtn" aria-label="إغلاق النافذة">✕</button>
-      <div class="modal-badge" id="modalVersionBadge">🚀 الإصدار الحالي v0.4.0</div>
+      <div class="modal-badge" id="modalVersionBadge">🚀 الإصدار الحالي {VERSION_NO}</div>
       <h3 id="modalTitle">ابدأ مع تطبيق محاسب AI</h3>
       <p class="modal-desc">
-        نزّل أحدث إصدار رسمي موقّع للأندرويد مباشرة من مستودع GitHub Releases أو اشترك لتصلك إشعارات التحديثات الجديدة.
+        نزّل أحدث إصدار رسمي موقّع للأندرويد مباشرة أو اشترك لتصلك إشعارات التحديثات الجديدة.
       </p>
 
       <div class="modal-actions">
         <a
-          href="https://github.com/MaghzERP/SmartAccountant/releases/download/v0.4.0/Mohaseb-AI-v0.4.0.apk"
+          href="{APP_URL}/build-outputs/Mohaseb-AI-{version}.apk"
           id="modalLatestApkLink"
-          target="_blank"
-          rel="noopener noreferrer"
+          download
           class="btn btn-primary btn-full"
         >
-          <span>تنزيل الإصدار الأحدث (Mohaseb-AI-v0.4.0.apk)</span>
+          <span>تنزيل الإصدار الأحدث (Mohaseb-AI-{version}.apk)</span>
         </a>
         <a
           href="https://github.com/MaghzERP/SmartAccountant/releases"
@@ -888,9 +886,6 @@
           class="btn btn-glass btn-full"
         >
           <span>صفحة الإصدارات على GitHub Releases ↗</span>
-        </a>
-        <a href="../.build-outputs/app-debug.apk" download class="btn btn-glass btn-sm">
-          <span>نسخة المعاينة المحلية (app-debug.apk)</span>
         </a>
       </div>
 

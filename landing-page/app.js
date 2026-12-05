@@ -342,8 +342,17 @@
   });
 
   // 9. Dynamic GitHub Releases Sync (Mohaseb AI / MaghzERP/SmartAccountant)
+  const TEMPLATE_APP_URL = '{APP_URL}';
+  const TEMPLATE_APK_URL = '{APP_URL}/build-outputs/Mohaseb-AI-{version}.apk';
+  const TEMPLATE_VERSION_NO = '{VERSION_NO}';
   const GITHUB_RELEASES_API = 'https://api.github.com/repos/MaghzERP/SmartAccountant/releases?per_page=6';
   const RELEASES_PAGE_URL = 'https://github.com/MaghzERP/SmartAccountant/releases';
+
+  const hasResolvedAppUrl = !TEMPLATE_APP_URL.includes('{');
+  const buildDownloadUrl = (versionTag) =>
+    hasResolvedAppUrl
+      ? `${TEMPLATE_APP_URL}/build-outputs/Mohaseb-AI-${versionTag}.apk`
+      : TEMPLATE_APK_URL;
 
   const formatReleaseDate = (isoString) => {
     if (!isoString) return 'إصدار رسمي';
@@ -406,9 +415,9 @@
       if (published.length === 0) return;
 
       const latest = published[0];
-      const tag = latest.tag_name || 'v0.4.0';
+      const tag = latest.tag_name || TEMPLATE_VERSION_NO;
       const apkAsset = findAsset(latest.assets, '.apk');
-      const apkUrl = apkAsset?.browser_download_url || latest.html_url || RELEASES_PAGE_URL;
+      const apkUrl = buildDownloadUrl(tag);
       const releaseUrl = latest.html_url || RELEASES_PAGE_URL;
       const publishedDate = formatReleaseDate(latest.published_at || latest.created_at);
 
@@ -458,7 +467,7 @@
 
           const chip = document.createElement('span');
           chip.className = 'release-tag-chip';
-          const relTag = rel.tag_name || 'v0.4.0';
+          const relTag = rel.tag_name || TEMPLATE_VERSION_NO;
           chip.textContent = idx === 0 ? `${relTag} • الأحدث` : relTag;
 
           const dateSpan = document.createElement('span');
@@ -487,22 +496,18 @@
           detailsLink.textContent = 'تفاصيل الإصدار ↗';
           linksRow.appendChild(detailsLink);
 
-          const relApk = findAsset(rel.assets, '.apk');
-          if (relApk?.browser_download_url) {
-            const apkLink = document.createElement('a');
-            apkLink.href = relApk.browser_download_url;
-            apkLink.target = '_blank';
-            apkLink.rel = 'noopener noreferrer';
-            apkLink.textContent = 'تنزيل APK ⬇';
-            linksRow.appendChild(apkLink);
-          }
+          const apkLink = document.createElement('a');
+          apkLink.href = buildDownloadUrl(relTag);
+          apkLink.setAttribute('download', '');
+          apkLink.textContent = 'تنزيل APK ⬇';
+          linksRow.appendChild(apkLink);
 
           card.append(head, titleEl, notesEl, linksRow);
           historyGridEl.appendChild(card);
         });
       }
     } catch {
-      // Silent fallback to curated static v0.4.0 release cards
+      // Silent fallback to curated static {VERSION_NO} release cards
     }
   };
 
