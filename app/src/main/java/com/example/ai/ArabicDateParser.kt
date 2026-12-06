@@ -24,7 +24,9 @@ data class TabularRowParseResult(
     val balanceRaw: String,
     val dateMillis: Long?,
     val dateLabel: String?,
-    val explicitCommandText: String
+    val explicitCommandText: String,
+    val phone: String? = null,
+    val extraColumnsText: String? = null
 )
 
 /**
@@ -483,40 +485,100 @@ object ArabicDateParser {
         // Ignore Markdown separator rows like |---|---|---| or ---
         if (trimmed.matches(Regex("""^[\s|\-:+=]+$"""))) return null
 
-        // Normalize Markdown pipe-delimited rows "| Name | 5000 | 27-8-2026 |" -> tab-separated columns
-        if (trimmed.contains("|")) {
-            val pipeCells = trimmed.trim('|', ' ')
+        var dateInfo = ExtractedDateResult(null, null, trimmed)
+        val rawCells = when {
+            trimmed.contains("|") -> trimmed.trim('|', ' ')
                 .split('|')
                 .map { it.trim() }
                 .filter { it.isNotBlank() }
-            if (pipeCells.size >= 2) {
-                trimmed = pipeCells.joinToString("\t")
-            }
+            Regex("""\t+|\s{2,}""").containsMatchIn(trimmed) -> trimmed.split(Regex("""\t+|\s{2,}"""))
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+            else -> emptyList()
         }
 
-        val dateInfo = extractDateInfo(trimmed, nowMillis)
+        val columns = if (rawCells.size >= 2) {
+            rawCells.mapNotNull { cell ->
+                val cellDate = extractDateInfo(cell, nowMillis)
+                if (cellDate.timestampMillis != null && dateInfo.timestampMillis == null) {
+                    dateInfo = cellDate
+                }
+                val cleanedCell = cellDate.strippedText
+                    .replace(Regex("""\b(?:ريال يمني|ريال سعودي|ريال|ر\.ي|ر\.س|دولار|SAR|USD|YER|EGP|AED)\b""", RegexOption.IGNORE_CASE), " ")
+                    .replace("$", " ")
+                    .trim()
+                cleanedCell.takeIf { it.isNotBlank() }
+            }
+        } else {
+            dateInfo = extractDateInfo(trimmed, nowMillis)
+            val withoutDateSingle = dateInfo.strippedText
+                .replace(Regex("""\b(?:ريال يمني|ريال سعودي|ريال|ر\.ي|ر\.س|دولار|SAR|USD|YER|EGP|AED)\b""", RegexOption.IGNORE_CASE), " ")
+                .replace("$", " ")
+                .trim()
+            listOf(withoutDateSingle).filter { it.isNotBlank() }
+        }
+
         val withoutDate = dateInfo.strippedText
             .replace(Regex("""\b(?:ريال يمني|ريال سعودي|ريال|ر\.ي|ر\.س|دولار|SAR|USD|YER|EGP|AED)\b""", RegexOption.IGNORE_CASE), " ")
             .replace("$", " ")
             .trim()
 
-        // Try column-based split first (tabs or 2+ spaces)
-        val columns = withoutDate.split(Regex("""\t+|\s{2,}"""))
-            .map { it.trim() }
-            .filter { it.isNotBlank() }
-
         var entityName = ""
         var balanceRaw = ""
         var balance = 0.0
+        var phone: String? = null
+        val extraParts = mutableListOf<String>()
+
+        fun looksLikePhoneColumn(col: String, otherNumericCount: Int): Boolean {
+            val cleaned = normalizeDigits(col).replace(Regex("""[\s\-()]"""), "")
+            if (cleaned.startsWith("+") || cleaned.startsWith("00")) {
+                return cleaned.trimStart('+').all { it.isDigit() } && cleaned.length >= 8
+            }
+            if (!cleaned.matches(Regex("""^\d{7,14}$"""))) return false
+            if (cleaned.startsWith("0") && cleaned.length in 8..12) return true
+            if ((cleaned.startsWith("966") || cleaned.startsWith("967") || cleaned.startsWith("971") || cleaned.startsWith("20")) && cleaned.length in 9..14) return true
+            // When another numeric column exists (e.g. balance=5000 alongside phone=777112233), treat 8-12 digit integer starting with 7/5/3/1 as phone
+            return otherNumericCount > 1 && cleaned.length in 8..12 && (cleaned.startsWith("7") || cleaned.startsWith("5"))
+        }
 
         if (columns.size >= 2) {
-            val numericColIdx = columns.indexOfLast { col ->
-                normalizeDigits(col).replace(",", "").matches(Regex("""^-?\d+(?:\.\d+)?$"""))
+            val numericIndices = columns.indices.filter { idx ->
+                idx > 0 && normalizeDigits(columns[idx]).replace(",", "").matches(Regex("""^-?\d+(?:\.\d+)?$"""))
             }
+            val balanceCandidates = numericIndices.filter { idx ->
+                !looksLikePhoneColumn(columns[idx], numericIndices.size)
+            }
+            val numericColIdx = balanceCandidates.lastOrNull() ?: numericIndices.firstOrNull() ?: -1
             if (numericColIdx > 0) {
                 balanceRaw = normalizeDigits(columns[numericColIdx]).replace(",", "")
                 balance = balanceRaw.toDoubleOrNull() ?: 0.0
-                entityName = columns.subList(0, numericColIdx).joinToString(" ").trim()
+                entityName = columns.subList(0, numericColIdx)
+                    .filterIndexed { i, col ->
+                        if (i > 0 && looksLikePhoneColumn(col, numericIndices.size)) {
+                            phone = normalizeDigits(col).replace(Regex("""[\s\-()]"""), "")
+                            false
+                        } else true
+                    }
+                    .joinToString(" ")
+                    .trim()
+
+                if (numericColIdx + 1 < columns.size) {
+                    for (col in columns.subList(numericColIdx + 1, columns.size)) {
+                        val normCol = normalizeDigits(col).trim()
+                        val phoneMatch = Regex("""(?:\+?\d{1,4}[\-\s]?)?\d{7,14}""").find(normCol)
+                        if (phone == null && phoneMatch != null && normCol.replace(phoneMatch.value, "").replace(Regex("""(?:هاتف|جوال|رقم|تواصل|phone|tel|:)""", RegexOption.IGNORE_CASE), "").isBlank()) {
+                            phone = phoneMatch.value.replace(Regex("""[\s\-]"""), "")
+                        } else {
+                            if (phone == null && phoneMatch != null) {
+                                phone = phoneMatch.value.replace(Regex("""[\s\-]"""), "")
+                                val rem = normCol.replace(phoneMatch.value, "").trim()
+                                if (rem.isNotBlank()) extraParts.add(rem)
+                            } else if (col.isNotBlank()) {
+                                extraParts.add(col.trim())
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -530,14 +592,25 @@ object ArabicDateParser {
                 balance = balanceRaw.toDoubleOrNull() ?: 0.0
                 val beforeNum = withoutDate.substring(0, lastMatch.range.first).trim()
                 val afterNum = withoutDate.substring((lastMatch.range.last + 1).coerceAtMost(withoutDate.length)).trim()
-                entityName = listOf(beforeNum, afterNum).filter { it.isNotBlank() }.joinToString(" ").trim()
+                entityName = beforeNum.ifBlank { afterNum }
+                if (beforeNum.isNotBlank() && afterNum.isNotBlank()) {
+                    extraParts.add(afterNum)
+                }
             }
         }
 
         if (entityName.isBlank() || balanceRaw.isBlank()) return null
 
+        val extraColumnsText = extraParts
+            .map { it.trim().trim(':', '-', '،', '|') }
+            .filter { it.isNotBlank() }
+            .joinToString(" | ")
+            .takeIf { it.isNotBlank() }
+
+        val phoneSuffix = phone?.let { " برقمه $it" } ?: ""
         val dateSuffix = dateInfo.formattedLabel?.let { " بتاريخ $it" } ?: ""
-        val explicitCommand = "أضف $roleLabel جديد باسم $entityName برصيد $balanceRaw$dateSuffix"
+        val extraSuffix = extraColumnsText?.let { " ملاحظة: $it" } ?: ""
+        val explicitCommand = "أضف $roleLabel جديد باسم $entityName برصيد $balanceRaw$phoneSuffix$dateSuffix$extraSuffix"
 
         return TabularRowParseResult(
             entityName = entityName,
@@ -545,7 +618,9 @@ object ArabicDateParser {
             balanceRaw = balanceRaw,
             dateMillis = dateInfo.timestampMillis,
             dateLabel = dateInfo.formattedLabel,
-            explicitCommandText = explicitCommand
+            explicitCommandText = explicitCommand,
+            phone = phone,
+            extraColumnsText = extraColumnsText
         )
     }
 

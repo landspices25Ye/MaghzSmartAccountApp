@@ -27,7 +27,10 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ElectricBolt
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
@@ -43,6 +46,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -52,7 +56,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
@@ -70,6 +73,8 @@ import com.example.domain.ConflictSeverity
 import com.example.domain.VerificationStatus
 import com.example.localization.AppStrings
 import com.example.localization.LocalIsEnglish
+import com.example.ui.theme.InfoCyan
+import com.example.ui.theme.MoneyDebtBlue
 import com.example.ui.theme.MoneyExpenseRed
 import com.example.ui.theme.MoneyIncomeGreen
 import com.example.ui.theme.PrimaryGreen
@@ -96,7 +101,11 @@ fun BatchPreviewSummaryHeader(
     onFilterChanged: (BatchPreviewFilter) -> Unit,
     onSelectAll: (Boolean) -> Unit,
     onOpenConflictDetails: (() -> Unit)? = null,
-    onApplyQuickAutoFix: (() -> Unit)? = null
+    onApplyQuickAutoFix: (() -> Unit)? = null,
+    atomicMode: Boolean = false,
+    onAtomicModeChanged: ((Boolean) -> Unit)? = null,
+    searchQuery: String = "",
+    onSearchQueryChanged: ((String) -> Unit)? = null
 ) {
     val isEnglish = LocalIsEnglish.current
     val selectedCount = items.count { it.isSelected }
@@ -186,17 +195,116 @@ fun BatchPreviewSummaryHeader(
             }
         }
 
+        // Atomic All-or-Nothing Mode Card & Optional Search Box
+        if (onAtomicModeChanged != null) {
+            Surface(
+                color = if (atomicMode) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                },
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(
+                    1.dp,
+                    if (atomicMode) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                    else MaterialTheme.colorScheme.outlineVariant
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Shield,
+                            contentDescription = null,
+                            tint = if (atomicMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = AppStrings.tr(isEnglish, "التنفيذ الذري الموحّد (الكل أو لا شيء)", "Atomic Execution (All-or-Nothing)"),
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = AppStrings.tr(
+                                    isEnglish,
+                                    "يتراجع عن كل القيود تلقائياً إذا تعثر أي أمر داخل الحزمة",
+                                    "Rolls back all batch writes automatically if any command fails"
+                                ),
+                                fontSize = 9.5.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = atomicMode,
+                        onCheckedChange = onAtomicModeChanged,
+                        enabled = !isExecuting,
+                        modifier = Modifier.testTag("batch_atomic_mode_switch")
+                    )
+                }
+            }
+        }
+
+        if (onSearchQueryChanged != null && items.size > 4) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = onSearchQueryChanged,
+                singleLine = true,
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = AppStrings.tr(isEnglish, "بحث داخل الحزمة", "Search batch items"),
+                        modifier = Modifier.size(18.dp)
+                    )
+                },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { onSearchQueryChanged("") }) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = AppStrings.tr(isEnglish, "مسح البحث", "Clear search"),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                },
+                placeholder = {
+                    Text(
+                        AppStrings.tr(isEnglish, "تصفية الأوامر بالاسم أو الصنف أو الطرف...", "Filter by keyword, product, or party..."),
+                        fontSize = 11.5.sp
+                    )
+                },
+                textStyle = MaterialTheme.typography.bodySmall,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("batch_preview_search_field")
+            )
+        }
+
         // Internal Verification Layer Status Card
         if (verificationReport != null && verificationReport.totalCommandsInspected > 0) {
             val (cardBg, accentColor, statusIcon) = when (verificationReport.status) {
                 VerificationStatus.BLOCKED -> Triple(
-                    Color(0xFFFEE2E2),
-                    Color(0xFFB91C1C),
+                    MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f),
+                    MaterialTheme.colorScheme.error,
                     Icons.Default.Error
                 )
                 VerificationStatus.PASSED_WITH_WARNINGS -> Triple(
-                    Color(0xFFFEF3C7),
-                    Color(0xFFB45309),
+                    MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f),
+                    MaterialTheme.colorScheme.onTertiaryContainer,
                     Icons.Default.Warning
                 )
                 VerificationStatus.PASSED -> Triple(
@@ -343,7 +451,7 @@ fun BatchPreviewSummaryHeader(
                             Icon(
                                 Icons.Default.Warning,
                                 contentDescription = null,
-                                tint = Color(0xFFD97706),
+                                tint = MaterialTheme.colorScheme.tertiary,
                                 modifier = Modifier.size(14.dp)
                             )
                         }
@@ -358,7 +466,7 @@ fun BatchPreviewSummaryHeader(
                             Icon(
                                 Icons.Default.Edit,
                                 contentDescription = null,
-                                tint = Color(0xFFD97706),
+                                tint = MaterialTheme.colorScheme.tertiary,
                                 modifier = Modifier.size(14.dp)
                             )
                         }
@@ -373,7 +481,7 @@ fun BatchPreviewSummaryHeader(
                             Icon(
                                 Icons.Default.Error,
                                 contentDescription = null,
-                                tint = Color.Red,
+                                tint = MaterialTheme.colorScheme.error,
                                 modifier = Modifier.size(14.dp)
                             )
                         }
@@ -425,10 +533,10 @@ fun BatchItemInspectorCard(
         intent?.transactionType == TransactionType.SUPPLIER_PAYMENT ||
             intent?.transactionType == TransactionType.EXPENSE -> MoneyExpenseRed
         intent?.transactionType == TransactionType.PRODUCT_PURCHASE ||
-            intent?.action == "PURCHASE_INVOICE" -> Color(0xFF0284C7)
-        intent?.transactionType == TransactionType.CUSTOMER_NEW_DEBIT -> Color(0xFF1E40AF)
-        intent?.transactionType == TransactionType.SUPPLIER_NEW_CREDIT -> Color(0xFFB45309)
-        intent?.transactionType == TransactionType.TRANSFER || intent?.action == "WAREHOUSE_TRANSFER" -> Color(0xFF0D9488)
+            intent?.action == "PURCHASE_INVOICE" -> MaterialTheme.colorScheme.secondary
+        intent?.transactionType == TransactionType.CUSTOMER_NEW_DEBIT -> MoneyDebtBlue
+        intent?.transactionType == TransactionType.SUPPLIER_NEW_CREDIT -> MaterialTheme.colorScheme.tertiary
+        intent?.transactionType == TransactionType.TRANSFER || intent?.action == "WAREHOUSE_TRANSFER" -> InfoCyan
         else -> MaterialTheme.colorScheme.primary
     }
 
@@ -455,9 +563,9 @@ fun BatchItemInspectorCard(
 
     val borderStroke = when {
         item.status == BatchCommandStatus.PROCESSING -> BorderStroke(1.5.dp, PrimaryGreen)
-        item.status == BatchCommandStatus.FAILED -> BorderStroke(1.dp, Color.Red.copy(alpha = 0.6f))
-        item.isLeftUnexecutedForReview -> BorderStroke(1.2.dp, Color(0xFFD97706).copy(alpha = 0.75f))
-        item.isBypassed -> BorderStroke(1.dp, PrimaryGreen.copy(alpha = 0.55f))
+        item.status == BatchCommandStatus.FAILED -> BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.65f))
+        item.isLeftUnexecutedForReview -> BorderStroke(1.2.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.75f))
+        item.isBypassed && !item.hasNonBypassableCriticalWarning -> BorderStroke(1.dp, PrimaryGreen.copy(alpha = 0.55f))
         item.hasBlockingWarning -> BorderStroke(1.dp, MoneyExpenseRed.copy(alpha = 0.7f))
         else -> null
     }
@@ -550,12 +658,12 @@ fun BatchItemInspectorCard(
 
                             if (item.isLeftUnexecutedForReview && item.status != BatchCommandStatus.FAILED) {
                                 Surface(
-                                    color = Color(0xFFFEF3C7),
+                                    color = MaterialTheme.colorScheme.tertiaryContainer,
                                     shape = RoundedCornerShape(6.dp)
                                 ) {
                                     Text(
                                         text = AppStrings.tr(isEnglish, "بلا تنفيذ للمراجعة", "Deferred for Review"),
-                                        color = Color(0xFFB45309),
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
                                         fontSize = 9.sp,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
@@ -566,13 +674,13 @@ fun BatchItemInspectorCard(
                             if (intent?.action == "SALE_INVOICE" || intent?.action == "PURCHASE_INVOICE") {
                                 val isCredit = intent.isCash == false
                                 Surface(
-                                    color = if (isCredit) Color(0xFFFEF3C7) else MoneyIncomeGreen.copy(alpha = 0.12f),
+                                    color = if (isCredit) MaterialTheme.colorScheme.tertiaryContainer else MoneyIncomeGreen.copy(alpha = 0.12f),
                                     shape = RoundedCornerShape(6.dp)
                                 ) {
                                     Text(
                                         text = if (isCredit) AppStrings.tr(isEnglish, "آجل", "Credit")
                                         else AppStrings.tr(isEnglish, "نقدي", "Cash"),
-                                        color = if (isCredit) Color(0xFFB45309) else MoneyIncomeGreen,
+                                        color = if (isCredit) MaterialTheme.colorScheme.onTertiaryContainer else MoneyIncomeGreen,
                                         fontSize = 9.sp,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
@@ -619,13 +727,13 @@ fun BatchItemInspectorCard(
                             }
                             BatchCommandStatus.FAILED -> {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.Error, contentDescription = null, tint = Color.Red, modifier = Modifier.size(14.dp))
+                                    Icon(Icons.Default.Error, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(2.dp))
-                                    Text(AppStrings.tr(isEnglish, "تعثر", "Failed"), fontSize = 10.sp, color = Color.Red, fontWeight = FontWeight.Bold)
+                                    Text(AppStrings.tr(isEnglish, "تعثر", "Failed"), fontSize = 10.sp, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
                                 }
                             }
                             BatchCommandStatus.SKIPPED -> {
-                                Text(AppStrings.tr(isEnglish, "مستبعد", "Skipped"), fontSize = 10.sp, color = Color.Gray)
+                                Text(AppStrings.tr(isEnglish, "مستبعد", "Skipped"), fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
                             }
                         }
                     }
@@ -708,8 +816,23 @@ fun BatchItemInspectorCard(
                                 if (!intent.partyName.isNullOrBlank()) {
                                     add("${AppStrings.tr(isEnglish, "الطرف", "Party")}: ${intent.partyName}")
                                 }
+                                if (!intent.partyPhone.isNullOrBlank()) {
+                                    add("${AppStrings.tr(isEnglish, "الهاتف", "Phone")}: ${intent.partyPhone}")
+                                }
+                                if (!intent.productSku.isNullOrBlank()) {
+                                    add("${AppStrings.tr(isEnglish, "الكود", "SKU")}: ${intent.productSku}")
+                                }
+                                if (intent.minAlertQuantity != null) {
+                                    add("${AppStrings.tr(isEnglish, "حد التنبيه", "Min Alert")}: ${decimalFormat.format(intent.minAlertQuantity)}")
+                                }
                                 if (!intent.warehouseName.isNullOrBlank()) {
                                     add("${AppStrings.tr(isEnglish, "المخزن", "Warehouse")}: ${intent.warehouseName}")
+                                }
+                                if (!intent.warehouseLocation.isNullOrBlank()) {
+                                    add("${AppStrings.tr(isEnglish, "الموقع", "Location")}: ${intent.warehouseLocation}")
+                                }
+                                if (!intent.warehouseManager.isNullOrBlank()) {
+                                    add("${AppStrings.tr(isEnglish, "المدير", "Manager")}: ${intent.warehouseManager}")
                                 }
                                 if (!intent.targetWarehouseName.isNullOrBlank()) {
                                     add("${AppStrings.tr(isEnglish, "إلى مخزن", "To Warehouse")}: ${intent.targetWarehouseName}")
@@ -721,7 +844,10 @@ fun BatchItemInspectorCard(
                                     add("${AppStrings.tr(isEnglish, "إلى صندوق", "To Cash Box")}: ${intent.targetCashBoxName}")
                                 }
                                 if (!intent.category.isNullOrBlank()) {
-                                    add("${AppStrings.tr(isEnglish, "البند", "Category")}: ${intent.category}")
+                                    add("${AppStrings.tr(isEnglish, "البند/التصنيف", "Category")}: ${intent.category}")
+                                }
+                                if (intent.monthlyBudget != null) {
+                                    add("${AppStrings.tr(isEnglish, "الميزانية", "Budget")}: ${decimalFormat.format(intent.monthlyBudget)} $currencySymbol")
                                 }
                                 val dateStr = intent.transactionDateLabel ?: AppStrings.tr(isEnglish, "تاريخ الجهاز", "Device Date")
                                 add("${AppStrings.tr(isEnglish, "التاريخ", "Date")}: $dateStr")
@@ -767,6 +893,71 @@ fun BatchItemInspectorCard(
                                             }
                                         }
                                     }
+
+                                    if (!intent.extraNotes.isNullOrBlank()) {
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f),
+                                            shape = RoundedCornerShape(6.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("batch_item_extra_notes_${item.id}")
+                                        ) {
+                                            Text(
+                                                text = AppStrings.tr(
+                                                    isEnglish,
+                                                    "📝 محفوظ في حقل الملاحظات: ${intent.extraNotes}",
+                                                    "📝 Saved in Notes field: ${intent.extraNotes}"
+                                                ),
+                                                fontSize = 9.5.sp,
+                                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                fontWeight = FontWeight.Medium,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                    }
+
+                                    if (intent.defaultedFields.isNotEmpty()) {
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
+                                            shape = RoundedCornerShape(6.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("batch_item_defaulted_fields_${item.id}")
+                                        ) {
+                                            Text(
+                                                text = AppStrings.tr(
+                                                    isEnglish,
+                                                    "⚙️ قيم افتراضية: ${intent.defaultedFields.joinToString(" • ")}",
+                                                    "⚙️ Schema defaults: ${intent.defaultedFields.joinToString(" • ")}"
+                                                ),
+                                                fontSize = 9.sp,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                    }
+
+                                    if (intent.missingRequiredFields.isNotEmpty()) {
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.errorContainer,
+                                            shape = RoundedCornerShape(6.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("batch_item_missing_fields_${item.id}")
+                                        ) {
+                                            Text(
+                                                text = AppStrings.tr(
+                                                    isEnglish,
+                                                    "⛔ حقول مطلوبة ناقصة: ${intent.missingRequiredFields.joinToString("، ")}",
+                                                    "⛔ Missing required fields: ${intent.missingRequiredFields.joinToString(", ")}"
+                                                ),
+                                                fontSize = 9.5.sp,
+                                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -774,14 +965,39 @@ fun BatchItemInspectorCard(
                 }
             }
 
-            // Action bar: Bypass (when warning), Copy, Edit & Delete (48dp accessible hit targets)
+            // Action bar: Bypass (when warning & bypassable), Mandatory-fix Lock, Copy, Edit & Delete (48dp accessible hit targets)
             if (!isEditingInline) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (!isExecuting && item.status != BatchCommandStatus.SUCCESS && item.hasAnyWarning && onToggleBypass != null) {
+                    if (!isExecuting && item.status != BatchCommandStatus.SUCCESS && item.hasNonBypassableCriticalWarning) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.testTag("mandatory_fix_badge_${item.id}")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Lock,
+                                    contentDescription = AppStrings.tr(isEnglish, "خطأ إلزامي غير قابل للتجاوز", "Mandatory non-bypassable fix"),
+                                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = AppStrings.tr(isEnglish, "يتطلب تعديل إلزامي", "Edit Required"),
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            }
+                        }
+                    } else if (!isExecuting && item.status != BatchCommandStatus.SUCCESS && item.canBypass && onToggleBypass != null) {
                         TextButton(
                             onClick = onToggleBypass,
                             modifier = Modifier
@@ -796,7 +1012,7 @@ fun BatchItemInspectorCard(
                                 } else {
                                     AppStrings.tr(isEnglish, "تجاوز التنبيه وتنفيذ الأمر", "Bypass Warning & Execute")
                                 },
-                                tint = if (item.isBypassed) PrimaryGreen else Color(0xFFD97706),
+                                tint = if (item.isBypassed) PrimaryGreen else MaterialTheme.colorScheme.tertiary,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
@@ -808,7 +1024,7 @@ fun BatchItemInspectorCard(
                                 },
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (item.isBypassed) PrimaryGreen else Color(0xFFD97706)
+                                color = if (item.isBypassed) PrimaryGreen else MaterialTheme.colorScheme.tertiary
                             )
                         }
                     } else {
@@ -869,7 +1085,7 @@ fun BatchItemInspectorCard(
                         .padding(top = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    if (item.isBypassed) {
+                    if (item.isBypassed && !item.hasNonBypassableCriticalWarning) {
                         Surface(
                             color = PrimaryGreen.copy(alpha = 0.12f),
                             shape = RoundedCornerShape(8.dp),
@@ -889,20 +1105,21 @@ fun BatchItemInspectorCard(
                         }
                     }
                     item.warnings.forEach { warn ->
+                        val isEffectivelyBypassed = item.isBypassed && warn.effectivelyBypassable
                         val (bg, fg, icon) = when {
-                            item.isBypassed -> Triple(
+                            isEffectivelyBypassed -> Triple(
                                 MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
                                 MaterialTheme.colorScheme.onSurfaceVariant,
                                 Icons.Default.Info
                             )
                             warn.severity == ConflictSeverity.CRITICAL -> Triple(
-                                Color(0xFFFEE2E2),
-                                Color(0xFFB91C1C),
+                                MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f),
+                                MaterialTheme.colorScheme.onErrorContainer,
                                 Icons.Default.Error
                             )
                             warn.severity == ConflictSeverity.WARNING -> Triple(
-                                Color(0xFFFEF3C7),
-                                Color(0xFFB45309),
+                                MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f),
+                                MaterialTheme.colorScheme.onTertiaryContainer,
                                 Icons.Default.Warning
                             )
                             else -> Triple(
@@ -949,8 +1166,8 @@ fun BatchItemInspectorCard(
                 !isEditingInline
             ) {
                 val isDeferredReview = item.isLeftUnexecutedForReview && item.status != BatchCommandStatus.FAILED
-                val bannerBg = if (isDeferredReview) Color(0xFFFEF3C7) else Color(0xFFFEE2E2)
-                val bannerFg = if (isDeferredReview) Color(0xFFB45309) else Color(0xFFB91C1C)
+                val bannerBg = if (isDeferredReview) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.errorContainer
+                val bannerFg = if (isDeferredReview) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onErrorContainer
                 Surface(
                     color = bannerBg,
                     shape = RoundedCornerShape(8.dp),
@@ -961,8 +1178,8 @@ fun BatchItemInspectorCard(
                     Text(
                         text = AppStrings.tr(
                             isEnglish,
-                            "${item.executionMessage} — يمكنك التعديل أو التجاوز أو الحذف",
-                            "${item.executionMessage} — you can edit, bypass, or delete"
+                            "${item.executionMessage} — يمكنك التعديل أو الحذف",
+                            "${item.executionMessage} — you can edit or delete"
                         ),
                         fontSize = 10.sp,
                         color = bannerFg,
@@ -1017,12 +1234,22 @@ fun BatchReportSummaryTab(
             contentPadding = PaddingValues(bottom = 8.dp)
         ) {
             item {
+                val bannerColor = when {
+                    summary.rolledBackOnFailure -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f)
+                    summary.wasCancelled -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f)
+                    !hasIssues -> MoneyIncomeGreen.copy(alpha = 0.12f)
+                    else -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f)
+                }
+                val bannerTint = when {
+                    summary.rolledBackOnFailure -> MaterialTheme.colorScheme.error
+                    summary.wasCancelled -> MaterialTheme.colorScheme.tertiary
+                    !hasIssues -> MoneyIncomeGreen
+                    else -> MaterialTheme.colorScheme.tertiary
+                }
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (!hasIssues) MoneyIncomeGreen.copy(alpha = 0.12f) else Color(0xFFFEF3C7)
-                    )
+                    colors = CardDefaults.cardColors(containerColor = bannerColor)
                 ) {
                     Column(
                         modifier = Modifier
@@ -1031,31 +1258,51 @@ fun BatchReportSummaryTab(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Icon(
-                            imageVector = if (!hasIssues) Icons.Default.CheckCircle else Icons.Default.ElectricBolt,
+                            imageVector = when {
+                                summary.rolledBackOnFailure -> Icons.Default.Shield
+                                !hasIssues && !summary.wasCancelled -> Icons.Default.CheckCircle
+                                else -> Icons.Default.ElectricBolt
+                            },
                             contentDescription = null,
-                            tint = if (!hasIssues) MoneyIncomeGreen else Color(0xFFD97706),
+                            tint = bannerTint,
                             modifier = Modifier.size(34.dp)
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = if (!hasIssues) {
-                                AppStrings.tr(isEnglish, "اكتمل تنفيذ الحزمة المحاسبية بنجاح!", "Batch execution completed successfully!")
-                            } else {
-                                val remCount = activeReviewItems.size.coerceAtLeast(summary.failedCount)
-                                AppStrings.tr(
+                            text = when {
+                                summary.rolledBackOnFailure -> AppStrings.tr(
                                     isEnglish,
-                                    "تم تنفيذ ${summary.successfulCount} أمر وبقي $remCount أمر للمراجعة",
-                                    "Executed ${summary.successfulCount} commands, $remCount left for review"
+                                    "تم التراجع الذري الكامل عن الحزمة — لم تُرحّل أي تغييرات جزئية",
+                                    "Atomic Rollback Applied — Zero Partial Writes Committed"
                                 )
+                                summary.wasCancelled -> AppStrings.tr(
+                                    isEnglish,
+                                    "تم إيقاف تنفيذ الحزمة بناءً على طلبك (${summary.successfulCount} منفذة)",
+                                    "Batch Execution Stopped (${summary.successfulCount} succeeded)"
+                                )
+                                !hasIssues -> AppStrings.tr(
+                                    isEnglish,
+                                    "اكتمل تنفيذ الحزمة المحاسبية بنجاح!",
+                                    "Batch execution completed successfully!"
+                                )
+                                else -> {
+                                    val remCount = activeReviewItems.size.coerceAtLeast(summary.failedCount)
+                                    AppStrings.tr(
+                                        isEnglish,
+                                        "تم تنفيذ ${summary.successfulCount} أمر وبقي $remCount أمر للمراجعة",
+                                        "Executed ${summary.successfulCount} commands, $remCount left for review"
+                                    )
+                                }
                             },
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
+                        val durationSuffix = if (summary.durationMs > 0) " • ${summary.durationMs}ms" else ""
                         Text(
                             text = AppStrings.tr(
                                 isEnglish,
-                                "العمليات الناجحة: ${summary.successfulCount} من ${summary.totalCommands} • مع ترحيل قيود اليومية والمخزون",
-                                "Succeeded: ${summary.successfulCount} of ${summary.totalCommands} • Journal & inventory posted"
+                                "العمليات الناجحة: ${summary.successfulCount} من ${summary.totalCommands}$durationSuffix",
+                                "Succeeded: ${summary.successfulCount} of ${summary.totalCommands}$durationSuffix"
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1076,7 +1323,7 @@ fun BatchReportSummaryTab(
                                         "${AppStrings.tr(isEnglish, "مشتريات", "Purchases")}: ${decimalFormat.format(summary.purchasesTotal)} $currencySymbol",
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF0284C7)
+                                        color = MaterialTheme.colorScheme.secondary
                                     )
                                 }
                                 if (summary.warehouseTransfersCount > 0) {
@@ -1084,7 +1331,7 @@ fun BatchReportSummaryTab(
                                         "${AppStrings.tr(isEnglish, "تحويلات مخزنية", "Transfers")}: ${summary.warehouseTransfersCount}",
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF0D9488)
+                                        color = InfoCyan
                                     )
                                 }
                             }
@@ -1096,9 +1343,9 @@ fun BatchReportSummaryTab(
             if (activeReviewItems.isNotEmpty()) {
                 item {
                     Surface(
-                        color = Color(0xFFFEF3C7).copy(alpha = 0.65f),
+                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f),
                         shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, Color(0xFFD97706).copy(alpha = 0.35f)),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.35f)),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("post_execution_review_queue")
@@ -1115,7 +1362,7 @@ fun BatchReportSummaryTab(
                                 ),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFFB45309)
+                                color = MaterialTheme.colorScheme.onTertiaryContainer
                             )
 
                             activeReviewItems.forEach { reviewItem ->
@@ -1152,7 +1399,7 @@ fun BatchReportSummaryTab(
                                         .testTag("retry_failed_report_button"),
                                     shape = RoundedCornerShape(10.dp),
                                     enabled = !isExecuting,
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD97706))
+                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary)
                                 ) {
                                     Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
@@ -1188,7 +1435,7 @@ fun BatchReportSummaryTab(
                                 .testTag("retry_failed_report_button"),
                             shape = RoundedCornerShape(10.dp),
                             enabled = !isExecuting,
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD97706))
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary)
                         ) {
                             Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
@@ -1311,7 +1558,7 @@ private fun PostExecutionReviewItemCard(
                 Text(
                     text = reasonText,
                     fontSize = 10.sp,
-                    color = if (item.isBypassed) PrimaryGreen else Color(0xFFB45309)
+                    color = if (item.isBypassed && !item.hasNonBypassableCriticalWarning) PrimaryGreen else MaterialTheme.colorScheme.onTertiaryContainer
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1327,25 +1574,27 @@ private fun PostExecutionReviewItemCard(
                         Spacer(modifier = Modifier.width(3.dp))
                         Text(AppStrings.tr(isEnglish, "تعديل", "Edit"), fontSize = 11.sp)
                     }
-                    TextButton(
-                        onClick = onBypass,
-                        enabled = !isExecuting,
-                        modifier = Modifier.height(48.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (item.isBypassed) Icons.Default.CheckCircle else Icons.Default.Verified,
-                            contentDescription = AppStrings.tr(isEnglish, "تجاوز", "Bypass"),
-                            tint = PrimaryGreen,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Text(
-                            text = if (item.isBypassed) AppStrings.tr(isEnglish, "متجاوز ✓", "Bypassed ✓")
-                            else AppStrings.tr(isEnglish, "تجاوز", "Bypass"),
-                            fontSize = 11.sp,
-                            color = PrimaryGreen,
-                            fontWeight = FontWeight.Bold
-                        )
+                    if (!item.hasNonBypassableCriticalWarning) {
+                        TextButton(
+                            onClick = onBypass,
+                            enabled = !isExecuting,
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (item.isBypassed) Icons.Default.CheckCircle else Icons.Default.Verified,
+                                contentDescription = AppStrings.tr(isEnglish, "تجاوز", "Bypass"),
+                                tint = PrimaryGreen,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = if (item.isBypassed) AppStrings.tr(isEnglish, "متجاوز ✓", "Bypassed ✓")
+                                else AppStrings.tr(isEnglish, "تجاوز", "Bypass"),
+                                fontSize = 11.sp,
+                                color = PrimaryGreen,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                     Spacer(modifier = Modifier.weight(1f))
                     IconButton(

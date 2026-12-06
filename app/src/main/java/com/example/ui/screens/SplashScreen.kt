@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.BuildConfig
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -337,8 +338,8 @@ fun SplashScreen(
                 Text(
                     text = AppStrings.tr(
                         isEnglish,
-                        "محاسب AI • الإصدار 1.0 • دقة محاسبية بمعايير عالمية",
-                        "Mohaseb AI • Version 1.0 • Modern Financial Suite"
+                        "محاسب AI • الإصدار ${BuildConfig.VERSION_NAME} • دقة محاسبية بمعايير عالمية",
+                        "Mohaseb AI • Version ${BuildConfig.VERSION_NAME} • Modern Financial Suite"
                     ),
                     fontSize = 10.sp,
                     color = Color.White.copy(alpha = 0.48f)

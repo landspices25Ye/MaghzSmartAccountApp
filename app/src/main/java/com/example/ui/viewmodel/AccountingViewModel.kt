@@ -23,7 +23,10 @@ import com.example.data.model.Warehouse
 import com.example.data.model.WarehouseStock
 import com.example.data.repository.AccountingRepository
 import com.example.localization.displayTitle
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -34,7 +37,9 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.DecimalFormat
+import java.util.concurrent.atomic.AtomicBoolean
 
 enum class ConflictAlertSource {
     BATCH_ANALYZER,
@@ -256,6 +261,13 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
 
     private val _batchVerificationReport = MutableStateFlow<com.example.domain.BatchVerificationReport?>(null)
     val batchVerificationReport: StateFlow<com.example.domain.BatchVerificationReport?> = _batchVerificationReport.asStateFlow()
+
+    private val _batchAtomicMode = MutableStateFlow(false)
+    val batchAtomicMode: StateFlow<Boolean> = _batchAtomicMode.asStateFlow()
+
+    private var batchAnalysisJob: Job? = null
+    private var batchExecutionJob: Job? = null
+    private val batchExecutionCancelRequested = AtomicBoolean(false)
 
     private val _conflictAlertDialog = MutableStateFlow<BatchConflictAlertEvent?>(null)
     val conflictAlertDialog: StateFlow<BatchConflictAlertEvent?> = _conflictAlertDialog.asStateFlow()
@@ -1437,9 +1449,33 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     // ==================== BATCH COMMANDS PIPELINE ====================
+    fun setBatchAtomicMode(enabled: Boolean) {
+        _batchAtomicMode.value = enabled
+    }
+
+    fun cancelBatchAnalysis() {
+        batchAnalysisJob?.cancel()
+        batchAnalysisJob = null
+        _batchAnalysisProgress.value = null
+        _isBatchAnalyzing.value = false
+        _operationFeedback.value = if (isEnglish()) "Batch analysis cancelled" else "تم إلغاء تحليل الحزمة"
+    }
+
+    fun cancelBatchExecution() {
+        if (!_isBatchExecuting.value) return
+        batchExecutionCancelRequested.set(true)
+        _operationFeedback.value = if (isEnglish()) {
+            "Stopping batch execution after current step..."
+        } else {
+            "جاري إيقاف تنفيذ الحزمة بأمان بعد الخطوة الحالية..."
+        }
+    }
+
     fun parseBatchCommands(rawText: String) {
         if (rawText.isBlank()) return
-        viewModelScope.launch {
+        if (_isBatchExecuting.value) return
+        batchAnalysisJob?.cancel()
+        batchAnalysisJob = viewModelScope.launch {
             _isBatchAnalyzing.value = true
             _batchDirectivesSummary.value = null
             _batchAnalysisProgress.value = "جاري تجهيز الأوامر وتقسيم الحزم..."
@@ -1449,16 +1485,16 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                 val defaultBox = defaultCashBox.value?.name ?: "الصندوق الرئيسي"
                 val defaultWh = defaultWarehouse.value?.name ?: "المخزن الرئيسي"
                 val categories = expenseCategories.value.map { it.name }
-                val partyNames = parties.value.map { it.name }
-                val boxNames = cashBoxes.value.map { it.name }
+                val partyList = parties.value
+                val boxList = cashBoxes.value
                 val productList = products.value
                 val warehouseList = warehouses.value
                 val stockList = warehouseStocks.value
 
                 val preprocessed = commandPreprocessor.processPrompt(
                     userPrompt = rawText,
-                    existingParties = partyNames,
-                    existingCashBoxes = boxNames,
+                    existingParties = partyList.map { it.name },
+                    existingCashBoxes = boxList.map { it.name },
                     availableExpenseCategories = categories,
                     defaultCashBoxName = defaultBox,
                     defaultCurrencySymbol = defaultCurr,
@@ -1483,7 +1519,7 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                     }
                 }
 
-                val builtItems = com.example.domain.BatchCommandsEngine.buildBatchItemsFromPreprocessed(
+                val (verifiedItems, verificationReport) = com.example.domain.BatchCommandsEngine.buildAndVerifyBatchItemsFromPreprocessed(
                     preprocessed = preprocessed,
                     defaultCurrencySymbol = defaultCurr,
                     defaultCashBoxName = defaultBox,
@@ -1491,16 +1527,8 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                     products = productList,
                     warehouses = warehouseList,
                     warehouseStocks = stockList,
-                    cashBoxes = cashBoxes.value,
-                    parties = parties.value
-                )
-                val (verifiedItems, verificationReport) = com.example.domain.BatchInternalVerifier.verifyCompiledBatch(
-                    items = builtItems,
-                    products = productList,
-                    warehouses = warehouseList,
-                    warehouseStocks = stockList,
-                    cashBoxes = cashBoxes.value,
-                    parties = parties.value
+                    cashBoxes = boxList,
+                    parties = partyList
                 )
                 _batchItems.value = verifiedItems
                 _batchVerificationReport.value = verificationReport
@@ -1511,6 +1539,8 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                     items = verifiedItems,
                     originalInput = rawText
                 )
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 e.printStackTrace()
                 val defaultCurr = defaultCurrency.value?.symbol?.ifBlank { "ر.ي" } ?: "ر.ي"
@@ -1527,12 +1557,13 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                     availableProducts = products.value.map { it.name },
                     availableWarehouses = warehouses.value.map { it.name }
                 )
-                val reanalyzed = reanalyzeBatchConflicts(parsed)
+                val (reanalyzed, report) = computeReanalyzedBatch(parsed)
                 _batchItems.value = reanalyzed
+                _batchVerificationReport.value = report
                 _batchCoverageInfo.value = "تغطية محلية طارئة: ${parsed.size} سطر"
                 emitVerificationConflictAlertsIfAny(
                     source = ConflictAlertSource.BATCH_ANALYZER,
-                    report = _batchVerificationReport.value,
+                    report = report,
                     items = reanalyzed,
                     originalInput = rawText
                 )
@@ -1543,47 +1574,88 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    private fun reanalyzeBatchConflicts(updatedList: List<com.example.domain.BatchCommandItem>): List<com.example.domain.BatchCommandItem> {
+    private fun computeReanalyzedBatchSync(
+        updatedList: List<com.example.domain.BatchCommandItem>
+    ): Pair<List<com.example.domain.BatchCommandItem>, com.example.domain.BatchVerificationReport> {
         val defaultCurr = defaultCurrency.value?.symbol?.ifBlank { "ر.ي" } ?: "ر.ي"
+        val currentProducts = products.value
+        val currentWarehouses = warehouses.value
+        val currentStocks = warehouseStocks.value
+        val currentBoxes = cashBoxes.value
+        val currentParties = parties.value
+
         val analyzed = com.example.domain.BatchConflictAnalyzer.analyze(
             items = updatedList,
-            products = products.value,
-            warehouses = warehouses.value,
-            warehouseStocks = warehouseStocks.value,
-            cashBoxes = cashBoxes.value,
-            parties = parties.value,
+            products = currentProducts,
+            warehouses = currentWarehouses,
+            warehouseStocks = currentStocks,
+            cashBoxes = currentBoxes,
+            parties = currentParties,
             defaultCurrencySymbol = defaultCurr
         )
-        val (verified, report) = com.example.domain.BatchInternalVerifier.verifyCompiledBatch(
+        return com.example.domain.BatchInternalVerifier.verifyCompiledBatch(
             items = analyzed,
-            products = products.value,
-            warehouses = warehouses.value,
-            warehouseStocks = warehouseStocks.value,
-            cashBoxes = cashBoxes.value,
-            parties = parties.value
+            products = currentProducts,
+            warehouses = currentWarehouses,
+            warehouseStocks = currentStocks,
+            cashBoxes = currentBoxes,
+            parties = currentParties
         )
-        _batchVerificationReport.value = report
-        return verified
+    }
+
+    private suspend fun computeReanalyzedBatch(
+        updatedList: List<com.example.domain.BatchCommandItem>
+    ): Pair<List<com.example.domain.BatchCommandItem>, com.example.domain.BatchVerificationReport> =
+        withContext(Dispatchers.Default) {
+            computeReanalyzedBatchSync(updatedList)
+        }
+
+    private fun applyReanalyzedBatchAsync(updatedList: List<com.example.domain.BatchCommandItem>) {
+        // Optimistic immediate update so checkboxes/edits respond instantaneously
+        _batchItems.value = updatedList
+        viewModelScope.launch {
+            val (verified, report) = computeReanalyzedBatch(updatedList)
+            _batchVerificationReport.value = report
+            _batchItems.value = verified
+        }
     }
 
     fun toggleBatchCommandItem(id: String) {
+        if (_isBatchExecuting.value) return
         val toggled = _batchItems.value.map {
-            if (it.id == id) it.copy(isSelected = !it.isSelected) else it
+            if (it.id == id && it.status != com.example.domain.BatchCommandStatus.SUCCESS) {
+                it.copy(isSelected = !it.isSelected)
+            } else it
         }
-        _batchItems.value = reanalyzeBatchConflicts(toggled)
+        applyReanalyzedBatchAsync(toggled)
     }
 
     fun selectAllBatchItems(selected: Boolean) {
-        val updated = _batchItems.value.map { it.copy(isSelected = selected) }
-        _batchItems.value = reanalyzeBatchConflicts(updated)
+        if (_isBatchExecuting.value) return
+        val updated = _batchItems.value.map {
+            if (it.status == com.example.domain.BatchCommandStatus.SUCCESS) it
+            else it.copy(isSelected = selected)
+        }
+        applyReanalyzedBatchAsync(updated)
     }
 
     fun removeBatchCommandItem(id: String) {
+        if (_isBatchExecuting.value) return
         val filtered = _batchItems.value.filter { it.id != id }
-        _batchItems.value = reanalyzeBatchConflicts(filtered)
+        applyReanalyzedBatchAsync(filtered)
     }
 
     fun bypassBatchItem(id: String) {
+        if (_isBatchExecuting.value) return
+        val target = _batchItems.value.firstOrNull { it.id == id } ?: return
+        if (target.hasNonBypassableCriticalWarning) {
+            _operationFeedback.value = if (isEnglish()) {
+                "Mandatory data/schema error cannot be bypassed — please edit the line."
+            } else {
+                "🚫 هذا الخطأ هيكلي/إلزامي ولا يمكن تجاوزه — يرجى تعديل السطر."
+            }
+            return
+        }
         val updated = _batchItems.value.map { item ->
             if (item.id == id) {
                 item.copy(
@@ -1597,38 +1669,57 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                 )
             } else item
         }
-        _batchItems.value = reanalyzeBatchConflicts(updated)
+        applyReanalyzedBatchAsync(updated)
     }
 
     fun bypassAllAndExecuteBatch(
         onComplete: (com.example.domain.BatchExecutionSummary) -> Unit = {}
     ) {
-        val hasSucceeded = _batchItems.value.any { it.status == com.example.domain.BatchCommandStatus.SUCCESS }
-        val updated = _batchItems.value.map { item ->
-            if (item.isSelected && item.hasCriticalWarning) {
-                item.copy(
-                    isBypassed = true,
-                    isLeftUnexecutedForReview = false,
-                    status = if (item.status == com.example.domain.BatchCommandStatus.FAILED) {
-                        com.example.domain.BatchCommandStatus.PENDING
-                    } else item.status,
-                    executionMessage = null
-                )
-            } else item
+        if (_isBatchExecuting.value) return
+        viewModelScope.launch {
+            val currentItems = _batchItems.value
+            val hasSucceeded = currentItems.any { it.status == com.example.domain.BatchCommandStatus.SUCCESS }
+            var skippedHardCount = 0
+            val updated = currentItems.map { item ->
+                if (item.isSelected && item.hasCriticalWarning) {
+                    if (item.hasNonBypassableCriticalWarning) {
+                        skippedHardCount++
+                        item
+                    } else {
+                        item.copy(
+                            isBypassed = true,
+                            isLeftUnexecutedForReview = false,
+                            status = if (item.status == com.example.domain.BatchCommandStatus.FAILED) {
+                                com.example.domain.BatchCommandStatus.PENDING
+                            } else item.status,
+                            executionMessage = null
+                        )
+                    }
+                } else item
+            }
+            val (reanalyzed, report) = computeReanalyzedBatch(updated)
+            _batchVerificationReport.value = report
+            _batchItems.value = reanalyzed
+            _conflictAlertDialog.value = null
+            if (skippedHardCount > 0) {
+                _operationFeedback.value = if (isEnglish()) {
+                    "$skippedHardCount item(s) have mandatory errors that must be edited first."
+                } else {
+                    "⚠️ يوجد $skippedHardCount أمر بأخطاء إلزامية لا تقبل التجاوز وتحتاج تعديلاً."
+                }
+            }
+            executeBatchCommands(
+                retryFailedOnly = hasSucceeded,
+                skipConflictingForReview = false,
+                onComplete = onComplete
+            )
         }
-        val reanalyzed = reanalyzeBatchConflicts(updated)
-        _batchItems.value = reanalyzed
-        _conflictAlertDialog.value = null
-        executeBatchCommands(
-            retryFailedOnly = hasSucceeded,
-            skipConflictingForReview = false,
-            onComplete = onComplete
-        )
     }
 
     fun executeValidAndReturnConflicts(
         onComplete: (com.example.domain.BatchExecutionSummary) -> Unit = {}
     ) {
+        if (_isBatchExecuting.value) return
         val hasSucceeded = _batchItems.value.any { it.status == com.example.domain.BatchCommandStatus.SUCCESS }
         _conflictAlertDialog.value = null
         executeBatchCommands(
@@ -1640,49 +1731,62 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
 
     fun updateBatchItemText(id: String, newText: String) {
         val trimmed = newText.trim()
-        if (trimmed.isBlank()) return
-        val defaultCurr = defaultCurrency.value?.symbol?.ifBlank { "ر.ي" } ?: "ر.ي"
-        val defaultBox = defaultCashBox.value?.name ?: "الصندوق الرئيسي"
-        val defaultWh = warehouses.value.firstOrNull { it.isDefault }?.name ?: "المخزن الرئيسي"
-        val categories = expenseCategories.value.map { it.name }
+        if (trimmed.isBlank() || _isBatchExecuting.value) return
+        viewModelScope.launch {
+            val defaultCurr = defaultCurrency.value?.symbol?.ifBlank { "ر.ي" } ?: "ر.ي"
+            val defaultBox = defaultCashBox.value?.name ?: "الصندوق الرئيسي"
+            val defaultWh = warehouses.value.firstOrNull { it.isDefault }?.name ?: "المخزن الرئيسي"
+            val categories = expenseCategories.value.map { it.name }
+            val currentMemories = aiMemories.value
+            val prodNames = products.value.map { it.name }
+            val whNames = warehouses.value.map { it.name }
+            val partyNames = parties.value.map { it.name }
+            val boxNames = cashBoxes.value.map { it.name }
+            val sessionSnapshot = assistant.sessionContext
 
-        val expanded = com.example.ai.SessionContextResolver.expandContextualReferences(
-            trimmed,
-            assistant.sessionContext
-        )
-        val baseReparsed = com.example.ai.LocalAccountingNLP.parse(
-            input = expanded,
-            defaultCurrencySymbol = defaultCurr,
-            defaultCashBoxName = defaultBox,
-            availableCategories = categories,
-            activeMemories = aiMemories.value,
-            availableProducts = products.value.map { it.name },
-            availableWarehouses = warehouses.value.map { it.name },
-            defaultWarehouseName = defaultWh,
-            availableParties = parties.value.map { it.name },
-            availableCashBoxes = cashBoxes.value.map { it.name }
-        )
-        val reparsed = com.example.ai.SessionContextResolver.applyContextFallback(
-            intent = baseReparsed,
-            rawInput = expanded,
-            context = assistant.sessionContext
-        )
-
-        val updated = _batchItems.value.map { item ->
-            if (item.id == id) {
-                item.copy(
-                    rawText = trimmed,
-                    parsedIntent = reparsed,
-                    isEdited = true,
-                    isBypassed = false,
-                    isLeftUnexecutedForReview = false,
-                    wasCompiledByAi = false,
-                    status = if (item.status == com.example.domain.BatchCommandStatus.FAILED) com.example.domain.BatchCommandStatus.PENDING else item.status,
-                    executionMessage = null
+            val updated = withContext(Dispatchers.Default) {
+                val expanded = com.example.ai.SessionContextResolver.expandContextualReferences(
+                    trimmed,
+                    sessionSnapshot
                 )
-            } else item
+                val baseReparsed = com.example.ai.LocalAccountingNLP.parse(
+                    input = expanded,
+                    defaultCurrencySymbol = defaultCurr,
+                    defaultCashBoxName = defaultBox,
+                    availableCategories = categories,
+                    activeMemories = currentMemories,
+                    availableProducts = prodNames,
+                    availableWarehouses = whNames,
+                    defaultWarehouseName = defaultWh,
+                    availableParties = partyNames,
+                    availableCashBoxes = boxNames
+                )
+                val reparsed = com.example.ai.SessionContextResolver.applyContextFallback(
+                    intent = baseReparsed,
+                    rawInput = expanded,
+                    context = sessionSnapshot
+                )
+                _batchItems.value.map { item ->
+                    if (item.id == id) {
+                        item.copy(
+                            rawText = trimmed,
+                            parsedIntent = reparsed,
+                            isEdited = true,
+                            isBypassed = false,
+                            isLeftUnexecutedForReview = false,
+                            wasCompiledByAi = false,
+                            status = if (item.status == com.example.domain.BatchCommandStatus.FAILED) {
+                                com.example.domain.BatchCommandStatus.PENDING
+                            } else item.status,
+                            executionMessage = null
+                        )
+                    } else item
+                }
+            }
+            val (verified, report) = computeReanalyzedBatch(updated)
+            _batchVerificationReport.value = report
+            _batchItems.value = verified
         }
-        _batchItems.value = reanalyzeBatchConflicts(updated)
     }
 
     fun executeBatchCommands(
@@ -1690,26 +1794,27 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         skipConflictingForReview: Boolean = false,
         onComplete: (com.example.domain.BatchExecutionSummary) -> Unit = {}
     ) {
+        if (_isBatchExecuting.value) return
         val items = _batchItems.value
-        val targetCount = if (retryFailedOnly) {
-            items.count {
-                it.isSelected && (
+        val targetCount = items.count {
+            it.isSelected &&
+                it.status != com.example.domain.BatchCommandStatus.SUCCESS && (
+                !retryFailedOnly ||
                     it.status == com.example.domain.BatchCommandStatus.FAILED ||
-                        it.status == com.example.domain.BatchCommandStatus.PENDING ||
-                        it.isLeftUnexecutedForReview
-                    )
-            }
-        } else {
-            items.count { it.isSelected }
+                    it.status == com.example.domain.BatchCommandStatus.PENDING ||
+                    it.isLeftUnexecutedForReview
+                )
         }
         if (targetCount == 0) return
 
-        viewModelScope.launch {
+        batchExecutionCancelRequested.set(false)
+        batchExecutionJob = viewModelScope.launch {
             _isBatchExecuting.value = true
             _batchProgress.value = Pair(0, targetCount)
             try {
                 val currSymbol = defaultCurrency.value?.symbol?.ifBlank { "ر.ي" } ?: "ر.ي"
                 val enMode = isEnglish()
+                val useAtomicMode = _batchAtomicMode.value && !skipConflictingForReview
                 val summary = com.example.domain.BatchCommandsEngine.executeBatch(
                     items = items,
                     assistant = assistant,
@@ -1723,6 +1828,8 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                     enforceInternalVerification = true,
                     leaveConflictingUnexecutedForReview = skipConflictingForReview,
                     isEnglish = enMode,
+                    atomicMode = useAtomicMode,
+                    shouldCancel = { batchExecutionCancelRequested.get() },
                     onProgress = { current, total, updatedItem ->
                         _batchProgress.value = Pair(current, total)
                         _batchItems.value = _batchItems.value.map {
@@ -1733,17 +1840,31 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                 _batchItems.value = summary.executedItemResults
                 _batchSummary.value = summary
                 val reviewCount = summary.returnedForReviewItems.size
-                _operationFeedback.value = if (reviewCount == 0) {
-                    "⚡ تم تنفيذ الحزمة بنجاح (${summary.successfulCount}/${summary.totalCommands})"
-                } else {
-                    "⚡ تم تنفيذ ${summary.successfulCount} أمر وإرجاع $reviewCount أمر بلا تنفيذ للمراجعة"
+                _operationFeedback.value = when {
+                    summary.rolledBackOnFailure -> if (enMode) {
+                        "🛡️ Atomic rollback applied: zero partial writes committed."
+                    } else {
+                        "🛡️ تم التراجع الذري الكامل عن الحزمة لحماية توازن الحسابات"
+                    }
+                    summary.wasCancelled -> if (enMode) {
+                        "⏹️ Batch stopped: ${summary.successfulCount} succeeded before stop."
+                    } else {
+                        "⏹️ تم إيقاف الحزمة: نُفذ ${summary.successfulCount} أمر قبل الإيقاف"
+                    }
+                    reviewCount == 0 -> "⚡ تم تنفيذ الحزمة بنجاح (${summary.successfulCount}/${summary.totalCommands})"
+                    else -> "⚡ تم تنفيذ ${summary.successfulCount} أمر وإرجاع $reviewCount أمر بلا تنفيذ للمراجعة"
                 }
-                com.example.data.backup.LocalDatabaseBackupManager.checkAndTriggerAutoBackup(getApplication(), repository)
+                if (!summary.rolledBackOnFailure && summary.successfulCount > 0) {
+                    com.example.data.backup.LocalDatabaseBackupManager.checkAndTriggerAutoBackup(getApplication(), repository)
+                }
                 refreshFinancialStatements()
                 onComplete(summary)
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 _operationFeedback.value = "حدث خطأ أثناء تنفيذ الحزمة: ${e.localizedMessage}"
             } finally {
+                batchExecutionCancelRequested.set(false)
                 _isBatchExecuting.value = false
             }
         }
@@ -1754,6 +1875,11 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun clearBatchState() {
+        batchAnalysisJob?.cancel()
+        batchAnalysisJob = null
+        batchExecutionCancelRequested.set(true)
+        batchExecutionJob?.cancel()
+        batchExecutionJob = null
         _batchItems.value = emptyList()
         _batchSummary.value = null
         _batchProgress.value = Pair(0, 0)
@@ -1770,6 +1896,7 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
 
     fun loadBatchItemsIntoInspector(items: List<com.example.domain.BatchCommandItem>) {
         if (items.isEmpty()) return
+        batchAnalysisJob?.cancel()
         _isBatchExecuting.value = false
         _isBatchAnalyzing.value = false
         _batchAnalysisProgress.value = null
@@ -1777,7 +1904,7 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         _batchProgress.value = Pair(0, 0)
         _batchDirectivesSummary.value = null
         _batchCoverageInfo.value = "منقول من المحادثة • ${items.size} أمر"
-        _batchItems.value = reanalyzeBatchConflicts(items)
+        applyReanalyzedBatchAsync(items)
     }
 
     private fun emitVerificationConflictAlertsIfAny(
@@ -1850,7 +1977,9 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
         _isBatchAnalyzing.value = false
         _batchSummary.value = null
         _batchProgress.value = Pair(0, 0)
-        _batchItems.value = reanalyzeBatchConflicts(cleanedFixed)
+        val (reanalyzed, updatedReport) = computeReanalyzedBatchSync(cleanedFixed)
+        _batchItems.value = reanalyzed
+        _batchVerificationReport.value = updatedReport
         _conflictAlertDialog.value = null
 
         if (alert?.source == ConflictAlertSource.CHAT_OR_VOICE) {
@@ -2055,6 +2184,56 @@ class AccountingViewModel(application: Application) : AndroidViewModel(applicati
                 } else {
                     "⚠️ تعذر اعتماد فاتورة المشتريات: ${e.localizedMessage}"
                 }
+            }
+        }
+    }
+
+    fun updateInvoice(
+        invoiceId: Long,
+        lines: List<InvoiceLineDraft>,
+        warehouseId: Long?,
+        partyId: Long?,
+        cashBoxId: Long?,
+        discount: Double = 0.0,
+        paidAmount: Double? = null,
+        isCash: Boolean = true,
+        note: String = "",
+        referenceNumber: String = "",
+        timestamp: Long? = null,
+        onComplete: (Boolean) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val result = repository.updateInvoice(
+                invoiceId = invoiceId,
+                lines = lines,
+                warehouseId = warehouseId,
+                partyId = partyId,
+                cashBoxId = cashBoxId,
+                discount = discount,
+                paidAmount = paidAmount,
+                isCash = isCash,
+                note = note,
+                referenceNumber = com.example.data.model.ReferenceNumberUtils.normalizeReference(referenceNumber),
+                timestamp = timestamp
+            )
+            if (result.isSuccess) {
+                val updated = result.getOrThrow().invoice
+                refreshFinancialStatements()
+                com.example.data.backup.LocalDatabaseBackupManager.checkAndTriggerAutoBackup(getApplication(), repository)
+                _operationFeedback.value = if (isEnglish()) {
+                    "✏️ Invoice #${updated.invoiceNumber} updated; stock, balances & ledger recalculated"
+                } else {
+                    "✏️ تم تعديل الفاتورة رقم ${updated.invoiceNumber} وإعادة احتساب المخزون والأرصدة والقيود"
+                }
+                onComplete(true)
+            } else {
+                val msg = result.exceptionOrNull()?.localizedMessage ?: ""
+                _operationFeedback.value = if (isEnglish()) {
+                    "⚠️ Failed to update invoice: $msg"
+                } else {
+                    "⚠️ تعذر تعديل الفاتورة: $msg"
+                }
+                onComplete(false)
             }
         }
     }

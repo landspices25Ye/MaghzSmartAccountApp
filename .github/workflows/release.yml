@@ -110,21 +110,31 @@ jobs:
             echo "KEY_PASSWORD=$SECRET_KEY_PASS" >> "$GITHUB_ENV"
             echo "signing_mode=production" >> "$GITHUB_OUTPUT"
           else
-            CI_PASS="mohaseb-ci-release-key"
-            keytool -genkeypair -v \
+            # Reuse the repository's deterministic debug keystore (aliased to 'upload')
+            # so every CI APK shares a stable signing certificate across upgrades
+            # and matches the SHA-1 registered in app/google-services.json.
+            cp debug.keystore my-upload-key.jks
+            chmod 600 my-upload-key.jks
+            keytool -changealias \
               -keystore my-upload-key.jks \
-              -storepass "$CI_PASS" \
-              -alias upload \
-              -keypass "$CI_PASS" \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Mohaseb AI,O=MaghzERP,C=YE"
-            echo "STORE_PASSWORD=$CI_PASS" >> "$GITHUB_ENV"
-            echo "KEY_PASSWORD=$CI_PASS" >> "$GITHUB_ENV"
-            echo "signing_mode=ci-self-signed" >> "$GITHUB_OUTPUT"
+              -alias androiddebugkey \
+              -destalias upload \
+              -storepass android \
+              -keypass android
+            echo "STORE_PASSWORD=android" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=android" >> "$GITHUB_ENV"
+            echo "signing_mode=deterministic-shared-key" >> "$GITHUB_OUTPUT"
           fi
           echo "KEYSTORE_PATH=${{ github.workspace }}/my-upload-key.jks" >> "$GITHUB_ENV"
+
+      - name: Configure optional Gemini API key secret for CI builds
+        shell: bash
+        env:
+          SECRET_GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          if [ -n "$SECRET_GEMINI_API_KEY" ]; then
+            printf 'GEMINI_API_KEY=%s\n' "$SECRET_GEMINI_API_KEY" > .env
+          fi
 
       - name: Make gradlew executable
         run: chmod +x gradlew
@@ -194,7 +204,7 @@ jobs:
 
           if ! git rev-parse -q --verify "refs/tags/${RELEASE_TAG}" >/dev/null; then
             git tag -a "${RELEASE_TAG}" -m "Release ${RELEASE_TAG}"
-            git push origin "${RELEASE_TAG}"
+            git push origin "refs/tags/${RELEASE_TAG}"
           fi
 
       - name: Upload workflow build artifacts

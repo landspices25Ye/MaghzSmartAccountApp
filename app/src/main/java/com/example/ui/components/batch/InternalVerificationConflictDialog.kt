@@ -337,7 +337,33 @@ fun InternalVerificationConflictDialog(
                                 it.status != com.example.domain.BatchCommandStatus.SUCCESS
                         }
                     }
+                    val bypassableCriticalCount = remember(event.items) {
+                        event.items.count { it.isSelected && it.hasBypassableCriticalWarning }
+                    }
+                    val nonBypassableCriticalCount = remember(event.items) {
+                        event.items.count { it.isSelected && it.hasNonBypassableCriticalWarning }
+                    }
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (nonBypassableCriticalCount > 0) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = AppStrings.tr(
+                                        isEnglish,
+                                        "🔒 يوجد $nonBypassableCriticalCount أمر بأخطاء إلزامية (حقل مطلوب/تاريخ/مبلغ) لا يمكن تجاوزها ويجب تعديلها.",
+                                        "🔒 $nonBypassableCriticalCount command(s) have mandatory data errors that cannot be bypassed and must be edited."
+                                    ),
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+
                         if (event.autoFixProposal != null) {
                             Button(
                                 onClick = onApplyAutoFix,
@@ -357,7 +383,9 @@ fun InternalVerificationConflictDialog(
                             }
                         }
 
-                        if ((onExecuteValidOnly != null && validExecutableCount > 0) || onBypassAndExecuteAll != null) {
+                        if ((onExecuteValidOnly != null && validExecutableCount > 0) ||
+                            (onBypassAndExecuteAll != null && bypassableCriticalCount > 0)
+                        ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -383,7 +411,7 @@ fun InternalVerificationConflictDialog(
                                         )
                                     }
                                 }
-                                if (onBypassAndExecuteAll != null) {
+                                if (onBypassAndExecuteAll != null && bypassableCriticalCount > 0) {
                                     OutlinedButton(
                                         onClick = onBypassAndExecuteAll,
                                         modifier = Modifier

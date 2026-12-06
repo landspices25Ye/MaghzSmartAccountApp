@@ -425,11 +425,20 @@ class AccountingAssistant(
 
         // 3.2 Cash Box Reconciliation (تسوية ومطابقة الصندوق الفعلي)
         if (intent.action == "RECONCILE") {
+            if (intent.hasExplicitQuantityOrAmount == false) {
+                return AssistantResult(
+                    reply = "⚠️ الرصيد الفعلي للصندوق مفقود لإتمام التسوية.",
+                    isSuccess = false,
+                    learnedMemory = savedMemoryFact,
+                    actionType = "RECONCILE"
+                )
+            }
             val box = intent.cashBoxName?.takeIf { it.isNotBlank() }?.let { boxQ ->
                 AccountingTaxonomy.findBestEntityMatch(boxQ, existingBoxes, allowContainerPrefixStrip = true) { it.name }
             } ?: defaultBox
             val actual = intent.amount
-            val tx = repository.reconcileCashBox(box.id, actual, "تسوية جرد فعلي عبر المساعد الذكي", timestamp = effectiveTimestamp)
+            val reconcileNote = BatchSchemaMapper.mergeNotes(intent.extraNotes) ?: "تسوية جرد فعلي عبر المساعد الذكي"
+            val tx = repository.reconcileCashBox(box.id, actual, reconcileNote, timestamp = effectiveTimestamp)
             val replyMsg = if (tx != null) {
                 "✅ تمت تسوية رصيد '${box.name}'$dateBadge بنجاح ليصبح مطابقاً للجرد الفعلي: ${currencyFormat.format(actual)} $defaultCurrencySymbol.\nتم إنشاء قيد التسوية وفروقات الجرد آلياً في دفتر اليومية."
             } else {
@@ -587,10 +596,31 @@ class AccountingAssistant(
                 }
 
                 op in listOf("ADD_PARTY", "ADD_CUSTOMER", "ADD_SUPPLIER", "NEW_PARTY", "CREATE_PARTY", "NEW_CUSTOMER", "NEW_SUPPLIER") -> {
-                    val pName = intent.partyName?.trim()?.ifBlank { null } ?: "طرف جديد"
-                    val pType = intent.partyType ?: if (op.contains("SUPPLIER")) PartyType.SUPPLIER else PartyType.CUSTOMER
+                    val pName = BatchSchemaMapper.cleanNonPlaceholder(intent.partyName)
+                    if (pName == null) {
+                        return AssistantResult(
+                            reply = "⚠️ اسم العميل أو المورد مطلوب ولا يمكن إنشاء طرف باسم وهمي.",
+                            isSuccess = false,
+                            learnedMemory = savedMemoryFact,
+                            actionType = "MANAGE_ENTITY"
+                        )
+                    }
+                    val pType = intent.partyType ?: when {
+                        op.contains("SUPPLIER") -> PartyType.SUPPLIER
+                        op.contains("CUSTOMER") -> PartyType.CUSTOMER
+                        else -> null
+                    }
+                    if (pType == null) {
+                        return AssistantResult(
+                            reply = "⚠️ يرجى تحديد نوع الطرف '$pName' (عميل أم مورد؟).",
+                            isSuccess = false,
+                            learnedMemory = savedMemoryFact,
+                            actionType = "MANAGE_ENTITY"
+                        )
+                    }
                     val phone = intent.partyPhone?.trim() ?: ""
                     val initBal = intent.initialBalance
+                    val preservedNotes = BatchSchemaMapper.mergeNotes(intent.extraNotes).orEmpty()
                     val existing = AccountingTaxonomy.findStrictEntityMatch(pName, existingParties, relaxAlPrefix = true) { it.name }
                     if (existing != null) {
                         return AssistantResult(
@@ -606,6 +636,7 @@ class AccountingAssistant(
                         type = pType,
                         phone = phone,
                         balance = 0.0,
+                        notes = preservedNotes,
                         createdAt = effectiveTimestamp
                     )
                     val partyId = repository.addParty(newParty)
@@ -616,7 +647,7 @@ class AccountingAssistant(
                             amount = initBal,
                             partyId = partyId,
                             currency = defaultCurrencySymbol,
-                            description = "رصيد افتتاحي: $pName",
+                            description = BatchSchemaMapper.mergeNotes("رصيد افتتاحي: $pName", preservedNotes) ?: "رصيد افتتاحي: $pName",
                             timestamp = effectiveTimestamp,
                             isAiGenerated = true
                         )
@@ -626,8 +657,9 @@ class AccountingAssistant(
                     val role = if (pType == PartyType.CUSTOMER) "العميل" else "المورد"
                     val phoneText = if (phone.isNotBlank()) " ورقم الهاتف ($phone)" else ""
                     val balText = if (initBal != 0.0) " وبرصيد افتتاحي ${currencyFormat.format(initBal)} $defaultCurrencySymbol" else ""
+                    val notesBadge = if (preservedNotes.isNotBlank()) "\n📝 الملاحظات المحفوظة: $preservedNotes" else ""
                     return AssistantResult(
-                        reply = "✅ تم إضافة $role الجديد **$pName** بنجاح$phoneText$balText$dateBadge.",
+                        reply = "✅ تم إضافة $role الجديد **$pName** بنجاح$phoneText$balText$dateBadge.$notesBadge",
                         executedTransaction = openingTx,
                         isSuccess = true,
                         partyName = pName,
@@ -642,9 +674,11 @@ class AccountingAssistant(
                     if (matchedParty != null) {
                         val newPhone = intent.partyPhone?.takeIf { it.isNotBlank() } ?: matchedParty.phone
                         val newName = intent.newName?.takeIf { it.isNotBlank() } ?: matchedParty.name
+                        val mergedNotes = BatchSchemaMapper.mergeNotes(matchedParty.notes, intent.extraNotes).orEmpty()
                         val updatedParty = matchedParty.copy(
                             name = newName,
-                            phone = newPhone
+                            phone = newPhone,
+                            notes = mergedNotes
                         )
                         repository.updateParty(updatedParty)
                         if (intent.amount > 0 || intent.initialBalance > 0) {
@@ -692,8 +726,17 @@ class AccountingAssistant(
                 }
 
                 op in listOf("ADD_CASH_BOX", "ADD_BOX", "ADD_BANK", "NEW_CASH_BOX", "NEW_BANK") -> {
-                    val boxName = intent.cashBoxName?.trim()?.ifBlank { null } ?: "صندوق جديد"
+                    val boxName = BatchSchemaMapper.cleanNonPlaceholder(intent.cashBoxName)
+                    if (boxName == null) {
+                        return AssistantResult(
+                            reply = "⚠️ اسم الصندوق أو الحساب البنكي مطلوب لإنشائه.",
+                            isSuccess = false,
+                            learnedMemory = savedMemoryFact,
+                            actionType = "MANAGE_ENTITY"
+                        )
+                    }
                     val initBal = if (intent.amount > 0.0) intent.amount else intent.initialBalance
+                    val preservedNote = BatchSchemaMapper.mergeNotes(intent.extraNotes).orEmpty()
                     val existing = AccountingTaxonomy.findStrictEntityMatch(boxName, existingBoxes, relaxAlPrefix = true) { it.name }
                     if (existing != null) {
                         return AssistantResult(
@@ -707,6 +750,7 @@ class AccountingAssistant(
                         name = boxName,
                         balance = 0.0,
                         isDefault = false,
+                        note = preservedNote,
                         createdAt = effectiveTimestamp
                     )
                     val boxId = repository.addCashBox(newBox)
@@ -717,15 +761,16 @@ class AccountingAssistant(
                             amount = initBal,
                             cashBoxId = boxId,
                             currency = defaultCurrencySymbol,
-                            description = "رصيد افتتاحي للصندوق: $boxName",
+                            description = BatchSchemaMapper.mergeNotes("رصيد افتتاحي للصندوق: $boxName", preservedNote) ?: "رصيد افتتاحي للصندوق: $boxName",
                             timestamp = effectiveTimestamp,
                             isAiGenerated = true
                         )
                         val txId = repository.recordTransaction(txToInsert)
                         openingTx = txToInsert.copy(id = txId)
                     }
+                    val notesBadge = if (preservedNote.isNotBlank()) "\n📝 الملاحظات المحفوظة: $preservedNote" else ""
                     return AssistantResult(
-                        reply = "✅ تم إنشاء الصندوق/الحساب البنكي الجديد **$boxName** برصيد ${currencyFormat.format(initBal)} $defaultCurrencySymbol$dateBadge بنجاح.",
+                        reply = "✅ تم إنشاء الصندوق/الحساب البنكي الجديد **$boxName** برصيد ${currencyFormat.format(initBal)} $defaultCurrencySymbol$dateBadge بنجاح.$notesBadge",
                         executedTransaction = openingTx,
                         isSuccess = true,
                         learnedMemory = savedMemoryFact,
@@ -740,8 +785,10 @@ class AccountingAssistant(
                         if (intent.amount > 0) {
                             repository.setCashBoxBalance(matchedBox.id, intent.amount)
                         }
-                        if (!intent.newName.isNullOrBlank()) {
-                            repository.updateCashBox(matchedBox.copy(name = intent.newName))
+                        val mergedNote = BatchSchemaMapper.mergeNotes(matchedBox.note, intent.extraNotes).orEmpty()
+                        val updatedName = intent.newName?.takeIf { it.isNotBlank() } ?: matchedBox.name
+                        if (updatedName != matchedBox.name || mergedNote != matchedBox.note) {
+                            repository.updateCashBox(matchedBox.copy(name = updatedName, note = mergedNote))
                         }
                         return AssistantResult(
                             reply = "✅ تم تحديث بيانات الصندوق **${matchedBox.name}** بنجاح.",
@@ -789,6 +836,14 @@ class AccountingAssistant(
                 }
 
                 op in listOf("TRANSFER_CASH", "TRANSFER") -> {
+                    if (intent.amount <= 0.0 || intent.hasExplicitQuantityOrAmount == false) {
+                        return AssistantResult(
+                            reply = "⚠️ مبلغ التحويل النقدي مطلوب ويجب أن يكون أكبر من صفر.",
+                            isSuccess = false,
+                            learnedMemory = savedMemoryFact,
+                            actionType = "MANAGE_ENTITY"
+                        )
+                    }
                     val srcName = intent.cashBoxName?.trim() ?: ""
                     val dstName = intent.targetCashBoxName?.trim() ?: ""
                     val srcBox = AccountingTaxonomy.findBestEntityMatch(srcName, existingBoxes, allowContainerPrefixStrip = true) { it.name } ?: defaultBox
@@ -809,12 +864,16 @@ class AccountingAssistant(
                             actionType = "MANAGE_ENTITY"
                         )
                     }
+                    val mergedDesc = BatchSchemaMapper.mergeNotes(
+                        intent.description.ifBlank { "تحويل نقدي من ${srcBox.name} إلى ${dstBox.name}" },
+                        intent.extraNotes
+                    ) ?: "تحويل نقدي من ${srcBox.name} إلى ${dstBox.name}"
                     val tx = TransactionRecord(
                         type = TransactionType.TRANSFER,
                         amount = intent.amount,
                         cashBoxId = srcBox.id,
                         targetCashBoxId = dstBox.id,
-                        description = intent.description.ifBlank { "تحويل نقدي من ${srcBox.name} إلى ${dstBox.name}" },
+                        description = mergedDesc,
                         currency = defaultCurrencySymbol,
                         timestamp = effectiveTimestamp,
                         isAiGenerated = true,
@@ -831,7 +890,18 @@ class AccountingAssistant(
                 }
 
                 op in listOf("ADD_EXPENSE_CATEGORY", "ADD_CATEGORY", "CREATE_CATEGORY", "NEW_CATEGORY") -> {
-                    val catName = intent.category.trim().ifBlank { intent.description.trim() }.ifBlank { "بند مصروف جديد" }
+                    val catName = BatchSchemaMapper.cleanNonPlaceholder(intent.category)
+                        ?: BatchSchemaMapper.cleanNonPlaceholder(intent.newName)
+                    if (catName == null) {
+                        return AssistantResult(
+                            reply = "⚠️ اسم بند/تصنيف المصروف مطلوب ولا توجد قيمة بديلة له.",
+                            isSuccess = false,
+                            learnedMemory = savedMemoryFact,
+                            actionType = "MANAGE_ENTITY"
+                        )
+                    }
+                    val preservedNote = BatchSchemaMapper.mergeNotes(intent.extraNotes) ?: "تم إنشاؤه عبر محاسب AI"
+                    val budgetAmt = intent.monthlyBudget ?: 0.0
                     val existing = AccountingTaxonomy.findStrictEntityMatch(catName, existingCategories, relaxAlPrefix = true) { it.name }
                     if (existing != null) {
                         return AssistantResult(
@@ -844,11 +914,14 @@ class AccountingAssistant(
                     val newCategory = ExpenseCategory(
                         name = catName,
                         iconTag = "receipt",
-                        note = "تم إنشاؤه عبر محاسب AI"
+                        monthlyBudget = budgetAmt,
+                        note = preservedNote
                     )
                     repository.addExpenseCategory(newCategory)
+                    val budgetText = if (budgetAmt > 0.0) " بميزانية شهرية ${currencyFormat.format(budgetAmt)} $defaultCurrencySymbol" else ""
+                    val notesBadge = if (!intent.extraNotes.isNullOrBlank()) "\n📝 الملاحظات المحفوظة: ${intent.extraNotes}" else ""
                     return AssistantResult(
-                        reply = "✅ تم إضافة تصنيف وبند المصروفات الجديد **$catName** بنجاح.",
+                        reply = "✅ تم إضافة تصنيف وبند المصروفات الجديد **$catName**$budgetText بنجاح.$notesBadge",
                         isSuccess = true,
                         learnedMemory = savedMemoryFact,
                         actionType = "MANAGE_ENTITY"
@@ -860,7 +933,15 @@ class AccountingAssistant(
                     val matched = AccountingTaxonomy.findBestEntityMatch(catName, existingCategories) { it.name }
                     if (matched != null) {
                         val newName = intent.newName?.trim()?.takeIf { it.isNotBlank() } ?: matched.name
-                        repository.updateExpenseCategory(matched.copy(name = newName))
+                        val updatedBudget = intent.monthlyBudget ?: matched.monthlyBudget
+                        val mergedNote = BatchSchemaMapper.mergeNotes(matched.note, intent.extraNotes) ?: matched.note
+                        repository.updateExpenseCategory(
+                            matched.copy(
+                                name = newName,
+                                monthlyBudget = updatedBudget,
+                                note = mergedNote
+                            )
+                        )
                         return AssistantResult(
                             reply = "✅ تم تحديث بند المصروف إلى **$newName** بنجاح.",
                             isSuccess = true,
@@ -971,7 +1052,32 @@ class AccountingAssistant(
         }
 
         // 4. Executable Transaction
-        if (intent.transactionType != null && intent.amount > 0) {
+        if (intent.transactionType != null) {
+            if (intent.amount <= 0 || intent.hasExplicitQuantityOrAmount == false) {
+                return AssistantResult(
+                    reply = "⚠️ مبلغ العملية مفقود أو يساوي صفر. يرجى تحديد مبلغ صحيح.",
+                    isSuccess = false,
+                    learnedMemory = savedMemoryFact,
+                    actionType = "TRANSACTION"
+                )
+            }
+
+            val requiresParty = intent.transactionType in setOf(
+                TransactionType.CUSTOMER_RECEIPT,
+                TransactionType.SUPPLIER_PAYMENT,
+                TransactionType.CUSTOMER_NEW_DEBIT,
+                TransactionType.SUPPLIER_NEW_CREDIT
+            )
+            val cleanedPartyName = BatchSchemaMapper.cleanNonPlaceholder(intent.partyName)
+            if (requiresParty && cleanedPartyName == null) {
+                return AssistantResult(
+                    reply = "⚠️ اسم العميل أو المورد مطلوب لتنفيذ هذا السند (لا يُسمح باستخدام اسم افتراضي وهمي).",
+                    isSuccess = false,
+                    learnedMemory = savedMemoryFact,
+                    actionType = "TRANSACTION"
+                )
+            }
+
             val chosenBox = if (!intent.cashBoxName.isNullOrBlank()) {
                 AccountingTaxonomy.findBestEntityMatch(intent.cashBoxName, existingBoxes, allowContainerPrefixStrip = true) { it.name }
                     ?: repository.findOrCreateCashBox(intent.cashBoxName)
@@ -981,21 +1087,30 @@ class AccountingAssistant(
 
             // Find or create party if applicable
             var matchedParty: Party? = null
-            if (!intent.partyName.isNullOrBlank()) {
+            if (cleanedPartyName != null) {
                 val partyType = intent.partyType ?: when (intent.transactionType) {
                     TransactionType.CUSTOMER_RECEIPT, TransactionType.CUSTOMER_NEW_DEBIT -> PartyType.CUSTOMER
                     TransactionType.SUPPLIER_PAYMENT, TransactionType.SUPPLIER_NEW_CREDIT -> PartyType.SUPPLIER
                     else -> PartyType.CUSTOMER
                 }
-                matchedParty = AccountingTaxonomy.findBestEntityMatch(intent.partyName, existingParties) { it.name }
-                    ?: repository.findOrCreateParty(intent.partyName, partyType)
+                matchedParty = AccountingTaxonomy.findBestEntityMatch(cleanedPartyName, existingParties) { it.name }
+                    ?: repository.findOrCreateParty(cleanedPartyName, partyType)
             }
 
             // Target cash box for transfers
             var targetBox: CashBox? = null
-            if (intent.transactionType == TransactionType.TRANSFER && !intent.targetCashBoxName.isNullOrBlank()) {
-                targetBox = AccountingTaxonomy.findBestEntityMatch(intent.targetCashBoxName, existingBoxes, allowContainerPrefixStrip = true) { it.name }
-                    ?: repository.findOrCreateCashBox(intent.targetCashBoxName)
+            if (intent.transactionType == TransactionType.TRANSFER) {
+                val cleanedTarget = BatchSchemaMapper.cleanNonPlaceholder(intent.targetCashBoxName)
+                if (cleanedTarget == null) {
+                    return AssistantResult(
+                        reply = "⚠️ يرجى تحديد الصندوق المستلم لإتمام التحويل النقدي.",
+                        isSuccess = false,
+                        learnedMemory = savedMemoryFact,
+                        actionType = "TRANSACTION"
+                    )
+                }
+                targetBox = AccountingTaxonomy.findBestEntityMatch(cleanedTarget, existingBoxes, allowContainerPrefixStrip = true) { it.name }
+                    ?: repository.findOrCreateCashBox(cleanedTarget)
             }
 
             val finalCategory = if (intent.transactionType == TransactionType.EXPENSE) {
@@ -1007,6 +1122,10 @@ class AccountingAssistant(
 
             val finalCurrency = intent.currency.ifBlank { defaultCurrencySymbol }
             val normalizedRef = ReferenceNumberUtils.normalizeReference(intent.referenceNumber)
+            val mergedDesc = BatchSchemaMapper.mergeNotes(
+                intent.description.ifBlank { intent.transactionType.displayTitle(isEnglish) },
+                intent.extraNotes
+            ) ?: intent.transactionType.displayTitle(isEnglish)
 
             val tx = TransactionRecord(
                 type = intent.transactionType,
@@ -1016,7 +1135,7 @@ class AccountingAssistant(
                 partyId = matchedParty?.id,
                 category = finalCategory,
                 currency = finalCurrency,
-                description = intent.description.ifBlank { intent.transactionType.displayTitle(isEnglish) },
+                description = mergedDesc,
                 timestamp = effectiveTimestamp,
                 isAiGenerated = true,
                 referenceNumber = normalizedRef
@@ -1117,21 +1236,12 @@ class AccountingAssistant(
             )
         }
 
-        // Build full BatchCommandItem list & run cumulative BatchConflictAnalyzer + BatchInternalVerifier
-        val builtItems = com.example.domain.BatchCommandsEngine.buildBatchItemsFromPreprocessed(
+        // Build full BatchCommandItem list & run single-pass BatchConflictAnalyzer + BatchInternalVerifier
+        val (verifiedItems, verificationReport) = com.example.domain.BatchCommandsEngine.buildAndVerifyBatchItemsFromPreprocessed(
             preprocessed = preprocessed,
             defaultCurrencySymbol = defaultCurrencySymbol,
             defaultCashBoxName = defaultBox.name,
             availableCategories = categoryNames,
-            products = resolvedProducts,
-            warehouses = resolvedWarehouses,
-            warehouseStocks = resolvedStocks,
-            cashBoxes = existingBoxes,
-            parties = existingParties
-        )
-
-        val (verifiedItems, verificationReport) = com.example.domain.BatchInternalVerifier.verifyCompiledBatch(
-            items = builtItems,
             products = resolvedProducts,
             warehouses = resolvedWarehouses,
             warehouseStocks = resolvedStocks,

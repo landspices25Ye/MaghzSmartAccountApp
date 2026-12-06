@@ -6,6 +6,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import androidx.room.Update
 import com.example.data.model.Invoice
 import com.example.data.model.InvoiceLineItem
 import com.example.data.model.InvoiceType
@@ -58,6 +59,9 @@ interface InvoiceDao {
         deleteLinesForInvoice(invoiceId)
         deleteInvoiceById(invoiceId)
     }
+
+    @Update
+    suspend fun updateInvoice(invoice: Invoice)
 
     @Query("UPDATE invoices SET note = :note, timestamp = :timestamp, referenceNumber = :referenceNumber WHERE id = :invoiceId")
     suspend fun updateInvoiceMetadata(invoiceId: Long, note: String, timestamp: Long, referenceNumber: String = "")

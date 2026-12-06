@@ -17,12 +17,37 @@ enum class ConflictSeverity {
     CRITICAL       // خطأ مانع أو تعارض يستدعي المراجعة أو التجاوز
 }
 
+object BatchSafetyPolicy {
+    val HARD_INTEGRITY_CODES: Set<String> = setOf(
+        "EMPTY_COMMAND",
+        "UNPARSED",
+        "MISSING_ITEMS",
+        "INVALID_AMOUNT",
+        "INVALID_QTY",
+        "NEGATIVE_VALUE",
+        "INVALID_DATE",
+        "MISSING_ENTITY_NAME",
+        "MISSING_REQUIRED_FIELD",
+        "CREDIT_MISSING_PARTY",
+        "MISSING_PRODUCT",
+        "CONTRADICTORY_PAYMENT_MODE",
+        "AMOUNT_OVERFLOW",
+        "DISCOUNT_EXCEEDS_TOTAL"
+    )
+
+    fun isHardIntegrityCode(code: String): Boolean = code in HARD_INTEGRITY_CODES
+}
+
 data class BatchCommandWarning(
     val message: String,
     val severity: ConflictSeverity = ConflictSeverity.WARNING,
     val code: String = "GENERAL",
-    val suggestion: String? = null
-)
+    val suggestion: String? = null,
+    val isBypassable: Boolean = !BatchSafetyPolicy.isHardIntegrityCode(code)
+) {
+    val effectivelyBypassable: Boolean
+        get() = isBypassable && !BatchSafetyPolicy.isHardIntegrityCode(code)
+}
 
 data class BatchCommandItem(
     val id: String = UUID.randomUUID().toString(),
@@ -42,8 +67,17 @@ data class BatchCommandItem(
     val hasCriticalWarning: Boolean
         get() = warnings.any { it.severity == ConflictSeverity.CRITICAL }
 
+    val hasNonBypassableCriticalWarning: Boolean
+        get() = warnings.any { it.severity == ConflictSeverity.CRITICAL && !it.effectivelyBypassable }
+
+    val hasBypassableCriticalWarning: Boolean
+        get() = warnings.any { it.severity == ConflictSeverity.CRITICAL && it.effectivelyBypassable }
+
+    val canBypass: Boolean
+        get() = hasAnyWarning && !hasNonBypassableCriticalWarning
+
     val hasBlockingWarning: Boolean
-        get() = !isBypassed && hasCriticalWarning
+        get() = hasNonBypassableCriticalWarning || (!isBypassed && hasCriticalWarning)
 
     val hasAnyWarning: Boolean
         get() = warnings.any { it.severity == ConflictSeverity.WARNING || it.severity == ConflictSeverity.CRITICAL }
@@ -71,7 +105,11 @@ data class BatchExecutionSummary(
     val unexecutedForReviewCount: Int = 0,
     val salesTotal: Double = 0.0,
     val purchasesTotal: Double = 0.0,
-    val warehouseTransfersCount: Int = 0
+    val warehouseTransfersCount: Int = 0,
+    val rolledBackOnFailure: Boolean = false,
+    val wasCancelled: Boolean = false,
+    val durationMs: Long = 0L,
+    val atomicModeUsed: Boolean = false
 ) {
     val returnedForReviewItems: List<BatchCommandItem>
         get() = executedItemResults.filter { it.needsPostExecutionReview }

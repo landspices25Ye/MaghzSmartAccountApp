@@ -55,6 +55,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.AppCurrency
 import com.example.data.model.CashBox
 import com.example.data.model.ExpenseCategory
+import com.example.data.model.InvoiceType
 import com.example.data.model.Party
 import com.example.data.model.PartyType
 import com.example.data.model.ReferenceNumberUtils
@@ -643,6 +644,50 @@ fun EditTransactionDialog(
     val categories by viewModel.expenseCategories.collectAsStateWithLifecycle()
     val currencies by viewModel.currencies.collectAsStateWithLifecycle()
     val defaultCurrency by viewModel.defaultCurrency.collectAsStateWithLifecycle()
+    val salesInvoices by viewModel.salesInvoices.collectAsStateWithLifecycle()
+    val purchaseInvoices by viewModel.purchaseInvoices.collectAsStateWithLifecycle()
+    val products by viewModel.products.collectAsStateWithLifecycle()
+    val warehouses by viewModel.warehouses.collectAsStateWithLifecycle()
+    val warehouseStocks by viewModel.warehouseStocks.collectAsStateWithLifecycle()
+
+    val linkedInvoice = remember(transaction.invoiceId, salesInvoices, purchaseInvoices) {
+        val invId = transaction.invoiceId ?: return@remember null
+        salesInvoices.firstOrNull { it.invoice.id == invId }
+            ?: purchaseInvoices.firstOrNull { it.invoice.id == invId }
+    }
+
+    val currencySymbol = defaultCurrency?.symbol?.ifBlank { "ر.ي" } ?: "ر.ي"
+
+    if (linkedInvoice != null &&
+        (linkedInvoice.invoice.type == InvoiceType.SALE || linkedInvoice.invoice.type == InvoiceType.PURCHASE)
+    ) {
+        com.example.ui.components.commerce.CreateInvoiceDialog(
+            invoiceType = linkedInvoice.invoice.type,
+            products = products,
+            warehouses = warehouses,
+            warehouseStocks = warehouseStocks,
+            parties = parties,
+            cashBoxes = cashBoxes,
+            currencySymbol = currencySymbol,
+            initialInvoice = linkedInvoice,
+            onDismiss = onDismiss,
+            onConfirm = { lines, warehouseId, partyId, cashBoxId, discount, paidAmount, isCash, note, ref ->
+                viewModel.updateInvoice(
+                    invoiceId = linkedInvoice.invoice.id,
+                    lines = lines,
+                    warehouseId = warehouseId,
+                    partyId = partyId,
+                    cashBoxId = cashBoxId,
+                    discount = discount,
+                    paidAmount = paidAmount,
+                    isCash = isCash,
+                    note = note,
+                    referenceNumber = ref
+                )
+            }
+        )
+        return
+    }
 
     EditTransactionDialog(
         transaction = transaction,
@@ -650,7 +695,7 @@ fun EditTransactionDialog(
         parties = parties,
         categories = categories,
         currencies = currencies,
-        defaultCurrencySymbol = defaultCurrency?.symbol?.ifBlank { "ر.ي" } ?: "ر.ي",
+        defaultCurrencySymbol = currencySymbol,
         onDismiss = onDismiss,
         onConfirm = { updated ->
             viewModel.updateTransaction(transaction, updated) { success ->

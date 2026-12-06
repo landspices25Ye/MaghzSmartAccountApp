@@ -12,8 +12,10 @@ import com.example.data.model.Product
 import com.example.data.model.TransactionType
 import com.example.data.model.Warehouse
 import com.example.data.model.WarehouseStock
+import androidx.room.withTransaction
 import com.example.data.repository.AccountingRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.text.DecimalFormat
 
@@ -367,7 +369,7 @@ object BatchCommandsEngine {
         return Pair(summary, if (finalCommands.isNotEmpty()) finalCommands else rawCommands)
     }
 
-    suspend fun buildBatchItemsFromPreprocessed(
+    suspend fun buildAndVerifyBatchItemsFromPreprocessed(
         preprocessed: PreprocessedCommandsResult,
         defaultCurrencySymbol: String,
         defaultCashBoxName: String,
@@ -377,7 +379,7 @@ object BatchCommandsEngine {
         warehouseStocks: List<WarehouseStock> = emptyList(),
         cashBoxes: List<CashBox> = emptyList(),
         parties: List<Party> = emptyList()
-    ): List<BatchCommandItem> = withContext(Dispatchers.Default) {
+    ): Pair<List<BatchCommandItem>, BatchVerificationReport> = withContext(Dispatchers.Default) {
         val prodNames = products.map { it.name }
         val whNames = warehouses.map { it.name }
         val defaultWhName = warehouses.firstOrNull { it.isDefault }?.name ?: "المخزن الرئيسي"
@@ -417,7 +419,7 @@ object BatchCommandsEngine {
             val pre = rawItems[idx].warnings
             if (pre.isEmpty()) item else item.copy(warnings = (pre + item.warnings).distinctBy { "${it.code}:${it.message}" })
         }
-        val (verifiedItems, _) = BatchInternalVerifier.verifyCompiledBatch(
+        BatchInternalVerifier.verifyCompiledBatch(
             items = mergedWithPreWarnings,
             products = products,
             warehouses = warehouses,
@@ -425,8 +427,29 @@ object BatchCommandsEngine {
             cashBoxes = cashBoxes,
             parties = parties
         )
-        verifiedItems
     }
+
+    suspend fun buildBatchItemsFromPreprocessed(
+        preprocessed: PreprocessedCommandsResult,
+        defaultCurrencySymbol: String,
+        defaultCashBoxName: String,
+        availableCategories: List<String>,
+        products: List<Product> = emptyList(),
+        warehouses: List<Warehouse> = emptyList(),
+        warehouseStocks: List<WarehouseStock> = emptyList(),
+        cashBoxes: List<CashBox> = emptyList(),
+        parties: List<Party> = emptyList()
+    ): List<BatchCommandItem> = buildAndVerifyBatchItemsFromPreprocessed(
+        preprocessed = preprocessed,
+        defaultCurrencySymbol = defaultCurrencySymbol,
+        defaultCashBoxName = defaultCashBoxName,
+        availableCategories = availableCategories,
+        products = products,
+        warehouses = warehouses,
+        warehouseStocks = warehouseStocks,
+        cashBoxes = cashBoxes,
+        parties = parties
+    ).first
 
     suspend fun parseBatchItems(
         commands: List<String>,
@@ -473,6 +496,12 @@ object BatchCommandsEngine {
         result
     }
 
+    private class BatchAtomicRollbackException(
+        val triggerItemId: String,
+        val triggerMessage: String,
+        val isCancellation: Boolean = false
+    ) : RuntimeException(triggerMessage)
+
     suspend fun executeBatch(
         items: List<BatchCommandItem>,
         assistant: AccountingAssistant,
@@ -486,12 +515,17 @@ object BatchCommandsEngine {
         enforceInternalVerification: Boolean = true,
         leaveConflictingUnexecutedForReview: Boolean = false,
         isEnglish: Boolean = false,
+        atomicMode: Boolean = false,
+        shouldCancel: () -> Boolean = { false },
         onProgress: (currentIndex: Int, totalCount: Int, currentItem: BatchCommandItem) -> Unit
     ): BatchExecutionSummary = withContext(Dispatchers.IO) {
+        val startTimeMs = System.currentTimeMillis()
         val resultById = items.associateBy { it.id }.toMutableMap()
 
+        // Idempotency guard: NEVER re-execute items whose status is already SUCCESS
         val targetItems = items.filter { item ->
-            item.isSelected && (
+            item.isSelected &&
+                item.status != BatchCommandStatus.SUCCESS && (
                 !retryFailedOnly ||
                     item.status == BatchCommandStatus.FAILED ||
                     item.status == BatchCommandStatus.PENDING ||
@@ -501,133 +535,260 @@ object BatchCommandsEngine {
 
         val totalToProcess = targetItems.size
         val reportBuilder = StringBuilder()
+        var wasCancelled = false
+        var rolledBackOnFailure = false
 
-        for ((index, item) in targetItems.withIndex()) {
-            val processingCopy = item.copy(
-                status = BatchCommandStatus.PROCESSING,
-                isLeftUnexecutedForReview = false
-            )
-            onProgress(index + 1, totalToProcess, processingCopy)
+        suspend fun runBatchLoop() {
+            var currentParties = repository.getAllPartiesList()
+            var currentBoxes = repository.getAllCashBoxesList()
+            var currentCategories = repository.getAllExpenseCategoriesList()
+            val currentCurrencies = repository.getAllCurrenciesList()
+            var activeMemories = repository.getActiveAiMemoriesList()
+            var currentProducts = repository.getAllProductsList()
+            var currentWarehouses = repository.getAllWarehousesList()
+            var currentStocks = repository.getAllWarehouseStocksList()
+            var mutableSnapshotDirty = false
+            var metadataSnapshotDirty = false
 
-            if (enforceInternalVerification && item.hasBlockingWarning) {
-                val reasons = item.warnings
-                    .filter { it.severity == ConflictSeverity.CRITICAL }
-                    .joinToString(" | ") { it.message }
-                if (leaveConflictingUnexecutedForReview) {
-                    val deferredMsg = "⏸️ بقي بلا تنفيذ للمراجعة (تعديل / تجاوز / حذف): $reasons"
-                    val deferredItem = item.copy(
-                        status = BatchCommandStatus.PENDING,
-                        isLeftUnexecutedForReview = true,
-                        executionMessage = deferredMsg
-                    )
-                    resultById[item.id] = deferredItem
-                    onProgress(index + 1, totalToProcess, deferredItem)
-                    reportBuilder.append("⏸ ${index + 1}. [${item.rawText}]: $deferredMsg\n\n")
-                } else {
-                    val blockedMsg = "🚫 تم إيقافه في طبقة التحقق الداخلي: $reasons"
-                    val blockedItem = item.copy(
-                        status = BatchCommandStatus.FAILED,
-                        isLeftUnexecutedForReview = true,
-                        executionMessage = blockedMsg
-                    )
-                    resultById[item.id] = blockedItem
-                    onProgress(index + 1, totalToProcess, blockedItem)
-                    reportBuilder.append("✖ ${index + 1}. [${item.rawText}]: $blockedMsg\n\n")
-                }
-                continue
-            }
-
-            try {
-                val currentParties = repository.getAllPartiesList()
-                val currentBoxes = repository.getAllCashBoxesList()
-                val currentCategories = repository.getAllExpenseCategoriesList()
-                val currentCurrencies = repository.getAllCurrenciesList()
-                val activeMemories = repository.getActiveAiMemoriesList()
-                val currentProducts = repository.getAllProductsList()
-                val currentWarehouses = repository.getAllWarehousesList()
-                val currentStocks = repository.getAllWarehouseStocksList()
-
-                val assistantResult = if (item.parsedIntent != null && !item.isEdited) {
-                    val expandedRaw = com.example.ai.SessionContextResolver.expandContextualReferences(
-                        item.rawText,
-                        assistant.sessionContext
-                    )
-                    val contextualIntent = com.example.ai.SessionContextResolver.applyContextFallback(
-                        intent = item.parsedIntent,
-                        rawInput = expandedRaw,
-                        context = assistant.sessionContext
-                    )
-                    assistant.executePreResolvedIntent(
-                        intent = contextualIntent,
-                        rawInput = expandedRaw,
-                        repository = repository,
-                        existingParties = currentParties,
-                        existingBoxes = currentBoxes,
-                        existingCategories = currentCategories,
-                        existingCurrencies = currentCurrencies,
-                        activeMemories = activeMemories,
-                        existingProducts = currentProducts,
-                        existingWarehouses = currentWarehouses,
-                        existingWarehouseStocks = currentStocks,
-                        isEnglish = isEnglish
-                    )
-                } else {
-                    assistant.processUserSpeechOrText(
-                        input = item.rawText,
-                        repository = repository,
-                        existingParties = currentParties,
-                        existingBoxes = currentBoxes,
-                        existingCategories = currentCategories,
-                        existingCurrencies = currentCurrencies,
-                        activeMemories = activeMemories,
-                        isSubCommand = true,
-                        existingProducts = currentProducts,
-                        existingWarehouses = currentWarehouses,
-                        existingWarehouseStocks = currentStocks,
-                        isEnglish = isEnglish
-                    )
+            for ((index, item) in targetItems.withIndex()) {
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                if (shouldCancel()) {
+                    wasCancelled = true
+                    if (atomicMode) {
+                        throw BatchAtomicRollbackException(
+                            triggerItemId = item.id,
+                            triggerMessage = if (isEnglish) "Batch cancelled by user" else "تم إيقاف الحزمة بناءً على طلب المستخدم",
+                            isCancellation = true
+                        )
+                    }
+                    break
                 }
 
-                val updatedItem = if (assistantResult.isSuccess) {
-                    val tx = assistantResult.executedTransaction
-                    reportBuilder.append("✔ ${index + 1}. [${item.rawText}]: ${assistantResult.reply}\n\n")
-                    item.copy(
-                        parsedIntent = if (tx != null && tx.amount > 0) item.parsedIntent?.copy(amount = tx.amount) else item.parsedIntent,
-                        status = BatchCommandStatus.SUCCESS,
-                        isLeftUnexecutedForReview = false,
-                        executionMessage = assistantResult.reply,
-                        createdTransactionId = tx?.id
-                    )
-                } else {
-                    reportBuilder.append("✖ ${index + 1}. [${item.rawText}]: ${assistantResult.reply}\n\n")
-                    item.copy(
-                        status = BatchCommandStatus.FAILED,
-                        isLeftUnexecutedForReview = true,
-                        executionMessage = assistantResult.reply
-                    )
-                }
-
-                resultById[item.id] = updatedItem
-                onProgress(index + 1, totalToProcess, updatedItem)
-            } catch (e: Exception) {
-                val errorMsg = e.localizedMessage ?: "خطأ غير متوقع أثناء تنفيذ العملية"
-                val failedItem = item.copy(
-                    status = BatchCommandStatus.FAILED,
-                    isLeftUnexecutedForReview = true,
-                    executionMessage = errorMsg
+                val processingCopy = item.copy(
+                    status = BatchCommandStatus.PROCESSING,
+                    isLeftUnexecutedForReview = false
                 )
-                resultById[item.id] = failedItem
-                onProgress(index + 1, totalToProcess, failedItem)
-                reportBuilder.append("✖ ${index + 1}. [${item.rawText}]: $errorMsg\n\n")
+                onProgress(index + 1, totalToProcess, processingCopy)
+
+                if (enforceInternalVerification && item.hasBlockingWarning) {
+                    val reasons = item.warnings
+                        .filter { it.severity == ConflictSeverity.CRITICAL && (!it.effectivelyBypassable || !item.isBypassed) }
+                        .joinToString(" | ") { it.message }
+                        .ifBlank { item.warnings.filter { it.severity == ConflictSeverity.CRITICAL }.joinToString(" | ") { it.message } }
+
+                    if (atomicMode) {
+                        val blockedMsg = if (isEnglish) {
+                            "Blocked by integrity verifier (atomic rollback): $reasons"
+                        } else {
+                            "تم الإيقاف والتراجع الذري في طبقة التحقق: $reasons"
+                        }
+                        val blockedItem = item.copy(
+                            status = BatchCommandStatus.FAILED,
+                            isLeftUnexecutedForReview = true,
+                            executionMessage = blockedMsg
+                        )
+                        resultById[item.id] = blockedItem
+                        reportBuilder.append("✖ ${index + 1}. [${item.rawText}]: $blockedMsg\n\n")
+                        onProgress(index + 1, totalToProcess, blockedItem)
+                        throw BatchAtomicRollbackException(item.id, blockedMsg)
+                    }
+
+                    if (leaveConflictingUnexecutedForReview && !item.hasNonBypassableCriticalWarning) {
+                        val deferredMsg = if (isEnglish) {
+                            "⏸️ Held for review (edit / bypass / delete): $reasons"
+                        } else {
+                            "⏸️ بقي بلا تنفيذ للمراجعة (تعديل / تجاوز / حذف): $reasons"
+                        }
+                        val deferredItem = item.copy(
+                            status = BatchCommandStatus.PENDING,
+                            isLeftUnexecutedForReview = true,
+                            executionMessage = deferredMsg
+                        )
+                        resultById[item.id] = deferredItem
+                        onProgress(index + 1, totalToProcess, deferredItem)
+                        reportBuilder.append("⏸ ${index + 1}. [${item.rawText}]: $deferredMsg\n\n")
+                    } else {
+                        val blockedMsg = if (item.hasNonBypassableCriticalWarning) {
+                            if (isEnglish) "🚫 Blocked in internal verification layer (mandatory schema/data fix required): $reasons"
+                            else "🚫 تم إيقافه في طبقة التحقق الداخلي (خطأ إلزامي يتطلب التعديل قبل التنفيذ): $reasons"
+                        } else {
+                            if (isEnglish) "🚫 Blocked in internal verification layer: $reasons"
+                            else "🚫 تم إيقافه في طبقة التحقق الداخلي: $reasons"
+                        }
+                        val blockedItem = item.copy(
+                            status = BatchCommandStatus.FAILED,
+                            isLeftUnexecutedForReview = true,
+                            executionMessage = blockedMsg
+                        )
+                        resultById[item.id] = blockedItem
+                        onProgress(index + 1, totalToProcess, blockedItem)
+                        reportBuilder.append("✖ ${index + 1}. [${item.rawText}]: $blockedMsg\n\n")
+                    }
+                    continue
+                }
+
+                try {
+                    if (mutableSnapshotDirty) {
+                        currentParties = repository.getAllPartiesList()
+                        currentBoxes = repository.getAllCashBoxesList()
+                        currentProducts = repository.getAllProductsList()
+                        currentWarehouses = repository.getAllWarehousesList()
+                        currentStocks = repository.getAllWarehouseStocksList()
+                        mutableSnapshotDirty = false
+                    }
+                    if (metadataSnapshotDirty) {
+                        currentCategories = repository.getAllExpenseCategoriesList()
+                        activeMemories = repository.getActiveAiMemoriesList()
+                        metadataSnapshotDirty = false
+                    }
+
+                    val preIntent = item.parsedIntent
+                    val usePreResolved = preIntent != null && preIntent.action !in listOf("CHAT", "QUESTION")
+
+                    val assistantResult = if (usePreResolved) {
+                        val expandedRaw = com.example.ai.SessionContextResolver.expandContextualReferences(
+                            item.rawText,
+                            assistant.sessionContext
+                        )
+                        val contextualIntent = com.example.ai.SessionContextResolver.applyContextFallback(
+                            intent = preIntent!!,
+                            rawInput = expandedRaw,
+                            context = assistant.sessionContext
+                        )
+                        assistant.executePreResolvedIntent(
+                            intent = contextualIntent,
+                            rawInput = expandedRaw,
+                            repository = repository,
+                            existingParties = currentParties,
+                            existingBoxes = currentBoxes,
+                            existingCategories = currentCategories,
+                            existingCurrencies = currentCurrencies,
+                            activeMemories = activeMemories,
+                            existingProducts = currentProducts,
+                            existingWarehouses = currentWarehouses,
+                            existingWarehouseStocks = currentStocks,
+                            isEnglish = isEnglish
+                        )
+                    } else {
+                        assistant.processUserSpeechOrText(
+                            input = item.rawText,
+                            repository = repository,
+                            existingParties = currentParties,
+                            existingBoxes = currentBoxes,
+                            existingCategories = currentCategories,
+                            existingCurrencies = currentCurrencies,
+                            activeMemories = activeMemories,
+                            isSubCommand = true,
+                            existingProducts = currentProducts,
+                            existingWarehouses = currentWarehouses,
+                            existingWarehouseStocks = currentStocks,
+                            isEnglish = isEnglish
+                        )
+                    }
+
+                    val updatedItem = if (assistantResult.isSuccess) {
+                        mutableSnapshotDirty = true
+                        if (preIntent?.action in listOf("MANAGE_ENTITY", "MEMORY", "LEARN_MEMORY") ||
+                            assistantResult.actionType in listOf("MANAGE_ENTITY", "MEMORY")
+                        ) {
+                            metadataSnapshotDirty = true
+                        }
+                        val tx = assistantResult.executedTransaction
+                        reportBuilder.append("✔ ${index + 1}. [${item.rawText}]: ${assistantResult.reply}\n\n")
+                        item.copy(
+                            parsedIntent = if (tx != null && tx.amount > 0) item.parsedIntent?.copy(amount = tx.amount) else item.parsedIntent,
+                            status = BatchCommandStatus.SUCCESS,
+                            isLeftUnexecutedForReview = false,
+                            executionMessage = assistantResult.reply,
+                            createdTransactionId = tx?.id
+                        )
+                    } else {
+                        reportBuilder.append("✖ ${index + 1}. [${item.rawText}]: ${assistantResult.reply}\n\n")
+                        val failedItem = item.copy(
+                            status = BatchCommandStatus.FAILED,
+                            isLeftUnexecutedForReview = true,
+                            executionMessage = assistantResult.reply
+                        )
+                        if (atomicMode) {
+                            resultById[item.id] = failedItem
+                            onProgress(index + 1, totalToProcess, failedItem)
+                            throw BatchAtomicRollbackException(item.id, assistantResult.reply)
+                        }
+                        failedItem
+                    }
+
+                    resultById[item.id] = updatedItem
+                    onProgress(index + 1, totalToProcess, updatedItem)
+                } catch (rollback: BatchAtomicRollbackException) {
+                    throw rollback
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (e: Exception) {
+                    val errorMsg = e.localizedMessage ?: if (isEnglish) {
+                        "Unexpected error while executing command"
+                    } else {
+                        "خطأ غير متوقع أثناء تنفيذ العملية"
+                    }
+                    val failedItem = item.copy(
+                        status = BatchCommandStatus.FAILED,
+                        isLeftUnexecutedForReview = true,
+                        executionMessage = errorMsg
+                    )
+                    resultById[item.id] = failedItem
+                    onProgress(index + 1, totalToProcess, failedItem)
+                    reportBuilder.append("✖ ${index + 1}. [${item.rawText}]: $errorMsg\n\n")
+                    if (atomicMode) {
+                        throw BatchAtomicRollbackException(item.id, errorMsg)
+                    }
+                }
             }
         }
 
-        // Preserve skipped status for unselected items
-        items.filter { !it.isSelected }.forEach { unselected ->
+        if (atomicMode && totalToProcess > 0) {
+            try {
+                repository.database.withTransaction {
+                    runBatchLoop()
+                }
+            } catch (rollback: BatchAtomicRollbackException) {
+                rolledBackOnFailure = true
+                if (rollback.isCancellation) {
+                    wasCancelled = true
+                }
+                // Transaction rolled back completely in SQLite: revert previously-succeeded items from this batch
+                val rolledBackNote = if (isEnglish) {
+                    "↩️ Rolled back automatically because another item failed (${rollback.triggerMessage})"
+                } else {
+                    "↩️ تم التراجع الكامل عن هذه العملية لحماية التوازن المحاسبي بسبب تعثر أمر آخر"
+                }
+                for (target in targetItems) {
+                    val current = resultById[target.id] ?: target
+                    if (current.id != rollback.triggerItemId && current.status == BatchCommandStatus.SUCCESS) {
+                        val reverted = current.copy(
+                            status = BatchCommandStatus.PENDING,
+                            isLeftUnexecutedForReview = false,
+                            executionMessage = rolledBackNote,
+                            createdTransactionId = null
+                        )
+                        resultById[target.id] = reverted
+                        onProgress(0, totalToProcess, reverted)
+                    }
+                }
+                reportBuilder.appendLine()
+                reportBuilder.appendLine(
+                    if (isEnglish) "🛡️ ATOMIC ROLLBACK EXECUTED: Zero partial writes committed (${rollback.triggerMessage})."
+                    else "🛡️ تم التراجع الذري الكامل عن الحزمة: لم يتم ترحيل أي قيود جزئية (${rollback.triggerMessage})."
+                )
+            }
+        } else {
+            runBatchLoop()
+        }
+
+        // Preserve skipped status for unselected items that haven't already succeeded
+        items.filter { !it.isSelected && it.status != BatchCommandStatus.SUCCESS }.forEach { unselected ->
             resultById[unselected.id] = unselected.copy(
                 status = BatchCommandStatus.SKIPPED,
                 isLeftUnexecutedForReview = false,
-                executionMessage = "تم استبعادها من الحزمة"
+                executionMessage = if (isEnglish) "Excluded from batch" else "تم استبعادها من الحزمة"
             )
         }
 
@@ -672,10 +833,14 @@ object BatchCommandsEngine {
             }
         }
 
+        val durationMs = (System.currentTimeMillis() - startTimeMs).coerceAtLeast(0L)
         val summaryReport = buildString {
             if (isEnglish) {
                 appendLine("⚡ Batch Execution Summary:")
-                appendLine("• Selected commands: ${selectedResults.size} (Processed now: $totalToProcess)")
+                if (atomicMode) appendLine("• Mode: Atomic All-or-Nothing Transaction")
+                if (rolledBackOnFailure) appendLine("• Status: Rolled Back Cleanly (0 partial writes)")
+                if (wasCancelled) appendLine("• Status: Cancelled Mid-Run by User")
+                appendLine("• Selected commands: ${selectedResults.size} (Processed now: $totalToProcess • ${durationMs}ms)")
                 appendLine("• Succeeded: $successCount")
                 if (unexecutedForReviewCount > 0) appendLine("• Left unexecuted for review: $unexecutedForReviewCount")
                 if (failedCount > 0) appendLine("• Failed: $failedCount")
@@ -697,7 +862,10 @@ object BatchCommandsEngine {
                 append(reportBuilder.toString())
             } else {
                 appendLine("⚡ تقرير تنفيذ حزمة العمليات:")
-                appendLine("• إجمالي العمليات في الحزمة: ${selectedResults.size} (معالجة الآن: $totalToProcess)")
+                if (atomicMode) appendLine("• وضع الأمان: تنفيذ ذري موحّد (الكل أو لا شيء)")
+                if (rolledBackOnFailure) appendLine("• النتيجة: تراجع تلقائي كامل (لم يُرحّل أي تعديل جزئي)")
+                if (wasCancelled) appendLine("• الحالة: تم إيقاف التنفيذ مؤقتاً بناءً على طلبك")
+                appendLine("• إجمالي العمليات في الحزمة: ${selectedResults.size} (معالجة الآن: $totalToProcess • ${durationMs}ms)")
                 appendLine("• العمليات الناجحة: $successCount")
                 if (unexecutedForReviewCount > 0) {
                     appendLine("• أوامر بقيت بلا تنفيذ للمراجعة: $unexecutedForReviewCount")
@@ -734,7 +902,11 @@ object BatchCommandsEngine {
             unexecutedForReviewCount = unexecutedForReviewCount,
             salesTotal = salesTotal,
             purchasesTotal = purchasesTotal,
-            warehouseTransfersCount = transfersCount
+            warehouseTransfersCount = transfersCount,
+            rolledBackOnFailure = rolledBackOnFailure,
+            wasCancelled = wasCancelled,
+            durationMs = durationMs,
+            atomicModeUsed = atomicMode
         )
     }
 }

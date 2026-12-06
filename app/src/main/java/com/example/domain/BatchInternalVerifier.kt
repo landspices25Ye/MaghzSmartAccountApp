@@ -380,21 +380,24 @@ object BatchInternalVerifier {
         val out = mutableListOf<BatchCommandWarning>()
         val lower = rawText.lowercase()
 
-        when (intent.action) {
+        // Deep Room schema validation (rejects synthetic placeholder names & missing required fields)
+        val schemaAnalysis = com.example.ai.BatchSchemaMapper.enrichAndInspect(
+            intent = intent,
+            rawText = rawText,
+            isPreAi = isPreAi
+        )
+        com.example.ai.BatchSchemaMapper.toBatchWarnings(schemaAnalysis.missingFindings, ordinal).forEach { w ->
+            if (out.none { it.code == w.code && it.message == w.message }) {
+                out.add(w)
+            }
+        }
+        val cleanIntent = schemaAnalysis.enrichedIntent
+
+        when (cleanIntent.action) {
             "TRANSACTION" -> {
-                if (intent.amount <= 0.0) {
-                    out.add(
-                        BatchCommandWarning(
-                            "المبلغ مفقود أو يساوي صفر في الأمر #$ordinal",
-                            ConflictSeverity.CRITICAL,
-                            "INVALID_AMOUNT",
-                            suggestion = "أضف مبلغاً أكبر من صفر في الأمر #$ordinal (مثلاً: صرفت 100 ريال بنزين)."
-                        )
-                    )
-                }
-                if (intent.transactionType == TransactionType.TRANSFER) {
-                    val src = intent.cashBoxName?.trim().orEmpty()
-                    val dst = intent.targetCashBoxName?.trim().orEmpty()
+                if (cleanIntent.transactionType == TransactionType.TRANSFER) {
+                    val src = cleanIntent.cashBoxName?.trim().orEmpty()
+                    val dst = cleanIntent.targetCashBoxName?.trim().orEmpty()
                     if (src.isNotBlank() && dst.isNotBlank() &&
                         normalizeEntityToken(src) == normalizeEntityToken(dst)
                     ) {
@@ -411,17 +414,7 @@ object BatchInternalVerifier {
             }
 
             "SALE_INVOICE", "PURCHASE_INVOICE" -> {
-                if (!isPreAi && intent.productItems.isEmpty()) {
-                    out.add(
-                        BatchCommandWarning(
-                            "لم يتم تحديد أصناف صالحة في الفاتورة بالأمر #$ordinal",
-                            ConflictSeverity.CRITICAL,
-                            "MISSING_ITEMS",
-                            suggestion = "اذكر الكمية واسم الصنف والسعر بوضوح (مثل: بعت 5 قهوة بسعر 80)."
-                        )
-                    )
-                }
-                for (line in intent.productItems) {
+                for (line in cleanIntent.productItems) {
                     if (line.quantity <= 0.0) {
                         out.add(
                             BatchCommandWarning(
@@ -443,18 +436,7 @@ object BatchInternalVerifier {
                         )
                     }
                 }
-                if (intent.isCash == false && intent.partyName.isNullOrBlank()) {
-                    val roleNeeded = if (intent.action == "SALE_INVOICE") "العميل" else "المورد"
-                    out.add(
-                        BatchCommandWarning(
-                            "فاتورة آجلة بدون تحديد اسم $roleNeeded في الأمر #$ordinal",
-                            ConflictSeverity.WARNING,
-                            "CREDIT_MISSING_PARTY",
-                            suggestion = "أضف اسم $roleNeeded لتقييد المبلغ الآجل على حسابه (مثل: ل$roleNeeded محمد)."
-                        )
-                    )
-                }
-                if (intent.action == "SALE_INVOICE" && (lower.contains("من المورد") || lower.contains("للمورد") || lower.contains("from supplier") || lower.contains("to supplier"))) {
+                if (cleanIntent.action == "SALE_INVOICE" && (lower.contains("من المورد") || lower.contains("للمورد") || lower.contains("from supplier") || lower.contains("to supplier"))) {
                     out.add(
                         BatchCommandWarning(
                             "تعارض منطقي: فاتورة مبيعات مع طرف بصيغة 'مورد' في الأمر #$ordinal",
@@ -463,7 +445,7 @@ object BatchInternalVerifier {
                             suggestion = "استبدل 'للمورد/من المورد' بكلمة 'للعميل' إذا كانت بيعاً، أو استخدم 'اشتريت' إذا كانت شراءً."
                         )
                     )
-                } else if (intent.action == "PURCHASE_INVOICE" && (lower.contains("للعميل") || lower.contains("من العميل") || lower.contains("for customer") || lower.contains("from customer"))) {
+                } else if (cleanIntent.action == "PURCHASE_INVOICE" && (lower.contains("للعميل") || lower.contains("من العميل") || lower.contains("for customer") || lower.contains("from customer"))) {
                     out.add(
                         BatchCommandWarning(
                             "تعارض منطقي: فاتورة مشتريات مع طرف بصيغة 'عميل' في الأمر #$ordinal",
@@ -476,8 +458,8 @@ object BatchInternalVerifier {
             }
 
             "WAREHOUSE_TRANSFER" -> {
-                val srcWh = intent.warehouseName?.trim().orEmpty()
-                val dstWh = intent.targetWarehouseName?.trim().orEmpty()
+                val srcWh = cleanIntent.warehouseName?.trim().orEmpty()
+                val dstWh = cleanIntent.targetWarehouseName?.trim().orEmpty()
                 if (srcWh.isNotBlank() && dstWh.isNotBlank() &&
                     normalizeEntityToken(srcWh) == normalizeEntityToken(dstWh)
                 ) {
@@ -490,35 +472,32 @@ object BatchInternalVerifier {
                         )
                     )
                 }
-                if (intent.productItems.isEmpty() && !isPreAi) {
-                    out.add(
-                        BatchCommandWarning(
-                            "الصنف المطلوب للتحويل المخزني غير محدد في الأمر #$ordinal",
-                            ConflictSeverity.CRITICAL,
-                            "MISSING_ITEMS",
-                            suggestion = "حدّد اسم الصنف والكمية المحولة (مثلاً: حول 5 قهوة من $srcWh إلى $dstWh)."
-                        )
-                    )
-                }
-                intent.productItems.forEach { item ->
-                    if (item.quantity <= 0.0) {
-                        out.add(
-                            BatchCommandWarning(
-                                "كمية التحويل المخزني غير صالحة (${item.quantity}) في الأمر #$ordinal",
-                                ConflictSeverity.CRITICAL,
-                                "INVALID_QTY",
-                                suggestion = "استبدل الكمية بعدد موجب أكبر من صفر."
-                            )
-                        )
-                    }
-                }
             }
 
             "MANAGE_ENTITY" -> {
-                val op = intent.entityOperation?.uppercase().orEmpty()
-                if (op == "TRANSFER_CASH") {
-                    val src = intent.cashBoxName?.trim().orEmpty()
-                    val dst = intent.targetCashBoxName?.trim().orEmpty()
+                val op = cleanIntent.entityOperation?.uppercase().orEmpty()
+                if (op in setOf(
+                        "DELETE_PARTY",
+                        "DELETE_PRODUCT",
+                        "DELETE_WAREHOUSE",
+                        "DELETE_CASH_BOX",
+                        "DELETE_EXPENSE_CATEGORY",
+                        "DELETE_TRANSACTION"
+                    )
+                ) {
+                    out.add(
+                        BatchCommandWarning(
+                            message = "عملية حذف حساسة ($op) في الأمر #$ordinal — تتطلب تأكيداً صريحاً قبل التنفيذ",
+                            severity = ConflictSeverity.CRITICAL,
+                            code = "DESTRUCTIVE_OPERATION",
+                            suggestion = "راجع الأمر #$ordinal بعناية: اضغط «تجاوز التنبيه» إذا كنت متأكداً من الحذف، أو استبعد السطر للحماية.",
+                            isBypassable = true
+                        )
+                    )
+                }
+                if (op == "TRANSFER_CASH" || op == "TRANSFER") {
+                    val src = cleanIntent.cashBoxName?.trim().orEmpty()
+                    val dst = cleanIntent.targetCashBoxName?.trim().orEmpty()
                     if (src.isNotBlank() && dst.isNotBlank() &&
                         normalizeEntityToken(src) == normalizeEntityToken(dst)
                     ) {
@@ -531,43 +510,6 @@ object BatchInternalVerifier {
                             )
                         )
                     }
-                    if (intent.amount <= 0.0) {
-                        out.add(
-                            BatchCommandWarning(
-                                "مبلغ التحويل النقدي مفقود أو صفر في الأمر #$ordinal",
-                                ConflictSeverity.CRITICAL,
-                                "INVALID_AMOUNT",
-                                suggestion = "أضف مبلغاً موجباً للتحويل بين الصناديق."
-                            )
-                        )
-                    }
-                } else if (op == "ADD_PARTY" && intent.partyName.isNullOrBlank()) {
-                    out.add(
-                        BatchCommandWarning(
-                            "اسم العميل أو المورد مفقود في الأمر #$ordinal",
-                            ConflictSeverity.CRITICAL,
-                            "MISSING_ENTITY_NAME",
-                            suggestion = "اكتب اسم العميل أو المورد بوضوح (مثل: أضف العميل محمد)."
-                        )
-                    )
-                } else if (op == "ADD_WAREHOUSE" && intent.warehouseName.isNullOrBlank() && intent.newName.isNullOrBlank()) {
-                    out.add(
-                        BatchCommandWarning(
-                            "اسم المخزن مفقود في الأمر #$ordinal",
-                            ConflictSeverity.CRITICAL,
-                            "MISSING_ENTITY_NAME",
-                            suggestion = "اكتب اسم المخزن الجديد بعد الأمر (مثل: أضف مخزن الدمام)."
-                        )
-                    )
-                } else if (op == "ADD_PRODUCT" && intent.newName.isNullOrBlank() && intent.productItems.isEmpty()) {
-                    out.add(
-                        BatchCommandWarning(
-                            "اسم الصنف مفقود في الأمر #$ordinal",
-                            ConflictSeverity.CRITICAL,
-                            "MISSING_ENTITY_NAME",
-                            suggestion = "اكتب اسم الصنف وسعره (مثل: أضف صنف هيل بسعر 60)."
-                        )
-                    )
                 }
             }
 
@@ -598,7 +540,7 @@ object BatchInternalVerifier {
             )
         }
 
-        return out
+        return out.distinctBy { "${it.code}:${it.message}" }
     }
 
     private fun inspectInterCommandConflicts(
@@ -619,6 +561,7 @@ object BatchInternalVerifier {
 
         // Trackers across sequence
         val seenSignatures = mutableMapOf<String, Int>() // signature -> first ordinal
+        val seenRefs = mutableMapOf<String, Int>() // normalized reference -> first ordinal
         val deletedParties = mutableSetOf<String>()
         val deletedWarehouses = mutableSetOf<String>()
         val deletedProducts = mutableSetOf<String>()
@@ -693,6 +636,25 @@ object BatchInternalVerifier {
                     )
                 } else {
                     seenSignatures[sig] = ordinal
+                }
+            }
+
+            // A2. Duplicate Reference Number Detection across distinct commands in the batch
+            val normRef = intent.referenceNumber?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
+            if (normRef != null) {
+                val firstRefOrd = seenRefs[normRef]
+                if (firstRefOrd != null && firstRefOrd != ordinal) {
+                    recordConflict(
+                        lineKey,
+                        BatchCommandWarning(
+                            "تعارض رقم المرجع '$normRef': مكرر مع الأمر #$firstRefOrd داخل نفس الحزمة",
+                            ConflictSeverity.WARNING,
+                            "DUPLICATE_REFERENCE",
+                            suggestion = "عدّل رقم المرجع في الأمر #$ordinal ليكون فريداً ومنفصلاً عن الأمر #$firstRefOrd."
+                        )
+                    )
+                } else {
+                    seenRefs[normRef] = ordinal
                 }
             }
 
@@ -1179,8 +1141,33 @@ object BatchInternalVerifier {
         val hasDeleteBeforeUse = "ENTITY_DELETED_BEFORE_USE" in warningCodes
         val hasDuplicateCmd = "DUPLICATE_COMMAND" in warningCodes
         val hasDuplicateCreate = "DUPLICATE_ENTITY_CREATE" in warningCodes
+        val hasStockShortfall = "STOCK_SHORTFALL" in warningCodes
 
-        if (!hasLogicalOrder && !hasDeleteBeforeUse && !hasDuplicateCmd && !hasDuplicateCreate) {
+        // Detect if a purchase comes AFTER a sale/transfer of the same product causing STOCK_SHORTFALL
+        val shortfallProducts = if (hasStockShortfall) {
+            selectedWithWarnings
+                .filter { it.warnings.any { w -> w.code == "STOCK_SHORTFALL" } }
+                .flatMap { it.parsedIntent?.productItems.orEmpty() }
+                .map { normalizeProductKey(it.productName) }
+                .toSet()
+        } else emptySet()
+
+        val canFixStockOrder = hasStockShortfall && shortfallProducts.isNotEmpty() && run {
+            var seenShortfallItem = false
+            var purchaseAfter = false
+            for (item in selectedWithWarnings) {
+                if (item.warnings.any { it.code == "STOCK_SHORTFALL" }) seenShortfallItem = true
+                if (seenShortfallItem && item.parsedIntent?.action == "PURCHASE_INVOICE" &&
+                    item.parsedIntent.productItems.any { normalizeProductKey(it.productName) in shortfallProducts }
+                ) {
+                    purchaseAfter = true
+                    break
+                }
+            }
+            purchaseAfter
+        }
+
+        if (!hasLogicalOrder && !hasDeleteBeforeUse && !hasDuplicateCmd && !hasDuplicateCreate && !canFixStockOrder) {
             return null
         }
 
@@ -1208,6 +1195,29 @@ object BatchInternalVerifier {
             }
         }
 
+        // 1b. Move SUPPLY / PURCHASE_INVOICE commands before SALE / WAREHOUSE_TRANSFER when buying happens after selling
+        if (canFixStockOrder) {
+            val createOps = setOf("ADD_WAREHOUSE", "NEW_WAREHOUSE", "ADD_PRODUCT", "NEW_PRODUCT", "ADD_CASH_BOX", "ADD_BANK", "ADD_PARTY")
+            val creations = working.filter {
+                it.isSelected && it.parsedIntent?.action == "MANAGE_ENTITY" && it.parsedIntent.entityOperation?.uppercase() in createOps
+            }
+            val stockPurchases = working.filter {
+                it.isSelected && it !in creations &&
+                    it.parsedIntent?.action == "PURCHASE_INVOICE" &&
+                    it.parsedIntent.productItems.any { p -> normalizeProductKey(p.productName) in shortfallProducts }
+            }
+            val rest = working.filter { it !in creations && it !in stockPurchases }
+            val reordered = creations + stockPurchases + rest
+            if (stockPurchases.isNotEmpty() && reordered != working) {
+                working = reordered.map { item ->
+                    if (item.warnings.any { it.code == "STOCK_SHORTFALL" }) {
+                        item.copy(warnings = item.warnings.filterNot { it.code == "STOCK_SHORTFALL" })
+                    } else item
+                }
+                fixesApplied.add("تقديم فواتير الشراء (${stockPurchases.size}) لتسبق فواتير البيع والتحويل المخزني")
+            }
+        }
+
         // 2. Move DELETE_* operations to the end when ENTITY_DELETED_BEFORE_USE is present
         if (hasDeleteBeforeUse) {
             val deleteOps = setOf("DELETE_PARTY", "DELETE_WAREHOUSE", "DELETE_PRODUCT", "DELETE_CASH_BOX")
@@ -1216,7 +1226,8 @@ object BatchInternalVerifier {
             }
             val nonDeletions = working.filterNot { it in deletions }
             if (deletions.isNotEmpty() && working != nonDeletions + deletions) {
-                working = nonDeletions + deletions
+                val confirmedDeletions = deletions.map { it.copy(isBypassed = true) }
+                working = nonDeletions + confirmedDeletions
                 fixesApplied.add("تأخير أوامر الحذف (${deletions.size}) إلى نهاية الحزمة بعد إتمام العمليات")
             }
         }

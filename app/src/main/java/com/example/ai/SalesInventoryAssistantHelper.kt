@@ -44,6 +44,21 @@ internal object SalesInventoryAssistantHelper {
             )
         }
 
+        val isCashFlag = intent.isCash ?: true
+        val cleanedPartyName = BatchSchemaMapper.cleanNonPlaceholder(intent.partyName)
+        if (!isCashFlag && cleanedPartyName == null) {
+            return AssistantResult(
+                reply = if (isEnglish) {
+                    "⚠️ Credit invoice requires a real customer or supplier name."
+                } else {
+                    "⚠️ الفاتورة الآجلة تتطلب تحديد اسم العميل أو المورد الحقيقي."
+                },
+                isSuccess = false,
+                learnedMemory = savedMemoryFact,
+                actionType = if (isSale) "SALE_INVOICE" else "PURCHASE_INVOICE"
+            )
+        }
+
         val warehouse = if (!intent.warehouseName.isNullOrBlank()) {
             findBestWarehouse(intent.warehouseName, existingWarehouses)
                 ?: repository.findOrCreateWarehouse(intent.warehouseName)
@@ -58,12 +73,12 @@ internal object SalesInventoryAssistantHelper {
             defaultBox
         }
 
-        val party = if (!intent.partyName.isNullOrBlank()) {
+        val party = if (cleanedPartyName != null) {
             val expectedType = if (isSale) PartyType.CUSTOMER else PartyType.SUPPLIER
             val typedParties = existingParties.filter { it.type == expectedType }
-            AccountingTaxonomy.findBestEntityMatch(intent.partyName, typedParties) { it.name }
-                ?: AccountingTaxonomy.findBestEntityMatch(intent.partyName, existingParties) { it.name }
-                ?: repository.findOrCreateParty(intent.partyName, expectedType)
+            AccountingTaxonomy.findBestEntityMatch(cleanedPartyName, typedParties) { it.name }
+                ?: AccountingTaxonomy.findBestEntityMatch(cleanedPartyName, existingParties) { it.name }
+                ?: repository.findOrCreateParty(cleanedPartyName, expectedType)
         } else null
 
         val drafts = mutableListOf<InvoiceLineDraft>()
@@ -113,7 +128,7 @@ internal object SalesInventoryAssistantHelper {
         }
 
         val normalizedRef = ReferenceNumberUtils.normalizeReference(intent.referenceNumber)
-        val isCashFlag = intent.isCash ?: true
+        val mergedInvoiceNote = BatchSchemaMapper.mergeNotes(intent.extraNotes, intent.description).orEmpty()
         val invoiceWithLines = if (isSale) {
             repository.recordSaleInvoice(
                 lines = drafts,
@@ -123,7 +138,7 @@ internal object SalesInventoryAssistantHelper {
                 discount = intent.discount,
                 paidAmount = intent.paidAmount,
                 isCash = isCashFlag,
-                note = intent.description,
+                note = mergedInvoiceNote,
                 isAiGenerated = true,
                 timestamp = effectiveTimestamp,
                 referenceNumber = normalizedRef
@@ -137,7 +152,7 @@ internal object SalesInventoryAssistantHelper {
                 discount = intent.discount,
                 paidAmount = intent.paidAmount,
                 isCash = isCashFlag,
-                note = intent.description,
+                note = mergedInvoiceNote,
                 isAiGenerated = true,
                 timestamp = effectiveTimestamp,
                 referenceNumber = normalizedRef
@@ -254,12 +269,13 @@ internal object SalesInventoryAssistantHelper {
 
         val effectiveTimestamp = intent.transactionDateMillis ?: System.currentTimeMillis()
         val dateLine = intent.transactionDateLabel?.let { "\n📅 التاريخ: $it" } ?: ""
+        val transferNote = BatchSchemaMapper.mergeNotes(intent.extraNotes, intent.description).orEmpty()
         val (outStock, inStock) = repository.transferStockBetweenWarehouses(
             productId = product.id,
             fromWarehouseId = fromWh.id,
             toWarehouseId = toWh.id,
             quantity = item.quantity,
-            note = intent.description,
+            note = transferNote,
             timestamp = effectiveTimestamp
         )
 
@@ -302,13 +318,23 @@ internal object SalesInventoryAssistantHelper {
                 ?: repository.findOrCreateWarehouse(intent.warehouseName)
         } else defaultWarehouse
 
+        if (intent.hasExplicitQuantityOrAmount == false) {
+            return AssistantResult(
+                reply = "⚠️ الكمية الفعلية للجرد مفقودة. يرجى تحديد العدد الفعلي للصنف.",
+                isSuccess = false,
+                learnedMemory = savedMemoryFact,
+                actionType = "ADJUST_STOCK"
+            )
+        }
+
         val effectiveTimestamp = intent.transactionDateMillis ?: System.currentTimeMillis()
         val dateBadge = intent.transactionDateLabel?.let { " (بتاريخ $it)" } ?: ""
         val newQty = item?.quantity ?: intent.amount
+        val adjustNote = BatchSchemaMapper.mergeNotes(intent.extraNotes) ?: "تسوية جرد فعلي عبر محاسب AI"
         val updated = repository.adjustProductStock(
             productId = product.id,
             newPhysicalQuantity = newQty,
-            note = "تسوية جرد فعلي عبر محاسب AI",
+            note = adjustNote,
             warehouseId = warehouse.id,
             timestamp = effectiveTimestamp
         )
@@ -407,7 +433,16 @@ internal object SalesInventoryAssistantHelper {
     ): AssistantResult? {
         return when (op) {
             "ADD_WAREHOUSE" -> {
-                val whName = intent.warehouseName?.trim()?.ifBlank { null } ?: intent.newName?.trim()?.ifBlank { null } ?: "مخزن جديد"
+                val whName = BatchSchemaMapper.cleanNonPlaceholder(intent.warehouseName)
+                    ?: BatchSchemaMapper.cleanNonPlaceholder(intent.newName)
+                if (whName == null) {
+                    return AssistantResult(
+                        reply = "⚠️ اسم المخزن مطلوب ولا يمكن إنشاء مخزن بدون اسم حقيقي.",
+                        isSuccess = false,
+                        learnedMemory = savedMemoryFact,
+                        actionType = "MANAGE_ENTITY"
+                    )
+                }
                 val existing = AccountingTaxonomy.findStrictEntityMatch(whName, existingWarehouses) { it.name }
                 if (existing != null) {
                     return AssistantResult(
@@ -417,14 +452,25 @@ internal object SalesInventoryAssistantHelper {
                         actionType = "MANAGE_ENTITY"
                     )
                 }
+                val preservedNote = BatchSchemaMapper.mergeNotes(intent.extraNotes).orEmpty()
+                val whLoc = intent.warehouseLocation?.trim()?.takeIf { it.isNotBlank() }.orEmpty()
+                val whManager = intent.warehouseManager?.trim()?.takeIf { it.isNotBlank() }.orEmpty()
                 val newWh = Warehouse(
                     name = whName,
-                    location = intent.description.trim(),
-                    isDefault = false
+                    location = whLoc,
+                    managerName = whManager,
+                    isDefault = false,
+                    note = preservedNote
                 )
                 repository.addWarehouse(newWh)
+                val details = listOfNotNull(
+                    whLoc.takeIf { it.isNotBlank() }?.let { "الموقع: $it" },
+                    whManager.takeIf { it.isNotBlank() }?.let { "المدير: $it" },
+                    preservedNote.takeIf { it.isNotBlank() }?.let { "ملاحظات: $it" }
+                ).joinToString(" • ")
+                val suffix = if (details.isNotBlank()) " ($details)" else ""
                 AssistantResult(
-                    reply = "✅ تم إنشاء المخزن الجديد **$whName** بنجاح.",
+                    reply = "✅ تم إنشاء المخزن الجديد **$whName**$suffix بنجاح.",
                     isSuccess = true,
                     learnedMemory = savedMemoryFact,
                     actionType = "MANAGE_ENTITY"
@@ -478,9 +524,16 @@ internal object SalesInventoryAssistantHelper {
                 )
             }
             "ADD_PRODUCT" -> {
-                val pName = intent.newName?.trim()?.ifBlank { null }
-                    ?: intent.productItems.firstOrNull()?.productName?.trim()?.ifBlank { null }
-                    ?: "صنف جديد"
+                val pName = BatchSchemaMapper.cleanNonPlaceholder(intent.newName)
+                    ?: BatchSchemaMapper.cleanNonPlaceholder(intent.productItems.firstOrNull()?.productName)
+                if (pName == null) {
+                    return AssistantResult(
+                        reply = "⚠️ اسم الصنف مطلوب ولا يمكن إنشاء صنف باسم وهمي.",
+                        isSuccess = false,
+                        learnedMemory = savedMemoryFact,
+                        actionType = "MANAGE_ENTITY"
+                    )
+                }
                 val existing = AccountingTaxonomy.findStrictEntityMatch(pName, existingProducts) { it.name }
                 if (existing != null) {
                     return AssistantResult(
@@ -499,18 +552,24 @@ internal object SalesInventoryAssistantHelper {
                 val dateBadge = intent.transactionDateLabel?.let { " بتاريخ $it" } ?: ""
                 val sellPrice = intent.sellingPrice ?: intent.amount.takeIf { it > 0 } ?: 0.0
                 val costP = intent.costPrice ?: (sellPrice * 0.7)
+                val preservedNote = BatchSchemaMapper.mergeNotes(intent.extraNotes).orEmpty()
                 val prod = Product(
                     name = pName,
+                    sku = intent.productSku?.trim().orEmpty(),
                     unit = intent.productUnit?.ifBlank { null } ?: "حبة",
                     costPrice = costP,
                     sellingPrice = sellPrice,
                     quantity = intent.initialQuantity,
+                    minAlertQuantity = intent.minAlertQuantity ?: 5.0,
                     category = intent.category.ifBlank { "عام" },
+                    note = preservedNote,
                     timestamp = effectiveTimestamp
                 )
                 repository.addProduct(prod, wh.id, timestamp = effectiveTimestamp)
+                val skuBadge = if (prod.sku.isNotBlank()) " • كود: ${prod.sku}" else ""
+                val noteBadge = if (preservedNote.isNotBlank()) "\n📝 ملاحظات: $preservedNote" else ""
                 AssistantResult(
-                    reply = "✅ تم إضافة الصنف الجديد **$pName** (${prod.unit}) بسعر بيع ${fmt.format(sellPrice)} $defaultCurrencySymbol وكمية ${fmt.format(intent.initialQuantity)} في **${wh.name}**$dateBadge.",
+                    reply = "✅ تم إضافة الصنف الجديد **$pName** (${prod.unit}$skuBadge) بسعر بيع ${fmt.format(sellPrice)} $defaultCurrencySymbol وكمية ${fmt.format(intent.initialQuantity)} في **${wh.name}**$dateBadge.$noteBadge",
                     isSuccess = true,
                     learnedMemory = savedMemoryFact,
                     actionType = "MANAGE_ENTITY"
@@ -527,11 +586,16 @@ internal object SalesInventoryAssistantHelper {
                         learnedMemory = savedMemoryFact,
                         actionType = "MANAGE_ENTITY"
                     )
+                val mergedNote = BatchSchemaMapper.mergeNotes(matched.note, intent.extraNotes) ?: matched.note
                 val updatedProd = matched.copy(
                     name = intent.newName?.trim()?.ifBlank { null }?.takeUnless { AccountingTaxonomy.normalizedEquals(it, matched.name) } ?: matched.name,
+                    sku = intent.productSku?.trim()?.ifBlank { null } ?: matched.sku,
                     sellingPrice = intent.sellingPrice?.takeIf { it > 0 } ?: matched.sellingPrice,
                     costPrice = intent.costPrice?.takeIf { it > 0 } ?: matched.costPrice,
-                    unit = intent.productUnit?.ifBlank { null } ?: matched.unit
+                    unit = intent.productUnit?.ifBlank { null } ?: matched.unit,
+                    minAlertQuantity = intent.minAlertQuantity ?: matched.minAlertQuantity,
+                    category = intent.category.ifBlank { matched.category },
+                    note = mergedNote
                 )
                 repository.updateProduct(updatedProd)
                 AssistantResult(
@@ -550,9 +614,12 @@ internal object SalesInventoryAssistantHelper {
                         learnedMemory = savedMemoryFact,
                         actionType = "MANAGE_ENTITY"
                     )
+                val mergedNote = BatchSchemaMapper.mergeNotes(matched.note, intent.extraNotes) ?: matched.note
                 val updatedWh = matched.copy(
                     name = intent.newName?.trim()?.ifBlank { null } ?: matched.name,
-                    location = intent.description.trim().ifBlank { matched.location }
+                    location = intent.warehouseLocation?.trim()?.ifBlank { null } ?: matched.location,
+                    managerName = intent.warehouseManager?.trim()?.ifBlank { null } ?: matched.managerName,
+                    note = mergedNote
                 )
                 repository.updateWarehouse(updatedWh)
                 AssistantResult(

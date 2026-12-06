@@ -66,7 +66,17 @@ data class ParsedAccountingIntent(
     val invoiceNumberFilter: String? = null,
     val tradeDirectionFilter: String? = null,
     val isCashBoxExplicit: Boolean = false,
-    val isWarehouseExplicit: Boolean = false
+    val isWarehouseExplicit: Boolean = false,
+    // Deep DB Schema & Validation fields
+    val productSku: String? = null,
+    val minAlertQuantity: Double? = null,
+    val warehouseLocation: String? = null,
+    val warehouseManager: String? = null,
+    val monthlyBudget: Double? = null,
+    val extraNotes: String? = null,
+    val hasExplicitQuantityOrAmount: Boolean? = null,
+    val missingRequiredFields: List<String> = emptyList(),
+    val defaultedFields: List<String> = emptyList()
 )
 
 object LocalAccountingNLP {
@@ -77,6 +87,65 @@ object LocalAccountingNLP {
     )
 
     fun parse(
+        input: String,
+        defaultCurrencySymbol: String = "ر.ي",
+        defaultCashBoxName: String = "الصندوق الرئيسي",
+        availableCategories: List<String> = emptyList(),
+        activeMemories: List<com.example.data.model.AiMemoryFact> = emptyList(),
+        availableProducts: List<String> = emptyList(),
+        availableWarehouses: List<String> = emptyList(),
+        defaultWarehouseName: String = "المخزن الرئيسي",
+        nowMillis: Long = System.currentTimeMillis(),
+        availableParties: List<String> = emptyList(),
+        availableCashBoxes: List<String> = emptyList()
+    ): ParsedAccountingIntent {
+        val rawIntent = parseCore(
+            input = input,
+            defaultCurrencySymbol = defaultCurrencySymbol,
+            defaultCashBoxName = defaultCashBoxName,
+            availableCategories = availableCategories,
+            activeMemories = activeMemories,
+            availableProducts = availableProducts,
+            availableWarehouses = availableWarehouses,
+            defaultWarehouseName = defaultWarehouseName,
+            nowMillis = nowMillis,
+            availableParties = availableParties,
+            availableCashBoxes = availableCashBoxes
+        )
+        if (rawIntent.action !in setOf(
+                "TRANSACTION",
+                "SALE_INVOICE",
+                "PURCHASE_INVOICE",
+                "WAREHOUSE_TRANSFER",
+                "ADJUST_STOCK",
+                "RECONCILE",
+                "MANAGE_ENTITY"
+            )
+        ) {
+            return rawIntent
+        }
+        if (rawIntent.entityOperation in setOf(
+                "PIN_SESSION_WAREHOUSE",
+                "PIN_SESSION_CASH_BOX",
+                "UNPIN_SESSION_CONTEXT",
+                "DELETE_TRANSACTION",
+                "ADD_CURRENCY",
+                "SET_DEFAULT_CURRENCY"
+            )
+        ) {
+            return rawIntent
+        }
+        return BatchSchemaMapper.enrichAndInspect(
+            intent = rawIntent,
+            rawText = input,
+            defaultCashBoxName = defaultCashBoxName,
+            defaultWarehouseName = defaultWarehouseName,
+            defaultCurrencySymbol = defaultCurrencySymbol,
+            nowMillis = nowMillis
+        ).enrichedIntent
+    }
+
+    private fun parseCore(
         input: String,
         defaultCurrencySymbol: String = "ر.ي",
         defaultCashBoxName: String = "الصندوق الرئيسي",
@@ -235,14 +304,20 @@ object LocalAccountingNLP {
             val explicitWh = extractWarehouseName(textForExtraction, availableWarehouses)
             val whName = explicitWh ?: defaultWarehouseName
             val matchedProduct = findMatchingProductName(textForExtraction, availableProducts)
-                ?: extractEntityNameAfterKeywords(textForExtraction, listOf("الصنف", "صنف", "المنتج", "منتج", "مخزون", "كمية", "stock"), stopWords = listOf("أصبح", "اصبح", "إلى", "الى", "في", "بمخزن", "مخزن", "to"))
+                ?: extractEntityNameAfterKeywords(
+                    textForExtraction,
+                    listOf("الصنف", "صنف", "المنتج", "منتج", "مخزون", "كمية", "stock"),
+                    stopWords = listOf("أصبح", "اصبح", "إلى", "الى", "في", "بمخزن", "مخزن", "مستودع", "بمستودع", "to")
+                )
             val numbers = extractAllNumbers(textForExtraction)
-            val qty = numbers.lastOrNull() ?: amount
+            val hasExplicitQty = numbers.isNotEmpty()
+            val qty = numbers.lastOrNull() ?: 0.0
             return ParsedAccountingIntent(
                 action = "ADJUST_STOCK",
                 warehouseName = whName,
                 isWarehouseExplicit = explicitWh != null,
                 amount = qty,
+                hasExplicitQuantityOrAmount = hasExplicitQty,
                 productItems = if (matchedProduct.isNotBlank()) listOf(ParsedInvoiceItem(productName = matchedProduct, quantity = qty)) else emptyList(),
                 description = text,
                 replyMessage = "تسوية وجرد كمية الصنف [$matchedProduct] إلى $qty في $whName",
@@ -254,14 +329,19 @@ object LocalAccountingNLP {
         // Cash Box Reconciliation
         if (!looksLikeReportOrQuery && matchesAny(lowerText, listOf("تسوية صندوق", "جرد الصندوق", "جردت الصندوق", "تسوية الرصيد الفعلي", "reconcile", "تطابق الصندوق"))) {
             val extractedBox = explicitCashBoxName
-                ?: extractEntityNameAfterKeywords(textForExtraction, listOf("الصندوق", "صندوق", "الخزينة", "البنك", "cash box"))
-                    .takeIf { it.isNotBlank() }
+                ?: extractEntityNameAfterKeywords(
+                    textForExtraction,
+                    listOf("الصندوق", "صندوق", "الخزينة", "البنك", "cash box"),
+                    stopWords = listOf("بمبلغ", "مبلغ", "برصيد", "رصيد", "إلى", "الى", "to", "balance")
+                ).takeIf { it.isNotBlank() }
             val boxName = extractedBox ?: defaultCashBoxName
+            val hasExplicitAmt = extractAllNumbers(textForExtraction).isNotEmpty()
             return ParsedAccountingIntent(
                 action = "RECONCILE",
                 cashBoxName = boxName,
                 isCashBoxExplicit = extractedBox != null,
                 amount = amount,
+                hasExplicitQuantityOrAmount = hasExplicitAmt,
                 description = text,
                 replyMessage = "تسوية وجرد رصيد الصندوق $boxName",
                 transactionDateMillis = dateInfo.timestampMillis,
@@ -799,40 +879,52 @@ object LocalAccountingNLP {
         // ==========================================
         if (matchesAny(lowerText, listOf(
                 "أضف مخزن", "اضف مخزن", "ضيف مخزن", "إضافة مخزن", "اضافة مخزن", "مخزن جديد", "أنشئ مخزن", "انشئ مخزن",
+                "أضف المخزن", "اضف المخزن", "ضيف المخزن", "إضافة المخزن", "اضافة المخزن",
                 "أضف مستودع", "اضف مستودع", "ضيف مستودع", "إضافة مستودع", "اضافة مستودع", "مستودع جديد", "أنشئ مستودع", "انشئ مستودع",
+                "أضف المستودع", "اضف المستودع", "ضيف المستودع",
                 "add warehouse", "new warehouse", "create warehouse"
             ))
         ) {
+            val whStops = listOf(
+                "في", "بموقع", "موقع", "الموقع", "مدير", "المدير", "مديره", "بمدير", "المسؤول", "مسؤول",
+                "هاتف", "هاتفه", "جوال", "location", "manager", "phone", "note", "notes", "ملاحظة", "ملاحظات"
+            )
             val explicitNamedWh = extractEntityNameAfterKeywords(
                 text = textForExtraction,
                 keywords = listOf("باسم", "بإسم", "اسم"),
-                stopWords = listOf("في", "بموقع", "موقع", "location", "note", "ملاحظة"),
+                stopWords = whStops,
                 allowEmbeddedDigitsBeforeStopWords = true
             )
             val directWh = extractEntityNameAfterKeywords(
                 text = textForExtraction,
                 keywords = listOf("أضف", "اضف", "ضيف", "إضافة", "اضافة", "أنشئ", "انشئ", "new", "create", "add"),
-                stopWords = listOf("في", "بموقع", "موقع", "location", "note", "ملاحظة"),
+                stopWords = whStops,
                 allowEmbeddedDigitsBeforeStopWords = true
             )
-                .replace(Regex("""^(?:مخزن|مستودع)\s+(?:جديد|جديدة)\s+"""), "مخزن ")
-                .replace(Regex("""^(?:جديد|جديدة)\s+"""), "")
+                .replace(Regex("""^(?:المخزن|مخزن|المستودع|مستودع)\s+(?:الجديد|الجديدة|جديد|جديدة)\s*"""), "مخزن ")
+                .replace(Regex("""^(?:الجديد|الجديدة|جديد|جديدة)\s*"""), "")
                 .trim()
             val whName = explicitNamedWh.ifBlank { directWh }.ifBlank {
                 extractEntityNameAfterKeywords(
                     text = textForExtraction,
                     keywords = listOf("مخزن جديد", "مستودع جديد", "المخزن", "مخزن", "المستودع", "مستودع", "warehouse"),
-                    stopWords = listOf("في", "بموقع", "موقع", "location", "note", "ملاحظة"),
+                    stopWords = whStops,
                     allowEmbeddedDigitsBeforeStopWords = true
                 )
             }
-            val loc = extractEntityNameAfterKeywords(textForExtraction, listOf("في منطقة", "في حي", "بموقع", "موقع", "في", "location"))
+            val cleanWh = BatchSchemaMapper.cleanNonPlaceholder(whName)
+            val loc = extractEntityNameAfterKeywords(
+                textForExtraction,
+                listOf("الموقع", "موقع", "في منطقة", "في حي", "بموقع", "في", "location"),
+                stopWords = whStops
+            )
             return ParsedAccountingIntent(
                 action = "MANAGE_ENTITY",
                 entityOperation = "ADD_WAREHOUSE",
-                warehouseName = whName.ifBlank { "مخزن جديد" },
-                description = loc,
-                replyMessage = "إضافة مخزن جديد باسم ${whName.ifBlank { "مخزن جديد" }}",
+                warehouseName = cleanWh,
+                warehouseLocation = loc.ifBlank { null },
+                description = text,
+                replyMessage = cleanWh?.let { "إضافة مخزن جديد باسم $it" } ?: "إضافة مخزن جديد (يرجى تحديد اسم المخزن)",
                 transactionDateMillis = dateInfo.timestampMillis,
                 transactionDateLabel = dateInfo.formattedLabel
             )
@@ -910,18 +1002,36 @@ object LocalAccountingNLP {
 
         if (matchesAny(lowerText, listOf(
                 "أضف منتج", "اضف منتج", "ضيف منتج", "إضافة منتج", "اضافة منتج", "منتج جديد",
+                "أضف المنتج", "اضف المنتج", "ضيف المنتج",
                 "أضف صنف", "اضف صنف", "ضيف صنف", "إضافة صنف", "اضافة صنف", "صنف جديد",
+                "أضف الصنف", "اضف الصنف", "ضيف الصنف",
                 "add product", "new product", "create product", "add item"
             ))
         ) {
             val pName = extractEntityNameAfterKeywords(
                 text = textForExtraction,
                 keywords = listOf("باسم", "بإسم", "المنتج", "منتج", "الصنف", "صنف", "product", "item"),
-                stopWords = listOf("بسعر", "سعر", "بتكلفة", "تكلفة", "بكمية", "كمية", "برصيد", "رصيد", "وحدة", "في", "price", "cost", "qty", "quantity"),
+                stopWords = listOf(
+                    "بسعر", "سعر", "بتكلفة", "تكلفة", "بكمية", "كمية", "برصيد", "رصيد", "وحدة", "الوحدة", "في",
+                    "كود", "الباركود", "باركود", "حد", "الحد", "تصنيف", "التصنيف", "فئة", "الفئة",
+                    "sku", "barcode", "category", "min", "price", "cost", "qty", "quantity"
+                ),
                 allowEmbeddedDigitsBeforeStopWords = true
             )
-            val sellPrice = extractNumberAfterKeywords(textForExtraction, listOf("سعر البيع", "بسعر بيع", "سعره", "بسعر", "سعر", "selling price", "price"))
-            val costP = extractNumberAfterKeywords(textForExtraction, listOf("سعر التكلفة", "بتكلفة", "التكلفة", "تكلفة", "cost"))
+            val cleanProdName = BatchSchemaMapper.cleanNonPlaceholder(pName)
+            val explicitCostP = extractNumberAfterKeywords(
+                textForExtraction,
+                listOf("سعر الشراء", "بسعر شراء", "سعر شراء", "سعر التكلفة", "بتكلفة", "التكلفة", "تكلفة", "cost price", "purchase price", "cost")
+            )
+            val explicitSellP = extractNumberAfterKeywords(
+                textForExtraction,
+                listOf("سعر البيع", "بسعر بيع", "سعر بيع", "للبيع", "سعره", "selling price", "sale price")
+            )
+            val genericPrice = if (explicitSellP == null && explicitCostP == null) {
+                extractNumberAfterKeywords(textForExtraction, listOf("بسعر", "سعر", "price"))
+            } else null
+            val sellPrice = explicitSellP ?: genericPrice
+            val costP = explicitCostP
             val qty = extractNumberAfterKeywords(textForExtraction, listOf("بكمية", "كمية", "الكمية", "رصيد", "quantity", "qty")) ?: 0.0
             val unit = KNOWN_UNITS.firstOrNull { lowerText.contains(it) } ?: "حبة"
             val explicitWh = extractWarehouseName(textForExtraction, availableWarehouses)
@@ -930,14 +1040,15 @@ object LocalAccountingNLP {
             return ParsedAccountingIntent(
                 action = "MANAGE_ENTITY",
                 entityOperation = "ADD_PRODUCT",
-                newName = pName.ifBlank { "صنف جديد" },
+                newName = cleanProdName,
                 productUnit = unit,
                 sellingPrice = sellPrice ?: costP ?: 0.0,
                 costPrice = costP ?: sellPrice ?: 0.0,
                 initialQuantity = qty,
                 warehouseName = whName,
                 isWarehouseExplicit = explicitWh != null,
-                replyMessage = "إضافة الصنف الجديد ${pName.ifBlank { "صنف جديد" }}",
+                description = text,
+                replyMessage = cleanProdName?.let { "إضافة الصنف الجديد $it" } ?: "إضافة صنف جديد (اسم الصنف مطلوب)",
                 transactionDateMillis = dateInfo.timestampMillis,
                 transactionDateLabel = dateInfo.formattedLabel
             )
@@ -946,13 +1057,13 @@ object LocalAccountingNLP {
         // ==========================================
         // Warehouse Stock Transfer vs Cash Box Transfer
         // ==========================================
-        if ((normLower.contains("حول") || normLower.contains("تحويل") || normLower.contains("حولت") ||
-                    normLower.contains("حولنا") || normLower.contains("نقل") || normLower.contains("انقل") || lowerText.contains("transfer")) &&
-            (normLower.contains("من") || lowerText.contains("from")) &&
-            (normLower.contains("الي") || lowerText.contains("to") ||
-                normLower.contains(" له ") || normLower.contains("حول له") || normLower.contains("انقل له") ||
-                normLower.contains("اليه"))
-        ) {
+        val hasTransferVerb = normLower.contains("حول") || normLower.contains("تحويل") || normLower.contains("حولت") ||
+            normLower.contains("حولنا") || normLower.contains("نقل") || normLower.contains("انقل") || lowerText.contains("transfer")
+        val hasFromMarker = normLower.contains("من") || lowerText.contains("from")
+        val hasDestMarker = normLower.contains("الي") || lowerText.contains("to") ||
+            normLower.contains(" له ") || normLower.contains("حول له") || normLower.contains("انقل له") || normLower.contains("اليه")
+
+        if (hasTransferVerb && (hasFromMarker || hasDestMarker)) {
             val hasMatchedProd = findMatchingProductName(text, availableProducts) != null
             val hasMatchedWh = availableWarehouses.any { AccountingTaxonomy.findMatchingNameInText(text, listOf(it)) != null }
             val isCashTransferExplicit = matchesAny(lowerText, listOf("صندوق", "خزينة", "بنك", "ريال", "دولار", "دينار", "درهم", "جنيه", "sar", "usd", "yer", "cash box", "bank")) &&
@@ -977,21 +1088,24 @@ object LocalAccountingNLP {
                 val toWh = if (hasToMarker) {
                     resolveWarehouseToken(extractAfter(textForExtraction, listOf("إلى", "الى", "to")), availableWarehouses)
                 } else ""
-                val qty = extractAmount(textForExtraction).let { if (it > 0) it else 1.0 }
+                val transferNums = extractAllNumbers(textForExtraction)
+                val hasExplicitQty = transferNums.isNotEmpty()
+                val qty = if (hasExplicitQty) extractAmount(textForExtraction) else 0.0
                 val matchedProd = findMatchingProductName(textForExtraction, availableProducts)
                     ?: extractBetween(textForExtraction, KNOWN_UNITS + listOf("تحويل", "حولنا", "حول", "انقل", "نقل", "transfer"), listOf("من", "from"))
                         .replace(Regex("(?:^|\\s)(?:له|إليه|اليه)(?=\\s|$)"), " ")
                         .replace(Regex("[0-9٠-٩]+(\\.[0-9٠-٩]+)?"), "")
                         .trim()
 
-                if (matchedProd.isNotBlank() && fromWh.isNotBlank()) {
+                if (matchedProd.isNotBlank() || fromWh.isNotBlank() || toWh.isNotBlank()) {
                     return ParsedAccountingIntent(
                         action = "WAREHOUSE_TRANSFER",
-                        warehouseName = fromWh,
-                        isWarehouseExplicit = true,
+                        warehouseName = fromWh.ifBlank { defaultWarehouseName },
+                        isWarehouseExplicit = fromWh.isNotBlank(),
                         targetWarehouseName = toWh.ifBlank { null },
                         amount = qty,
-                        productItems = listOf(ParsedInvoiceItem(productName = matchedProd, quantity = qty)),
+                        hasExplicitQuantityOrAmount = hasExplicitQty,
+                        productItems = if (matchedProd.isNotBlank()) listOf(ParsedInvoiceItem(productName = matchedProd, quantity = qty)) else emptyList(),
                         description = if (toWh.isNotBlank()) "تحويل $qty من [$matchedProd] من $fromWh إلى $toWh" else "تحويل $qty من [$matchedProd] من $fromWh",
                         replyMessage = if (toWh.isNotBlank()) "تحويل $qty من [$matchedProd] من $fromWh إلى $toWh" else "تحويل $qty من [$matchedProd] من $fromWh",
                         transactionDateMillis = dateInfo.timestampMillis,
@@ -1001,18 +1115,26 @@ object LocalAccountingNLP {
             }
 
             // Cash Transfer between Cash Boxes
-            val fromBox = extractBetween(textForExtraction, listOf("من", "from"), listOf("إلى", "الى", "to"))
-            val toBox = extractAfter(textForExtraction, listOf("إلى", "الى", "to"))
-            if (amount > 0 && fromBox.isNotBlank() && toBox.isNotBlank()) {
+            val hasToMarker = normLower.contains("الي") || lowerText.contains("to")
+            val fromBox = if (hasToMarker) {
+                extractBetween(textForExtraction, listOf("من", "from"), listOf("إلى", "الى", "to"))
+            } else {
+                extractAfter(textForExtraction, listOf("من", "from"))
+            }.ifBlank { effectiveCashBox }
+            val toBox = if (hasToMarker) {
+                extractAfter(textForExtraction, listOf("إلى", "الى", "to"))
+            } else ""
+            if (isCashTransferExplicit || (fromBox.isNotBlank() && toBox.isNotBlank())) {
                 return ParsedAccountingIntent(
                     action = "MANAGE_ENTITY",
                     transactionType = TransactionType.TRANSFER,
                     entityOperation = "TRANSFER_CASH",
                     amount = amount,
-                    cashBoxName = fromBox,
-                    isCashBoxExplicit = true,
-                    targetCashBoxName = toBox,
-                    description = "تحويل نقدي من $fromBox إلى $toBox",
+                    hasExplicitQuantityOrAmount = extractAllNumbers(textForExtraction).isNotEmpty(),
+                    cashBoxName = BatchSchemaMapper.cleanNonPlaceholder(fromBox),
+                    isCashBoxExplicit = hasFromMarker,
+                    targetCashBoxName = BatchSchemaMapper.cleanNonPlaceholder(toBox),
+                    description = text,
                     replyMessage = "تحويل $amount $extractedCurrency من $fromBox إلى $toBox",
                     transactionDateMillis = dateInfo.timestampMillis,
                     transactionDateLabel = dateInfo.formattedLabel
@@ -1065,15 +1187,18 @@ object LocalAccountingNLP {
                         .ifBlank { extractEnglishPartyName(textForExtraction, listOf("from supplier", "from vendor", "for supplier", "from")) }
                 }.takeIf { it.isNotBlank() && !AccountingTaxonomy.normalizedEquals(it, whName) }
 
+                val hasNumericToken = extractAllNumbers(textForExtraction).isNotEmpty()
                 val baseItems = if (parsedItems.isNotEmpty()) {
                     parsedItems
-                } else {
+                } else if (hasNumericToken || findMatchingProductName(textForExtraction, availableProducts) != null) {
                     val fallbackProductName = findMatchingProductName(textForExtraction, availableProducts)
-                        ?: extractFallbackItemName(textForExtraction)
+                        ?: extractFallbackItemName(textForExtraction, partyName)
                     val qty = extractAllNumbers(textForExtraction).firstOrNull() ?: 1.0
                     if (fallbackProductName.isNotBlank()) {
                         listOf(ParsedInvoiceItem(productName = fallbackProductName, quantity = qty))
                     } else emptyList()
+                } else {
+                    emptyList()
                 }
 
                 // If a single item has no inline price (e.g. "بعت 3 قهوة للعميل خالد بسعر 85 نقداً"), recover the explicit unit price from the full text
@@ -1091,7 +1216,7 @@ object LocalAccountingNLP {
                     baseItems
                 }
 
-                if (finalItems.isNotEmpty()) {
+                if (finalItems.isNotEmpty() || hasExplicitInvoiceVerb) {
                     return ParsedAccountingIntent(
                         action = if (isSale) "SALE_INVOICE" else "PURCHASE_INVOICE",
                         transactionType = if (isSale) TransactionType.PRODUCT_SALE else TransactionType.PRODUCT_PURCHASE,
@@ -1107,6 +1232,7 @@ object LocalAccountingNLP {
                         discount = discountAmt,
                         currency = extractedCurrency,
                         amount = amount,
+                        hasExplicitQuantityOrAmount = finalItems.isNotEmpty() || hasNumericToken,
                         description = text,
                         replyMessage = if (isSale) "تسجيل فاتورة مبيعات" else "تسجيل فاتورة مشتريات",
                         transactionDateMillis = dateInfo.timestampMillis,
@@ -1121,28 +1247,46 @@ object LocalAccountingNLP {
         // Existing Entity Management (Customers, Suppliers, Cash Boxes, Expense Categories, Currencies)
         // ==========================================
         val isAddCustomer = matchesAny(lowerText, listOf(
-            "أضف عميل", "اضف عميل", "ضيف عميل", "عميل جديد", "تسجيل عميل", "سجل عميل",
+            "أضف عميل", "اضف عميل", "ضيف عميل", "أضف العميل", "اضف العميل", "ضيف العميل",
+            "عميل جديد", "تسجيل عميل", "سجل عميل", "سجل العميل",
             "سجل لي عميل", "انشئ عميل", "إنشاء عميل", "افتح حساب عميل", "إضافة عميل",
-            "اضافة عميل", "اريد اضافة عميل", "ابغى اضيف عميل", "add customer", "new customer", "create customer"
+            "اضافة عميل", "إضافة العميل", "اضافة العميل", "اريد اضافة عميل", "ابغى اضيف عميل",
+            "add customer", "new customer", "create customer"
         ))
         val isAddSupplier = matchesAny(lowerText, listOf(
-            "أضف مورد", "اضف مورد", "ضيف مورد", "مورد جديد", "تسجيل مورد", "سجل مورد",
+            "أضف مورد", "اضف مورد", "ضيف مورد", "أضف المورد", "اضف المورد", "ضيف المورد",
+            "مورد جديد", "تسجيل مورد", "سجل مورد", "سجل المورد",
             "سجل لي مورد", "انشئ مورد", "إنشاء مورد", "افتح حساب مورد", "إضافة مورد",
-            "اضافة مورد", "اريد اضافة مورد", "ابغى اضيف مورد", "add supplier", "new supplier", "create supplier"
+            "اضافة مورد", "إضافة المورد", "اضافة المورد", "اريد اضافة مورد", "ابغى اضيف مورد",
+            "add supplier", "new supplier", "create supplier"
+        ))
+        val isAddGenericParty = !isAddCustomer && !isAddSupplier && matchesAny(lowerText, listOf(
+            "أضف طرف", "اضف طرف", "ضيف طرف", "أضف الطرف", "اضف الطرف", "ضيف الطرف",
+            "طرف جديد", "تسجيل طرف", "إضافة طرف", "اضافة طرف", "add party", "new party"
         ))
 
-        if (isAddCustomer || isAddSupplier) {
-            val isCustomer = !isAddSupplier
+        if (isAddCustomer || isAddSupplier || isAddGenericParty) {
+            val resolvedPartyType: PartyType? = when {
+                isAddSupplier -> PartyType.SUPPLIER
+                isAddCustomer -> PartyType.CUSTOMER
+                else -> null
+            }
             val phone = extractPhoneNumber(textForExtraction)
             val pName = extractEntityNameAfterKeywords(
                 text = textForExtraction,
                 keywords = listOf(
                     "اسمه", "اسم", "باسم", "بإسم", "العميل", "عميل", "المورد", "مورد",
-                    "عميل جديد", "مورد جديد", "customer", "supplier", "customer named"
+                    "الطرف", "طرف", "عميل جديد", "مورد جديد", "طرف جديد",
+                    "customer named", "customer", "supplier", "party"
                 ),
-                stopWords = listOf("ورقمه", "برقمه", "رقم", "هاتف", "هاتفه", "برصيد", "رصيد", "بمبلغ", "مبلغ", "phone", "with balance", "balance"),
+                stopWords = listOf(
+                    "برقم", "ورقمه", "برقمه", "رقم", "هاتف", "هاتفه", "برصيد", "رصيد", "بمبلغ", "مبلغ",
+                    "العنوان", "عنوان", "ايميل", "بريد", "الرقم", "ضريبي", "سجل", "ايبان", "الشركة",
+                    "phone", "with balance", "balance", "address", "email"
+                ),
                 allowEmbeddedDigitsBeforeStopWords = true
             )
+            val cleanParty = BatchSchemaMapper.cleanNonPlaceholder(pName)
             val openingBal = extractNumberAfterKeywords(
                 textForExtraction,
                 listOf("برصيد افتتاحي", "رصيد افتتاحي", "برصيد", "رصيد", "بمبلغ", "مبلغ", "with balance", "balance")
@@ -1151,13 +1295,13 @@ object LocalAccountingNLP {
             return ParsedAccountingIntent(
                 action = "MANAGE_ENTITY",
                 entityOperation = "ADD_PARTY",
-                partyType = if (isCustomer) PartyType.CUSTOMER else PartyType.SUPPLIER,
-                partyName = pName.ifBlank { if (isCustomer) "عميل جديد" else "مورد جديد" },
+                partyType = resolvedPartyType,
+                partyName = cleanParty,
                 partyPhone = phone.ifBlank { null },
                 initialBalance = openingBal,
                 amount = openingBal,
                 description = text,
-                replyMessage = "إضافة ${if (isCustomer) "العميل" else "المورد"} $pName",
+                replyMessage = "إضافة ${when (resolvedPartyType) { PartyType.CUSTOMER -> "العميل"; PartyType.SUPPLIER -> "المورد"; null -> "الطرف" }} ${cleanParty ?: ""}".trim(),
                 transactionDateMillis = dateInfo.timestampMillis,
                 transactionDateLabel = dateInfo.formattedLabel
             )
@@ -1232,9 +1376,10 @@ object LocalAccountingNLP {
                     "باسم", "بإسم", "اسم", "صندوق جديد", "خزينة جديدة", "حساب بنكي",
                     "أضف بنك", "اضف بنك", "ضيف بنك", "بنك", "الصندوق", "صندوق", "cash box", "bank"
                 ),
-                stopWords = listOf("برصيد", "رصيد", "بمبلغ", "مبلغ", "with balance", "balance"),
+                stopWords = listOf("برصيد", "رصيد", "بمبلغ", "مبلغ", "ايبان", "حساب", "with balance", "balance", "iban"),
                 allowEmbeddedDigitsBeforeStopWords = true
             )
+            val cleanBox = BatchSchemaMapper.cleanNonPlaceholder(boxName)
             val openingBal = extractNumberAfterKeywords(
                 textForExtraction,
                 listOf("برصيد افتتاحي", "رصيد افتتاحي", "برصيد", "رصيد", "بمبلغ", "مبلغ", "with balance", "balance")
@@ -1242,11 +1387,11 @@ object LocalAccountingNLP {
             return ParsedAccountingIntent(
                 action = "MANAGE_ENTITY",
                 entityOperation = "ADD_CASH_BOX",
-                cashBoxName = boxName.ifBlank { "صندوق جديد" },
+                cashBoxName = cleanBox,
                 amount = openingBal,
                 initialBalance = openingBal,
                 description = text,
-                replyMessage = "إضافة صندوق/حساب بنكي باسم $boxName",
+                replyMessage = cleanBox?.let { "إضافة صندوق/حساب بنكي باسم $it" } ?: "إضافة صندوق/حساب بنكي (يرجى تحديد الاسم)",
                 transactionDateMillis = dateInfo.timestampMillis,
                 transactionDateLabel = dateInfo.formattedLabel
             )
@@ -1265,7 +1410,7 @@ object LocalAccountingNLP {
             return ParsedAccountingIntent(
                 action = "MANAGE_ENTITY",
                 entityOperation = "UPDATE_CASH_BOX",
-                cashBoxName = boxName,
+                cashBoxName = BatchSchemaMapper.cleanNonPlaceholder(boxName),
                 newName = newName,
                 amount = amount,
                 replyMessage = "تعديل بيانات الصندوق $boxName",
@@ -1280,7 +1425,7 @@ object LocalAccountingNLP {
             return ParsedAccountingIntent(
                 action = "MANAGE_ENTITY",
                 entityOperation = "DELETE_CASH_BOX",
-                cashBoxName = boxName,
+                cashBoxName = BatchSchemaMapper.cleanNonPlaceholder(boxName),
                 replyMessage = "حذف الصندوق $boxName"
             )
         }
@@ -1294,12 +1439,24 @@ object LocalAccountingNLP {
                 "add expense category", "new expense category"
             ))
         ) {
-            val catName = extractEntityNameAfterKeywords(text, listOf("باسم", "بإسم", "اسم", "مصروف", "تصنيف", "category"))
+            val catName = extractEntityNameAfterKeywords(
+                text = textForExtraction,
+                keywords = listOf("باسم", "بإسم", "اسم", "مصروف", "تصنيف", "category"),
+                stopWords = listOf("بميزانية", "ميزانية", "الميزانية", "سقف", "budget", "monthly"),
+                allowEmbeddedDigitsBeforeStopWords = true
+            )
+            val cleanCat = BatchSchemaMapper.cleanNonPlaceholder(catName).orEmpty()
+            val budgetAmt = extractNumberAfterKeywords(
+                textForExtraction,
+                listOf("الميزانية الشهرية", "ميزانية شهرية", "بميزانية", "ميزانية", "سقف شهري", "سقف", "monthly budget", "budget")
+            )
             return ParsedAccountingIntent(
                 action = "MANAGE_ENTITY",
                 entityOperation = "ADD_EXPENSE_CATEGORY",
-                category = catName.ifBlank { "بند مصروف جديد" },
-                replyMessage = "إضافة بند مصروف جديد باسم $catName"
+                category = cleanCat,
+                monthlyBudget = budgetAmt,
+                description = text,
+                replyMessage = if (cleanCat.isNotBlank()) "إضافة بند مصروف جديد باسم $cleanCat" else "إضافة بند مصروف (اسم البند مطلوب)"
             )
         }
 
@@ -1354,6 +1511,9 @@ object LocalAccountingNLP {
         // ==========================================
         // Standard English Financial Patterns
         // ==========================================
+        val hasExplicitTxNum = extractAllNumbers(textForExtraction).isNotEmpty()
+        val isQuestionText = lowerText.contains("؟") || lowerText.contains("?")
+
         if ((matchesAny(lowerText, listOf("paid", "spent", "bought", "cost", "expense voucher", "cash expense")) &&
                 matchesAny(lowerText, listOf("for", "on", "rent", "gas", "food", "dinner", "lunch", "coffee", "groceries", "electricity", "water", "bill", "fuel", "taxi", "hotel", "supplies", "expense", "interest", "loan")) &&
                 !matchesAny(lowerText, listOf("supplier", "vendor", "receipt"))) ||
@@ -1365,6 +1525,7 @@ object LocalAccountingNLP {
                 action = "TRANSACTION",
                 transactionType = TransactionType.EXPENSE,
                 amount = amount,
+                hasExplicitQuantityOrAmount = hasExplicitTxNum,
                 category = predictedCat,
                 currency = extractedCurrency,
                 cashBoxName = effectiveCashBox,
@@ -1381,17 +1542,19 @@ object LocalAccountingNLP {
             matchesAny(lowerText, listOf("payment voucher", "supplier payment", "vendor payment"))
         ) {
             val party = matchedKnownParty ?: extractEnglishPartyName(textForExtraction, listOf("to supplier", "to vendor", "for supplier", "to", "supplier", "vendor"))
+            val cleanParty = BatchSchemaMapper.cleanNonPlaceholder(party)
             return ParsedAccountingIntent(
                 action = "TRANSACTION",
                 transactionType = TransactionType.SUPPLIER_PAYMENT,
-                partyName = party.ifBlank { "Supplier" },
+                partyName = cleanParty,
                 partyType = PartyType.SUPPLIER,
                 amount = amount,
+                hasExplicitQuantityOrAmount = hasExplicitTxNum,
                 currency = extractedCurrency,
                 cashBoxName = effectiveCashBox,
                 isCashBoxExplicit = hasExplicitCashBox,
-                description = "Payment to supplier $party",
-                replyMessage = "Recorded payment of $amount $extractedCurrency to supplier $party / تم تسجيل سند صرف لمورد $party",
+                description = "Payment to supplier ${cleanParty ?: ""}".trim(),
+                replyMessage = "Recorded payment of $amount $extractedCurrency to supplier ${cleanParty ?: ""} / تم تسجيل سند صرف لمورد ${cleanParty ?: ""}",
                 transactionDateMillis = dateInfo.timestampMillis,
                 transactionDateLabel = dateInfo.formattedLabel,
                 referenceNumber = normalizedPaperRef
@@ -1402,17 +1565,19 @@ object LocalAccountingNLP {
             (lowerText.contains("got") && lowerText.contains("from"))
         ) {
             val party = matchedKnownParty ?: extractEnglishPartyName(textForExtraction, listOf("from customer", "from client", "from", "customer", "client"))
+            val cleanParty = BatchSchemaMapper.cleanNonPlaceholder(party)
             return ParsedAccountingIntent(
                 action = "TRANSACTION",
                 transactionType = TransactionType.CUSTOMER_RECEIPT,
-                partyName = party.ifBlank { "Customer" },
+                partyName = cleanParty,
                 partyType = PartyType.CUSTOMER,
                 amount = amount,
+                hasExplicitQuantityOrAmount = hasExplicitTxNum,
                 currency = extractedCurrency,
                 cashBoxName = effectiveCashBox,
                 isCashBoxExplicit = hasExplicitCashBox,
-                description = "Receipt from customer $party",
-                replyMessage = "Recorded receipt of $amount $extractedCurrency from $party / تم تسجيل سند قبض من العميل $party",
+                description = "Receipt from customer ${cleanParty ?: ""}".trim(),
+                replyMessage = "Recorded receipt of $amount $extractedCurrency from ${cleanParty ?: ""} / تم تسجيل سند قبض من العميل ${cleanParty ?: ""}",
                 transactionDateMillis = dateInfo.timestampMillis,
                 transactionDateLabel = dateInfo.formattedLabel,
                 referenceNumber = normalizedPaperRef
@@ -1423,17 +1588,19 @@ object LocalAccountingNLP {
             !matchesAny(lowerText, listOf("supplier", "vendor", "payable"))
         ) {
             val party = matchedKnownParty ?: extractEnglishPartyName(textForExtraction, listOf("for customer", "for client", "to customer", "to", "on", "for"))
+            val cleanParty = BatchSchemaMapper.cleanNonPlaceholder(party)
             return ParsedAccountingIntent(
                 action = "TRANSACTION",
                 transactionType = TransactionType.CUSTOMER_NEW_DEBIT,
-                partyName = party.ifBlank { "Customer" },
+                partyName = cleanParty,
                 partyType = PartyType.CUSTOMER,
                 amount = amount,
+                hasExplicitQuantityOrAmount = hasExplicitTxNum,
                 currency = extractedCurrency,
                 cashBoxName = effectiveCashBox,
                 isCashBoxExplicit = hasExplicitCashBox,
-                description = "Opening balance for $party",
-                replyMessage = "Recorded opening balance of $amount $extractedCurrency for $party / تم تسجيل رصيد افتتاحي للعميل $party",
+                description = "Opening balance for ${cleanParty ?: ""}".trim(),
+                replyMessage = "Recorded opening balance of $amount $extractedCurrency for ${cleanParty ?: ""} / تم تسجيل رصيد افتتاحي للعميل ${cleanParty ?: ""}",
                 transactionDateMillis = dateInfo.timestampMillis,
                 transactionDateLabel = dateInfo.formattedLabel,
                 referenceNumber = normalizedPaperRef
@@ -1442,17 +1609,19 @@ object LocalAccountingNLP {
 
         if (matchesAny(lowerText, listOf("supplier opening balance", "vendor opening balance", "beginning payable", "borrowed", "debt from", "payable to"))) {
             val party = matchedKnownParty ?: extractEnglishPartyName(textForExtraction, listOf("for supplier", "for vendor", "from supplier", "from", "to", "for"))
+            val cleanParty = BatchSchemaMapper.cleanNonPlaceholder(party)
             return ParsedAccountingIntent(
                 action = "TRANSACTION",
                 transactionType = TransactionType.SUPPLIER_NEW_CREDIT,
-                partyName = party.ifBlank { "Supplier" },
+                partyName = cleanParty,
                 partyType = PartyType.SUPPLIER,
                 amount = amount,
+                hasExplicitQuantityOrAmount = hasExplicitTxNum,
                 currency = extractedCurrency,
                 cashBoxName = effectiveCashBox,
                 isCashBoxExplicit = hasExplicitCashBox,
-                description = "Supplier opening balance for $party",
-                replyMessage = "Recorded supplier opening balance of $amount $extractedCurrency for $party / تم تسجيل التزام مالي / رصيد افتتاحي للمورد $party",
+                description = "Supplier opening balance for ${cleanParty ?: ""}".trim(),
+                replyMessage = "Recorded supplier opening balance of $amount $extractedCurrency for ${cleanParty ?: ""} / تم تسجيل التزام مالي / رصيد افتتاحي للمورد ${cleanParty ?: ""}",
                 transactionDateMillis = dateInfo.timestampMillis,
                 transactionDateLabel = dateInfo.formattedLabel,
                 referenceNumber = normalizedPaperRef
@@ -1466,6 +1635,7 @@ object LocalAccountingNLP {
                 action = "TRANSACTION",
                 transactionType = TransactionType.INCOME,
                 amount = amount,
+                hasExplicitQuantityOrAmount = hasExplicitTxNum,
                 currency = extractedCurrency,
                 cashBoxName = effectiveCashBox,
                 isCashBoxExplicit = hasExplicitCashBox,
@@ -1478,12 +1648,15 @@ object LocalAccountingNLP {
         }
 
         if (matchesAny(lowerText, listOf("transfer", "transferred"))) {
+            val toBoxRaw = extractAfter(textForExtraction, listOf("to cash box", "to box", "to bank", "to"))
             return ParsedAccountingIntent(
                 action = "TRANSACTION",
                 transactionType = TransactionType.TRANSFER,
                 amount = amount,
+                hasExplicitQuantityOrAmount = hasExplicitTxNum,
                 currency = extractedCurrency,
                 cashBoxName = effectiveCashBox,
+                targetCashBoxName = BatchSchemaMapper.cleanNonPlaceholder(toBoxRaw),
                 isCashBoxExplicit = hasExplicitCashBox,
                 description = "Transfer between cash boxes",
                 replyMessage = "Transferred $amount $extractedCurrency between cash boxes / تم تحويل المبلغ بين الصناديق",
@@ -1504,23 +1677,25 @@ object LocalAccountingNLP {
                 "وصلني", "وصلنا", "أخذت من", "اخذت من", "أخذنا من", "اخذنا من", "تحصيل", "دفعة من"
             )
         )
-        if (hasCustomerReceiptVerb && !normLower.contains("مورد") && !normLower.contains("للمورد") && amount > 0) {
+        if (hasCustomerReceiptVerb && !normLower.contains("مورد") && !normLower.contains("للمورد") && (amount > 0 || !isQuestionText)) {
             val party = matchedKnownParty ?: extractPartyName(
                 textForExtraction,
                 listOf("من العميل", "من الزبون", "من عميل", "من زبون", "العميل", "الزبون", "عميل", "زبون", "من", "عن", "سدد لي", "سدد لنا")
             )
+            val cleanParty = BatchSchemaMapper.cleanNonPlaceholder(party)
             val note = extractNote(textForExtraction, listOf("من", "في", "على", "بخصوص", "عن"))
             return ParsedAccountingIntent(
                 action = "TRANSACTION",
                 transactionType = TransactionType.CUSTOMER_RECEIPT,
-                partyName = party.ifBlank { "عميل عام" },
+                partyName = cleanParty,
                 partyType = PartyType.CUSTOMER,
                 amount = amount,
+                hasExplicitQuantityOrAmount = hasExplicitTxNum,
                 currency = extractedCurrency,
                 cashBoxName = effectiveCashBox,
                 isCashBoxExplicit = hasExplicitCashBox,
-                description = note.ifBlank { "سند قبض نقدي من $party" },
-                replyMessage = "تم تسجيل سند قبض بقيمة $amount $extractedCurrency من $party في $effectiveCashBox بنجاح",
+                description = note.ifBlank { "سند قبض نقدي من ${cleanParty ?: ""}".trim() },
+                replyMessage = "تم تسجيل سند قبض بقيمة $amount $extractedCurrency من ${cleanParty ?: "العميل"} في $effectiveCashBox بنجاح",
                 transactionDateMillis = dateInfo.timestampMillis,
                 transactionDateLabel = dateInfo.formattedLabel,
                 referenceNumber = normalizedPaperRef
@@ -1537,23 +1712,25 @@ object LocalAccountingNLP {
             )
         ) || (matchesAny(lowerText, listOf("سددت", "سددنا", "سداد", "دفعت", "دفعنا", "أعطيت", "اعطيت", "سند صرف")) &&
             matchesAny(lowerText, listOf("للمورد", "لمورد", "المورد", "لشركة", "لمؤسسة")))
-        if (hasSupplierVerb && amount > 0) {
+        if (hasSupplierVerb && (amount > 0 || !isQuestionText)) {
             val party = matchedKnownParty ?: extractPartyName(
                 textForExtraction,
                 listOf("للمورد", "لمورد", "المورد", "لمؤسسة", "لشركة", "لـ", "ل", "إلى", "الى")
             )
+            val cleanParty = BatchSchemaMapper.cleanNonPlaceholder(party)
             val note = extractNote(textForExtraction, listOf("ل", "في", "من", "عن"))
             return ParsedAccountingIntent(
                 action = "TRANSACTION",
                 transactionType = TransactionType.SUPPLIER_PAYMENT,
-                partyName = party.ifBlank { "مورد عام" },
+                partyName = cleanParty,
                 partyType = PartyType.SUPPLIER,
                 amount = amount,
+                hasExplicitQuantityOrAmount = hasExplicitTxNum,
                 currency = extractedCurrency,
                 cashBoxName = effectiveCashBox,
                 isCashBoxExplicit = hasExplicitCashBox,
-                description = note.ifBlank { "سند صرف / سداد نقدي للمورد $party" },
-                replyMessage = "تم تسجيل سند صرف بقيمة $amount $extractedCurrency للمورد $party من $effectiveCashBox بنجاح",
+                description = note.ifBlank { "سند صرف / سداد نقدي للمورد ${cleanParty ?: ""}".trim() },
+                replyMessage = "تم تسجيل سند صرف بقيمة $amount $extractedCurrency للمورد ${cleanParty ?: ""} من $effectiveCashBox بنجاح",
                 transactionDateMillis = dateInfo.timestampMillis,
                 transactionDateLabel = dateInfo.formattedLabel,
                 referenceNumber = normalizedPaperRef
@@ -1562,24 +1739,26 @@ object LocalAccountingNLP {
 
         if ((matchesAny(lowerText, listOf("رصيد افتتاحي", "رصيد سابق", "دين على", "سلفت", "سلفنا", "أقرضت", "اقرضت", "سلف ل", "بعت آجل", "دين لعميل", "سجل على")) &&
                 !matchesAny(lowerText, listOf("مورد", "للمورد", "المورد"))) &&
-            amount > 0
+            (amount > 0 || !isQuestionText)
         ) {
             val party = matchedKnownParty ?: extractPartyName(
                 textForExtraction,
                 listOf("على العميل", "على الزبون", "للعميل", "للزبون", "لعميل", "لزبون", "العميل", "الزبون", "عميل", "زبون", "على", "لـ", "ل")
             )
+            val cleanParty = BatchSchemaMapper.cleanNonPlaceholder(party)
             val note = extractNote(textForExtraction, listOf("على", "ل", "مقابل", "عن"))
             return ParsedAccountingIntent(
                 action = "TRANSACTION",
                 transactionType = TransactionType.CUSTOMER_NEW_DEBIT,
-                partyName = party.ifBlank { "عميل" },
+                partyName = cleanParty,
                 partyType = PartyType.CUSTOMER,
                 amount = amount,
+                hasExplicitQuantityOrAmount = hasExplicitTxNum,
                 currency = extractedCurrency,
                 cashBoxName = effectiveCashBox,
                 isCashBoxExplicit = hasExplicitCashBox,
-                description = note.ifBlank { "رصيد افتتاحي على العميل $party" },
-                replyMessage = "تم تسجيل رصيد افتتاحي للعميل $party بمبلغ $amount $extractedCurrency (ما لك عنده)",
+                description = note.ifBlank { "رصيد افتتاحي على العميل ${cleanParty ?: ""}".trim() },
+                replyMessage = "تم تسجيل رصيد افتتاحي للعميل ${cleanParty ?: ""} بمبلغ $amount $extractedCurrency (ما لك عنده)",
                 transactionDateMillis = dateInfo.timestampMillis,
                 transactionDateLabel = dateInfo.formattedLabel,
                 referenceNumber = normalizedPaperRef
@@ -1588,24 +1767,26 @@ object LocalAccountingNLP {
 
         if ((matchesAny(lowerText, listOf("دين من", "اشتريت آجل", "اشترينا آجل", "تداينت من", "استلفت من", "شريت آجل", "دين علي ل")) ||
                 (matchesAny(lowerText, listOf("رصيد افتتاحي", "رصيد سابق")) && matchesAny(lowerText, listOf("مورد", "للمورد", "المورد")))) &&
-            amount > 0
+            (amount > 0 || !isQuestionText)
         ) {
             val party = matchedKnownParty ?: extractPartyName(
                 textForExtraction,
                 listOf("للمورد", "لمورد", "من المورد", "المورد", "من", "لـ", "ل")
             )
+            val cleanParty = BatchSchemaMapper.cleanNonPlaceholder(party)
             val note = extractNote(textForExtraction, listOf("من", "ل", "بضاعة", "عن"))
             return ParsedAccountingIntent(
                 action = "TRANSACTION",
                 transactionType = TransactionType.SUPPLIER_NEW_CREDIT,
-                partyName = party.ifBlank { "مورد" },
+                partyName = cleanParty,
                 partyType = PartyType.SUPPLIER,
                 amount = amount,
+                hasExplicitQuantityOrAmount = hasExplicitTxNum,
                 currency = extractedCurrency,
                 cashBoxName = effectiveCashBox,
                 isCashBoxExplicit = hasExplicitCashBox,
-                description = note.ifBlank { "رصيد افتتاحي / التزام للمورد $party" },
-                replyMessage = "تم تسجيل التزام مالي / رصيد افتتاحي للمورد $party بمبلغ $amount $extractedCurrency (ما عليك له)",
+                description = note.ifBlank { "رصيد افتتاحي / التزام للمورد ${cleanParty ?: ""}".trim() },
+                replyMessage = "تم تسجيل التزام مالي / رصيد افتتاحي للمورد ${cleanParty ?: ""} بمبلغ $amount $extractedCurrency (ما عليك له)",
                 transactionDateMillis = dateInfo.timestampMillis,
                 transactionDateLabel = dateInfo.formattedLabel,
                 referenceNumber = normalizedPaperRef
@@ -1613,12 +1794,16 @@ object LocalAccountingNLP {
         }
 
         if (matchesAny(lowerText, listOf("تحويل", "حولت", "حولنا", "نقلت من صندوق"))) {
+            val destRaw = extractAfter(textForExtraction, listOf("إلى صندوق", "الى صندوق", "إلى", "الى", "to"))
+            val resolvedDest = extractCashBoxName("صندوق $destRaw", availableCashBoxes) ?: BatchSchemaMapper.cleanNonPlaceholder(destRaw)
             return ParsedAccountingIntent(
                 action = "TRANSACTION",
                 transactionType = TransactionType.TRANSFER,
                 amount = amount,
+                hasExplicitQuantityOrAmount = hasExplicitTxNum,
                 currency = extractedCurrency,
                 cashBoxName = effectiveCashBox,
+                targetCashBoxName = resolvedDest,
                 isCashBoxExplicit = hasExplicitCashBox,
                 description = "تحويل نقدي بين الصناديق",
                 replyMessage = "تم تحويل مبلغ $amount $extractedCurrency بين الصناديق بنجاح",
@@ -1641,6 +1826,7 @@ object LocalAccountingNLP {
                 action = "TRANSACTION",
                 transactionType = TransactionType.EXPENSE,
                 amount = amount,
+                hasExplicitQuantityOrAmount = hasExplicitTxNum,
                 category = predictedCat,
                 currency = extractedCurrency,
                 cashBoxName = effectiveCashBox,
@@ -1664,6 +1850,7 @@ object LocalAccountingNLP {
                 action = "TRANSACTION",
                 transactionType = TransactionType.EXPENSE,
                 amount = amount,
+                hasExplicitQuantityOrAmount = hasExplicitTxNum,
                 category = predictedCat,
                 currency = extractedCurrency,
                 cashBoxName = effectiveCashBox,
@@ -1687,6 +1874,7 @@ object LocalAccountingNLP {
                 action = "TRANSACTION",
                 transactionType = TransactionType.INCOME,
                 amount = amount,
+                hasExplicitQuantityOrAmount = hasExplicitTxNum,
                 currency = extractedCurrency,
                 cashBoxName = effectiveCashBox,
                 isCashBoxExplicit = hasExplicitCashBox,
@@ -1852,8 +2040,10 @@ object LocalAccountingNLP {
             " من مخزن ", " إلى مخزن ", " الى مخزن ", " في مخزن ", " لمخزن ", " للمخزن ",
             " من مستودع ", " إلى مستودع ", " الى مستودع ", " في مستودع ", " لمستودع ", " للمستودع ",
             " من صندوق ", " في صندوق ", " دفع منها ", " المدفوع ", " سدد منها ", " بخصم ",
+            " ملاحظة:", " ملاحظة ", " ملاحظات:", " ملاحظات ", " تفاصيل ", " السائق ", " المركبة ", " شروط الدفع ", " ضمان ", " العنوان ", " //", " --",
             " to customer ", " for customer ", " to client ", " for client ", " from supplier ", " from vendor ",
-            " in warehouse ", " from warehouse ", " warehouse ", " on credit", " in cash", " paid ", " discount ", " ref "
+            " in warehouse ", " from warehouse ", " warehouse ", " on credit", " in cash", " paid ", " discount ", " ref ",
+            " note:", " notes:", " driver ", " warranty "
         ) + dynamicWhMarkers
         var cutIdx = core.length
         for (marker in tailMarkers) {
@@ -1947,11 +2137,16 @@ object LocalAccountingNLP {
         )
     }
 
-    private fun extractFallbackItemName(text: String): String {
-        val cleaned = normalizeArabicDigits(text)
+    private fun extractFallbackItemName(text: String, partyName: String? = null): String {
+        var working = normalizeArabicDigits(text)
+        if (!partyName.isNullOrBlank()) {
+            working = working.replace(partyName, " ", ignoreCase = true)
+        }
+        val cleaned = working
+            .replace(Regex("""(?:ملاحظة|ملاحظات|تفاصيل|العنوان|السائق|الضمان|شروط الدفع|note|notes|//|--).*$""", RegexOption.IGNORE_CASE), " ")
             .replace(Regex("^(فاتورة مبيعات|فاتورة بيع|فاتورة مشتريات|فاتورة شراء|مبيعات|مشتريات|توريد|بعت|بيع|اشتريت|شراء|شريت)\\s*"), "")
             .replace(Regex("\\d+(?:\\.\\d+)?"), "")
-            .replace(Regex("\\b(نقداً|نقدا|نقد|كاش|آجل|اجل|ريال|ر\\.س|دولار|من|إلى|الى|في|بسعر|سعر|للعميل|للمورد|مخزن|مستودع)\\b"), " ")
+            .replace(Regex("\\b(نقداً|نقدا|نقد|كاش|آجل|اجل|ريال|ر\\.س|دولار|من|إلى|الى|في|بسعر|سعر|للعميل|للمورد|العميل|المورد|مخزن|مستودع)\\b"), " ")
             .replace(Regex("\\s+"), " ")
             .trim()
         return cleaned.split(" ").take(8).joinToString(" ").trim()
@@ -2235,7 +2430,10 @@ object LocalAccountingNLP {
             "نقداً", "نقدا", "نقد", "كاش", "آجل", "اجل", "بالآجل", "بالاجل", "بالأجل",
             "بسعر", "سعر", "بخصم", "خصم", "دفع", "المدفوع", "من", "إلى", "الى",
             "للعميل", "للزبون", "للمورد", "دفعة", "سداد", "مقابل", "عن", "بتاريخ", "تاريخ", "يوم",
-            "مرجع", "المرجع"
+            "مرجع", "المرجع",
+            "العنوان", "عنوان", "الايميل", "ايميل", "إيميل", "البريد", "ضريبي", "سجل", "ايبان",
+            "الشركة", "السائق", "المركبة", "الضمان", "شروط", "ملاحظة", "ملاحظات", "تفاصيل",
+            "note", "notes", "remarks", "address", "email", "driver", "warranty", "//", "--"
         )
         for (prep in prepositions) {
             val idx = text.indexOf(prep)
@@ -2333,28 +2531,42 @@ object LocalAccountingNLP {
         stopWords: List<String> = emptyList(),
         allowEmbeddedDigitsBeforeStopWords: Boolean = false
     ): String {
-        val baseStops = listOf("برصيد", "ورقم", "ورقمه", "برقمه", "هاتف", "هاتفه", "بمبلغ", "مبلغ", "رصيد", "في", "إلى", "الى", "بتاريخ", "تاريخ", "to", "phone")
+        val baseStops = listOf(
+            "برصيد", "برقم", "ورقم", "ورقمه", "برقمه", "هاتف", "هاتفه", "جوال", "بمبلغ", "مبلغ", "رصيد",
+            "في", "إلى", "الى", "بتاريخ", "تاريخ", "to", "phone",
+            "العنوان", "عنوان", "الموقع", "موقع", "المدير", "مدير", "مديره", "المسؤول", "مسؤول",
+            "الايميل", "ايميل", "إيميل", "البريد", "الرقم", "ضريبي",
+            "سجل", "ايبان", "آيبان", "الشركة", "السائق", "المركبة", "شروط", "الضمان", "ضمان",
+            "كود", "باركود", "حد", "وحدة", "الوحدة", "شراء", "بيع", "بسعر", "سعر", "بتكلفة", "تكلفة", "بكمية", "كمية",
+            "بميزانية", "ميزانية", "سقف", "تصنيف", "التصنيف", "فئة", "ملاحظة", "ملاحظة:", "ملاحظات", "ملاحظات:",
+            "تفاصيل", "note", "note:", "notes", "notes:", "remarks", "address", "location", "email",
+            "tax", "vat", "iban", "sku", "barcode", "budget", "manager", "category", "unit", "//", "--"
+        )
         val allStops = (stopWords + baseStops).distinct()
         for (kw in keywords) {
             val idx = text.indexOf(kw, ignoreCase = true)
             if (idx != -1) {
-                val after = text.substring(idx + kw.length).trim()
+                val after = text.substring(idx + kw.length).trim().trimStart(':', '：', '=', '-', '—').trim()
                 val words = after.split(Regex("\\s+")).filter { it.isNotBlank() }
                 val cleanWords = mutableListOf<String>()
                 for ((wIdx, w) in words.withIndex()) {
-                    val isExplicitStop = allStops.any { w.equals(it, ignoreCase = true) }
+                    val normW = w.trimEnd(':', '：', '،', ',', ';', '؛')
+                    val isExplicitStop = allStops.any { w.equals(it, ignoreCase = true) || normW.equals(it, ignoreCase = true) }
                     if (isExplicitStop) break
 
                     val hasDigits = w.matches(Regex(".*[0-9٠-٩].*"))
                     if (hasDigits) {
                         val hasLaterStopWord = allowEmbeddedDigitsBeforeStopWords &&
-                            words.drop(wIdx + 1).any { nextW -> allStops.any { nextW.equals(it, ignoreCase = true) } }
+                            words.drop(wIdx + 1).any { nextW ->
+                                val nextClean = nextW.trimEnd(':', '،', ',', ';', '؛')
+                                allStops.any { nextW.equals(it, ignoreCase = true) || nextClean.equals(it, ignoreCase = true) }
+                            }
                         val looksLikePhoneOrDecimal = w.length >= 7 || w.contains(".")
                         if (!hasLaterStopWord || looksLikePhoneOrDecimal) {
                             break
                         }
                     }
-                    cleanWords.add(w)
+                    cleanWords.add(normW.ifBlank { w })
                     if (cleanWords.size >= 8) break
                 }
                 if (cleanWords.isNotEmpty()) {

@@ -41,33 +41,106 @@ class GeminiAccountingService(
         }
     }
 
-    private fun executeRequestWithRetry(request: Request, maxRetries: Int = 2): String? {
+    private sealed interface GeminiHttpOutcome {
+        data class Success(val body: String, val modelUsed: String) : GeminiHttpOutcome
+        data class Failure(val code: Int, val message: String) : GeminiHttpOutcome
+    }
+
+    private fun executeRequestWithRetryOutcome(request: Request, maxRetries: Int = 2): Pair<String?, Pair<Int, String>?> {
         var attempt = 0
         var backoffMs = 600L
+        var lastCode = 0
+        var lastErrBody = ""
         while (attempt <= maxRetries) {
             try {
                 client.newCall(request).execute().use { response ->
                     if (response.isSuccessful) {
-                        return response.body?.string()
+                        return Pair(response.body?.string(), null)
                     }
-                    val code = response.code
-                    val shouldRetry = (code == 429 || code in 500..599) && attempt < maxRetries
+                    lastCode = response.code
+                    lastErrBody = response.body?.string().orEmpty()
+                    val shouldRetry = (lastCode == 429 || lastCode in 500..599) && attempt < maxRetries
                     if (!shouldRetry) {
-                        return null
+                        return Pair(null, Pair(lastCode, lastErrBody))
                     }
                 }
             } catch (e: java.io.IOException) {
-                if (attempt >= maxRetries) return null
+                lastErrBody = e.localizedMessage.orEmpty()
+                if (attempt >= maxRetries) return Pair(null, Pair(lastCode, lastErrBody))
             }
             attempt++
             try {
                 Thread.sleep(backoffMs)
             } catch (_: InterruptedException) {
-                return null
+                return Pair(null, Pair(lastCode, lastErrBody))
             }
             backoffMs *= 2
         }
-        return null
+        return Pair(null, Pair(lastCode, lastErrBody))
+    }
+
+    private fun buildModelCandidateList(primaryModel: String): List<String> {
+        val cleaned = primaryModel.trim().ifBlank { AiPreferencesManager.DEFAULT_MODEL }
+        val fallbacks = when {
+            cleaned.contains("pro", ignoreCase = true) ->
+                listOf("gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.5-flash-lite")
+            cleaned.contains("lite", ignoreCase = true) ->
+                listOf("gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash")
+            else ->
+                listOf("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash")
+        }
+        return (listOf(cleaned) + fallbacks).distinct()
+    }
+
+    private fun isModelNotFoundFailure(code: Int, errBody: String): Boolean {
+        if (code == 404) return true
+        if (code == 400 && (errBody.contains("not found", ignoreCase = true) ||
+                errBody.contains("not supported for generateContent", ignoreCase = true))
+        ) {
+            return true
+        }
+        return false
+    }
+
+    private fun extractGeminiErrorMessage(code: Int, errBody: String): String {
+        return try {
+            val j = JSONObject(errBody)
+            j.optJSONObject("error")?.optString("message")?.takeIf { it.isNotBlank() }
+                ?: "رمز الخطأ: $code"
+        } catch (_: Exception) {
+            if (errBody.isNotBlank() && code == 0) errBody else "رمز الخطأ: $code"
+        }
+    }
+
+    private fun executeGenerateContentWithFallback(
+        primaryModel: String,
+        apiKey: String,
+        requestJson: JSONObject
+    ): GeminiHttpOutcome {
+        val candidates = buildModelCandidateList(primaryModel)
+        val payload = requestJson.toString()
+        var lastCode = 0
+        var lastErr = ""
+
+        for ((idx, modelId) in candidates.withIndex()) {
+            val requestBody = payload.toRequestBody("application/json".toMediaType())
+            val url = "https://generativelanguage.googleapis.com/v1beta/models/$modelId:generateContent?key=$apiKey"
+            val request = Request.Builder().url(url).post(requestBody).build()
+            val (okBody, failure) = executeRequestWithRetryOutcome(request)
+            if (okBody != null) {
+                return GeminiHttpOutcome.Success(okBody, modelId)
+            }
+            if (failure != null) {
+                lastCode = failure.first
+                lastErr = failure.second
+                val canFallback = isModelNotFoundFailure(lastCode, lastErr) && idx < candidates.lastIndex
+                if (canFallback) {
+                    continue
+                }
+                return GeminiHttpOutcome.Failure(lastCode, extractGeminiErrorMessage(lastCode, lastErr))
+            }
+        }
+        return GeminiHttpOutcome.Failure(lastCode, extractGeminiErrorMessage(lastCode, lastErr))
     }
 
     suspend fun analyzeAccountingMessage(
@@ -146,7 +219,12 @@ class GeminiAccountingService(
 
                 قواعد منع الهلوسة والقص الصارمة (إلزامية):
                 • انقل أسماء العملاء والموردين والأصناف والمخازن والملاحظات حرفياً وبشكل كامل كما كتبها المستخدم دون اختصار أو قص أو حذف أي أرقام مدمجة في الاسم (مثل "العميل 1") ودون وضع "...".
-                • لا تخترع أو تخمن أرقاماً أو أسعاراً أو كميات أو تواريخ غير مذكورة في كلام المستخدم أو سياق الجلسة.
+                • ممنوع اختراع أو تخمين أرقام أو أسعار أو كميات أو تواريخ أو أسماء وهمية (لا تكتب أبداً أسماء مزيفة مثل "عميل جديد" أو "مورد جديد" أو "صنف جديد" أو "مخزن جديد" أو أصفار بديلة! إذا لم يرد الاسم المطلوب اتركه null، وإذا غابت الكمية أو المبلغ في الجرد/التسوية/السند ضع "hasExplicitQuantityOrAmount": false).
+                • مطابقة حقول قاعدة البيانات بعمق وحفظ الفائض في الملاحظات:
+                  - للأصناف (ADD_PRODUCT/UPDATE_PRODUCT): طابق الحقول sku (كود/باركود)، minAlertQuantity (حد التنبيه)، category (التصنيف)، productUnit، costPrice، sellingPrice، initialQuantity، warehouseName.
+                  - للمخازن (ADD_WAREHOUSE/UPDATE_WAREHOUSE): طابق warehouseLocation (الموقع/العنوان)، warehouseManager (المدير/المسؤول).
+                  - لبنود المصروفات (ADD_EXPENSE_CATEGORY/UPDATE_EXPENSE_CATEGORY): طابق monthlyBudget (الميزانية/السقف الشهري).
+                  - جميع الملاحظات الصريحة والتفاصيل الإضافية غير المطابقة لأعمدة الجدول (مثل العنوان/الحي، البريد، الرقم الضريبي، رقم السجل، شروط الدفع، الضمان، اسم السائق، الأعمدة الزائدة) ضعها كاملةً في الحقل "extraNotes" كي تُحفظ داخل حقل الملاحظات في قاعدة البيانات!
                 • ممنوع دمج عمليتين أو أكثر في كائن JSON واحد! إذا احتوى طلب المستخدم على عمليتين مستقلتين أو أكثر (مثل: فاتورة ومصروف، أو إضافة عميل ثم بيع له، أو قبض من عميل وسداد لمورد، أو مصروفين منفصلين، أو تحويلين، أو جدول/توجيهات لدفعة أوامر)، فاختر "action": "MULTI_COMMAND" وأعد قائمة الأوامر الفردية مكتملة السياق في مصفوفة "subCommands" ليعالجها محرك الدفعات بدقة تامة. أما الفاتورة الواحدة متعددة الأصناف لنفس العميل/المورد فتظل عملية واحدة ("SALE_INVOICE" أو "PURCHASE_INVOICE").
                 • التواريخ: إذا ذكر المستخدم تاريخاً صريحاً أو نسبياً (مثل: 27-8-2026، أمس، قبل يومين، بتاريخ 15 أغسطس 2026) للأرصدة الافتتاحية أو لأي عملية، استخرجه في الحقل "transactionDate" بصيغة YYYY-MM-DD بناءً على تاريخ اليوم ($todayIso). وإذا لم يذكر المستخدم تاريخاً فضعه null ليُعتمد وقت الجهاز تلقائياً.
 
@@ -186,11 +264,14 @@ class GeminiAccountingService(
                   "targetCashBoxName": "اسم الصندوق المحول له إن وجد",
                   "warehouseName": "اسم المخزن فقط إذا ذكره المستخدم صراحة أو null",
                   "targetWarehouseName": "اسم المخزن المستلم للتحويل إن وجد",
+                  "warehouseLocation": "موقع/عنوان المخزن أو null",
+                  "warehouseManager": "مدير/أمين المخزن أو null",
                   "transactionDate": "YYYY-MM-DD أو null",
                   "referenceNumber": "رقم المرجع الورقي إن وجد أو فارغ",
                   "isCash": true,
                   "paidAmount": null,
                   "discount": 0.0,
+                  "hasExplicitQuantityOrAmount": true,
                   "items": [
                     {
                       "productName": "اسم الصنف كاملاً",
@@ -200,14 +281,18 @@ class GeminiAccountingService(
                     }
                   ],
                   "productUnit": "الوحدة عند إضافة منتج",
+                  "sku": "كود/باركود الصنف أو null",
+                  "minAlertQuantity": null,
                   "costPrice": 0.0,
                   "sellingPrice": 0.0,
                   "initialQuantity": 0.0,
-                  "category": "بند المصروف",
+                  "category": "بند المصروف أو تصنيف الصنف",
+                  "monthlyBudget": null,
                   "currency": "$defaultCurrencySymbol أو العملة المحددة",
                   "amount": 0.0,
-                  "newName": "الاسم الجديد كاملاً عند التعديل أو إضافة منتج",
+                  "newName": "الاسم الجديد كاملاً عند التعديل أو إضافة منتج أو null",
                   "description": "بيان كامل وواضح دون اختصار",
+                  "extraNotes": "الملاحظات الصريحة وأي تفاصيل/خصائص إضافية غير مطابقة لأعمدة الجدول أو null",
                   "reportType": "VOUCHERS" أو "DAILY" أو "PERIOD_SUMMARY" أو "PARTY" أو "PARTIES_TRIAL_BALANCE" أو "CASH" أو "EXPENSE_ANALYSIS" أو "PROFIT_LOSS" أو "SALES_PURCHASES_DETAILED" أو "INVENTORY" أو "INVENTORY_MOVEMENTS" أو "PRODUCT_PARTY_MOVEMENTS" أو "SMART_ANALYTICS" أو "AUDIT" أو "CUSTOM_LEDGER" أو null,
                   "voucherNumber": null,
                   "invoiceNumberFilter": "رقم الفاتورة أو الفواتير (مثل SL-1001,SL-1002) أو null",
@@ -259,11 +344,8 @@ class GeminiAccountingService(
                 })
             }
 
-            val requestBody = requestJson.toString().toRequestBody("application/json".toMediaType())
-            val url = "https://generativelanguage.googleapis.com/v1beta/models/$selectedModel:generateContent?key=$apiKey"
-
-            val request = Request.Builder().url(url).post(requestBody).build()
-            val respBody = executeRequestWithRetry(request) ?: return@withContext null
+            val outcome = executeGenerateContentWithFallback(selectedModel, apiKey, requestJson)
+            val respBody = (outcome as? GeminiHttpOutcome.Success)?.body ?: return@withContext null
             val jsonRoot = JSONObject(respBody)
             val candidates = jsonRoot.optJSONArray("candidates") ?: return@withContext null
             if (candidates.length() == 0) return@withContext null
@@ -393,17 +475,40 @@ class GeminiAccountingService(
                 rawWarehouseName?.takeIf { isWarehouseExplicit }
             }
 
-            ParsedAccountingIntent(
+            val parsedAmountVal = parsedJson.optDouble("amount", 0.0).takeIf { !it.isNaN() } ?: 0.0
+            val hasExplicitQtyOrAmt = if (parsedJson.has("hasExplicitQuantityOrAmount") && !parsedJson.isNull("hasExplicitQuantityOrAmount")) {
+                parsedJson.optBoolean("hasExplicitQuantityOrAmount", true)
+            } else {
+                when (action) {
+                    "ADJUST_STOCK", "RECONCILE" -> parsedAmountVal > 0.0 ||
+                        Regex("""\d+(?:\.\d+)?""").containsMatchIn(userInput)
+                    "WAREHOUSE_TRANSFER" -> itemsList.any { it.quantity > 0.0 }
+                    else -> parsedAmountVal > 0.0 || itemsList.isNotEmpty()
+                }
+            }
+            val rawExtraNotes = parsedJson.optString("extraNotes", "").takeIf { it.isNotBlank() && it != "null" }
+            val minAlertVal = if (parsedJson.has("minAlertQuantity") && !parsedJson.isNull("minAlertQuantity")) {
+                parsedJson.optDouble("minAlertQuantity").takeIf { !it.isNaN() && it >= 0.0 }
+            } else null
+            val budgetVal = if (parsedJson.has("monthlyBudget") && !parsedJson.isNull("monthlyBudget")) {
+                parsedJson.optDouble("monthlyBudget").takeIf { !it.isNaN() && it >= 0.0 }
+            } else null
+
+            val rawIntent = ParsedAccountingIntent(
                 action = action,
                 transactionType = type,
-                partyName = parsedJson.optString("partyName", "").takeIf { it.isNotBlank() && it != "null" },
+                partyName = BatchSchemaMapper.cleanNonPlaceholder(
+                    parsedJson.optString("partyName", "").takeIf { it.isNotBlank() && it != "null" }
+                ),
                 partyType = partyType,
                 partyPhone = parsedJson.optString("phone", "").takeIf { it.isNotBlank() && it != "null" },
-                cashBoxName = resolvedCashBoxName,
-                targetCashBoxName = parsedJson.optString("targetCashBoxName", "").takeIf { it.isNotBlank() && it != "null" },
+                cashBoxName = BatchSchemaMapper.cleanNonPlaceholder(resolvedCashBoxName),
+                targetCashBoxName = BatchSchemaMapper.cleanNonPlaceholder(
+                    parsedJson.optString("targetCashBoxName", "").takeIf { it.isNotBlank() && it != "null" }
+                ),
                 category = parsedJson.optString("category", "").takeIf { it.isNotBlank() && it != "null" } ?: "",
                 currency = parsedJson.optString("currency", defaultCurrencySymbol).takeIf { it.isNotBlank() && it != "null" } ?: defaultCurrencySymbol,
-                amount = parsedJson.optDouble("amount", 0.0),
+                amount = parsedAmountVal,
                 description = parsedJson.optString("description", "").takeIf { it != "null" } ?: "",
                 replyMessage = parsedJson.optString("replyMessage", "تمت معالجة طلبك بنجاح"),
                 learnedMemoryCategory = memCategory,
@@ -429,11 +534,15 @@ class GeminiAccountingService(
                         else -> raw.uppercase()
                     }
                 },
-                newName = parsedJson.optString("newName", "").takeIf { it.isNotBlank() && it != "null" },
-                initialBalance = parsedJson.optDouble("initialBalance", parsedJson.optDouble("amount", 0.0)),
-                warehouseName = resolvedWarehouseName,
-                targetWarehouseName = parsedJson.optString("targetWarehouseName", "").takeIf { it.isNotBlank() && it != "null" },
-                productItems = itemsList,
+                newName = BatchSchemaMapper.cleanNonPlaceholder(
+                    parsedJson.optString("newName", "").takeIf { it.isNotBlank() && it != "null" }
+                ),
+                initialBalance = parsedJson.optDouble("initialBalance", parsedJson.optDouble("amount", 0.0)).takeIf { !it.isNaN() } ?: 0.0,
+                warehouseName = BatchSchemaMapper.cleanNonPlaceholder(resolvedWarehouseName),
+                targetWarehouseName = BatchSchemaMapper.cleanNonPlaceholder(
+                    parsedJson.optString("targetWarehouseName", "").takeIf { it.isNotBlank() && it != "null" }
+                ),
+                productItems = itemsList.filter { !BatchSchemaMapper.isPlaceholderOrBlank(it.productName) },
                 isCash = isCashVal,
                 paidAmount = paidAmtVal,
                 discount = parsedJson.optDouble("discount", 0.0).takeIf { !it.isNaN() && it >= 0.0 } ?: 0.0,
@@ -462,8 +571,23 @@ class GeminiAccountingService(
                 tradeDirectionFilter = parsedJson.optString("tradeDirectionFilter", "").takeIf { it.isNotBlank() && it != "null" }?.uppercase()
                     ?: AccountingTaxonomy.detectTradeDirection(userInput),
                 isCashBoxExplicit = isCashBoxExplicit,
-                isWarehouseExplicit = isWarehouseExplicit
+                isWarehouseExplicit = isWarehouseExplicit,
+                productSku = parsedJson.optString("sku", "").takeIf { it.isNotBlank() && it != "null" },
+                minAlertQuantity = minAlertVal,
+                warehouseLocation = parsedJson.optString("warehouseLocation", "").takeIf { it.isNotBlank() && it != "null" },
+                warehouseManager = parsedJson.optString("warehouseManager", "").takeIf { it.isNotBlank() && it != "null" },
+                monthlyBudget = budgetVal,
+                extraNotes = rawExtraNotes,
+                hasExplicitQuantityOrAmount = hasExplicitQtyOrAmt
             )
+            BatchSchemaMapper.enrichAndInspect(
+                intent = rawIntent,
+                rawText = userInput,
+                defaultCashBoxName = defaultCashBoxName,
+                defaultWarehouseName = defaultWarehouseName,
+                defaultCurrencySymbol = defaultCurrencySymbol,
+                explicitExtraNotes = rawExtraNotes
+            ).enrichedIntent
         } catch (e: Exception) {
             e.printStackTrace()
             null
@@ -495,30 +619,20 @@ class GeminiAccountingService(
                 })
             }
 
-            val requestBody = requestJson.toString().toRequestBody("application/json".toMediaType())
-            val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$trimmedKey"
-
-            val request = Request.Builder()
-                .url(url)
-                .post(requestBody)
-                .build()
-
             val start = System.currentTimeMillis()
-            client.newCall(request).execute().use { response ->
-                val latency = System.currentTimeMillis() - start
+            val outcome = executeGenerateContentWithFallback(model, trimmedKey, requestJson)
+            val latency = System.currentTimeMillis() - start
 
-                if (!response.isSuccessful) {
-                    val errBody = response.body?.string() ?: ""
-                    val errorMsg = try {
-                        val j = JSONObject(errBody)
-                        j.optJSONObject("error")?.optString("message") ?: "رمز الخطأ: ${response.code}"
-                    } catch (e: Exception) {
-                        "رمز الخطأ: ${response.code}"
+            return@withContext when (outcome) {
+                is GeminiHttpOutcome.Success -> {
+                    val effective = outcome.modelUsed
+                    if (effective == model.trim()) {
+                        Result.success("تم الاتصال بنجاح بنموذج $effective خلال ${latency}ms ✓")
+                    } else {
+                        Result.success("تم الاتصال بنجاح خلال ${latency}ms ✓ (النموذج الفعلي: $effective)")
                     }
-                    return@withContext Result.failure(Exception(errorMsg))
                 }
-
-                return@withContext Result.success("تم الاتصال بنجاح بنموذج $model خلال ${latency}ms ✓")
+                is GeminiHttpOutcome.Failure -> Result.failure(Exception(outcome.message))
             }
         } catch (e: Exception) {
             Result.failure(Exception("فشل الاتصال: ${e.localizedMessage}"))
@@ -558,16 +672,9 @@ class GeminiAccountingService(
                 })
             }
 
-            val requestBody = requestJson.toString().toRequestBody("application/json".toMediaType())
             val model = preferencesManager?.getEffectiveModel() ?: AiPreferencesManager.DEFAULT_MODEL
-            val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey"
-
-            val request = Request.Builder()
-                .url(url)
-                .post(requestBody)
-                .build()
-
-            val respBody = executeRequestWithRetry(request) ?: return@withContext null
+            val outcome = executeGenerateContentWithFallback(model, apiKey, requestJson)
+            val respBody = (outcome as? GeminiHttpOutcome.Success)?.body ?: return@withContext null
             val jsonResp = JSONObject(respBody)
             val candidates = jsonResp.optJSONArray("candidates") ?: return@withContext null
             val candidate = candidates.optJSONObject(0) ?: return@withContext null
@@ -662,11 +769,8 @@ class GeminiAccountingService(
                 })
             }
 
-            val requestBody = requestJson.toString().toRequestBody("application/json".toMediaType())
-            val url = "https://generativelanguage.googleapis.com/v1beta/models/$selectedModel:generateContent?key=$apiKey"
-
-            val request = Request.Builder().url(url).post(requestBody).build()
-            val respBody = executeRequestWithRetry(request) ?: return@withContext null
+            val outcome = executeGenerateContentWithFallback(selectedModel, apiKey, requestJson)
+            val respBody = (outcome as? GeminiHttpOutcome.Success)?.body ?: return@withContext null
 
             val jsonRoot = JSONObject(respBody)
             val candidates = jsonRoot.optJSONArray("candidates") ?: return@withContext null

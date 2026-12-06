@@ -104,6 +104,7 @@ fun SalesPurchasesScreen(
     var isFilterExpanded by remember { mutableStateOf(false) }
     var createDialogType by remember { mutableStateOf<InvoiceType?>(null) }
     var selectedInvoiceForDetails by remember { mutableStateOf<InvoiceWithLines?>(null) }
+    var invoiceToEdit by remember { mutableStateOf<InvoiceWithLines?>(null) }
 
     val decimalFormat = remember { DecimalFormat("#,##0.##") }
     val dateFormat = remember(isEnglish) {
@@ -342,11 +343,47 @@ fun SalesPurchasesScreen(
     }
 
     selectedInvoiceForDetails?.let { details ->
+        val canEditInvoice = details.invoice.type == InvoiceType.SALE || details.invoice.type == InvoiceType.PURCHASE
         InvoiceDetailsDialog(
             invoiceWithLines = details,
             currencySymbol = currencySymbol,
+            onEdit = if (canEditInvoice) {
+                {
+                    invoiceToEdit = details
+                    selectedInvoiceForDetails = null
+                }
+            } else null,
             onDelete = { viewModel.deleteInvoice(details.invoice.id) },
             onDismiss = { selectedInvoiceForDetails = null }
+        )
+    }
+
+    invoiceToEdit?.let { editing ->
+        CreateInvoiceDialog(
+            invoiceType = editing.invoice.type,
+            products = products,
+            warehouses = warehouses,
+            warehouseStocks = warehouseStocks,
+            parties = parties,
+            cashBoxes = cashBoxes,
+            currencySymbol = currencySymbol,
+            initialInvoice = editing,
+            onDismiss = { invoiceToEdit = null },
+            onConfirm = { lines, warehouseId, partyId, cashBoxId, discount, paidAmount, isCash, note, ref ->
+                viewModel.updateInvoice(
+                    invoiceId = editing.invoice.id,
+                    lines = lines,
+                    warehouseId = warehouseId,
+                    partyId = partyId,
+                    cashBoxId = cashBoxId,
+                    discount = discount,
+                    paidAmount = paidAmount,
+                    isCash = isCash,
+                    note = note,
+                    referenceNumber = ref
+                )
+                invoiceToEdit = null
+            }
         )
     }
 }

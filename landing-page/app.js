@@ -341,18 +341,119 @@
     notifyForm.reset();
   });
 
-  // 9. Dynamic GitHub Releases Sync (Mohaseb AI / MaghzERP/SmartAccountant)
+  // 9. Dynamic GitHub Releases Sync & Placeholder Hydration (Mohaseb AI / MaghzERP/SmartAccountant)
   const TEMPLATE_APP_URL = '{APP_URL}';
-  const TEMPLATE_APK_URL = '{APP_URL}/build-outputs/Mohaseb-AI-{version}.apk';
+  const TEMPLATE_IMAGES_URL = '{IMAGES_URL}';
   const TEMPLATE_VERSION_NO = '{VERSION_NO}';
   const GITHUB_RELEASES_API = 'https://api.github.com/repos/MaghzERP/SmartAccountant/releases?per_page=6';
   const RELEASES_PAGE_URL = 'https://github.com/MaghzERP/SmartAccountant/releases';
+  const LATEST_RELEASE_URL = 'https://github.com/MaghzERP/SmartAccountant/releases/latest';
+  const GITHUB_RAW_DRAWABLE_BASE = 'https://raw.githubusercontent.com/MaghzERP/SmartAccountant/main/app/src/main/res/drawable/';
+  const RELATIVE_DRAWABLE_BASE = '../app/src/main/res/drawable/';
 
   const hasResolvedAppUrl = !TEMPLATE_APP_URL.includes('{');
-  const buildDownloadUrl = (versionTag) =>
-    hasResolvedAppUrl
-      ? `${TEMPLATE_APP_URL}/build-outputs/Mohaseb-AI-${versionTag}.apk`
-      : TEMPLATE_APK_URL;
+  const hasResolvedImagesUrl = !TEMPLATE_IMAGES_URL.includes('{');
+  const resolvedInitialVersion = !TEMPLATE_VERSION_NO.includes('{')
+    ? TEMPLATE_VERSION_NO.trim()
+    : 'v0.7.0';
+  const normalizeTag = (v) => {
+    const clean = String(v || resolvedInitialVersion || 'v0.7.0').trim();
+    if (!clean || clean.includes('{')) return 'v0.7.0';
+    return clean.startsWith('v') || clean.startsWith('V') ? `v${clean.slice(1)}` : `v${clean}`;
+  };
+
+  let activeVersionTag = normalizeTag(resolvedInitialVersion);
+
+  const buildDownloadUrl = (versionTag, apkAsset, fallbackHtmlUrl) => {
+    const safeTag = normalizeTag(versionTag || activeVersionTag);
+    if (hasResolvedAppUrl) {
+      return `${TEMPLATE_APP_URL}/build-outputs/Mohaseb-AI-${safeTag}.apk`;
+    }
+    if (apkAsset?.browser_download_url) {
+      return apkAsset.browser_download_url;
+    }
+    return fallbackHtmlUrl || LATEST_RELEASE_URL;
+  };
+
+  const hydrateStaticAssetsAndVersions = (tagValue, apkAsset = null, fallbackHtmlUrl = null) => {
+    const safeTag = normalizeTag(tagValue);
+    activeVersionTag = safeTag;
+    const downloadUrl = buildDownloadUrl(safeTag, apkAsset, fallbackHtmlUrl);
+
+    if (!hasResolvedImagesUrl) {
+      document.querySelectorAll('img').forEach((img) => {
+        const rawSrc = img.getAttribute('src') || '';
+        const decodedSrc = decodeURIComponent(rawSrc);
+        if (decodedSrc.includes('{IMAGES_URL}')) {
+          const filename = decodedSrc.split('{IMAGES_URL}/').pop()?.replace(/^\/+/, '');
+          if (filename) {
+            img.dataset.rawFallback = `${GITHUB_RAW_DRAWABLE_BASE}${filename}`;
+            img.addEventListener(
+              'error',
+              function handleFallback() {
+                if (img.dataset.fallbackTried === '1') return;
+                img.dataset.fallbackTried = '1';
+                if (img.dataset.rawFallback) {
+                  img.src = img.dataset.rawFallback;
+                }
+              },
+              { once: false }
+            );
+            img.setAttribute('src', `${RELATIVE_DRAWABLE_BASE}${filename}`);
+          }
+        }
+      });
+    }
+
+    document.querySelectorAll('a[href]').forEach((anchor) => {
+      const rawHref = anchor.getAttribute('href') || '';
+      const decodedHref = decodeURIComponent(rawHref);
+      if (decodedHref.includes('{APP_URL}')) {
+        anchor.setAttribute('href', downloadUrl);
+        if (!hasResolvedAppUrl && !apkAsset?.browser_download_url) {
+          anchor.removeAttribute('download');
+          anchor.setAttribute('target', '_blank');
+          anchor.setAttribute('rel', 'noopener noreferrer');
+        } else {
+          anchor.setAttribute('download', '');
+        }
+      } else if (decodedHref.includes('{version}') || decodedHref.includes('{VERSION_NO}')) {
+        anchor.setAttribute(
+          'href',
+          decodedHref.replace(/\{version\}|\{VERSION_NO\}/g, safeTag)
+        );
+      }
+    });
+
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const textNodes = [];
+    let currentNode = walker.nextNode();
+    while (currentNode) {
+      if (currentNode.nodeValue && /\{VERSION_NO\}|\{version\}/.test(currentNode.nodeValue)) {
+        textNodes.push(currentNode);
+      }
+      currentNode = walker.nextNode();
+    }
+    textNodes.forEach((node) => {
+      node.nodeValue = node.nodeValue.replace(/\{VERSION_NO\}|\{version\}/g, safeTag);
+    });
+  };
+
+  const resolveVersionFromPropsFile = async () => {
+    if (!TEMPLATE_VERSION_NO.includes('{')) return activeVersionTag;
+    try {
+      const resp = await fetch('../version.properties', { cache: 'no-store' });
+      if (!resp.ok) return activeVersionTag;
+      const text = await resp.text();
+      const match = text.match(/^VERSION_NAME\s*=\s*([^\r\n]+)/m);
+      if (match && match[1]) {
+        return normalizeTag(match[1]);
+      }
+    } catch {
+      // Ignore when served standalone without parent directory access
+    }
+    return activeVersionTag;
+  };
 
   const formatReleaseDate = (isoString) => {
     if (!isoString) return 'إصدار رسمي';
@@ -384,6 +485,9 @@
   };
 
   const loadGitHubReleases = async () => {
+    const propsVersion = await resolveVersionFromPropsFile();
+    hydrateStaticAssetsAndVersions(propsVersion);
+
     const heroVersionBadge = document.getElementById('heroVersionBadge');
     const modalVersionBadge = document.getElementById('modalVersionBadge');
     const footerVersionText = document.getElementById('footerVersionText');
@@ -415,11 +519,13 @@
       if (published.length === 0) return;
 
       const latest = published[0];
-      const tag = latest.tag_name || TEMPLATE_VERSION_NO;
+      const tag = normalizeTag(latest.tag_name || activeVersionTag);
       const apkAsset = findAsset(latest.assets, '.apk');
-      const apkUrl = buildDownloadUrl(tag);
       const releaseUrl = latest.html_url || RELEASES_PAGE_URL;
+      const apkUrl = buildDownloadUrl(tag, apkAsset, releaseUrl);
       const publishedDate = formatReleaseDate(latest.published_at || latest.created_at);
+
+      hydrateStaticAssetsAndVersions(tag, apkAsset, releaseUrl);
 
       if (heroVersionBadge) heroVersionBadge.textContent = `الإصدار الحالي ${tag} • مدعوم بـ Gemini AI`;
       if (modalVersionBadge) modalVersionBadge.textContent = `🚀 الإصدار الحالي ${tag}`;
@@ -467,7 +573,7 @@
 
           const chip = document.createElement('span');
           chip.className = 'release-tag-chip';
-          const relTag = rel.tag_name || TEMPLATE_VERSION_NO;
+          const relTag = normalizeTag(rel.tag_name || activeVersionTag);
           chip.textContent = idx === 0 ? `${relTag} • الأحدث` : relTag;
 
           const dateSpan = document.createElement('span');
@@ -496,9 +602,15 @@
           detailsLink.textContent = 'تفاصيل الإصدار ↗';
           linksRow.appendChild(detailsLink);
 
+          const relApkAsset = findAsset(rel.assets, '.apk');
           const apkLink = document.createElement('a');
-          apkLink.href = buildDownloadUrl(relTag);
-          apkLink.setAttribute('download', '');
+          apkLink.href = buildDownloadUrl(relTag, relApkAsset, rel.html_url || releaseUrl);
+          if (hasResolvedAppUrl || relApkAsset?.browser_download_url) {
+            apkLink.setAttribute('download', '');
+          } else {
+            apkLink.target = '_blank';
+            apkLink.rel = 'noopener noreferrer';
+          }
           apkLink.textContent = 'تنزيل APK ⬇';
           linksRow.appendChild(apkLink);
 
@@ -507,7 +619,7 @@
         });
       }
     } catch {
-      // Silent fallback to curated static {VERSION_NO} release cards
+      // Fallback already hydrated cleanly with resolved version & GitHub Releases link
     }
   };
 

@@ -6,6 +6,14 @@ import com.example.data.model.ReferenceNumberUtils
 import com.example.data.model.TransactionType
 import com.example.domain.BatchCommandsEngine
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -15,6 +23,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 data class AtomizedCommand(
     val id: String = UUID.randomUUID().toString(),
@@ -71,6 +80,30 @@ class CommandPreprocessor(
     companion object {
         private const val CHUNK_SIZE = 12
         private const val MAX_RETRIES = 2
+        private const val MAX_CONCURRENT_CHUNKS = 3
+        private const val MAX_PROMPT_CHARS = 80_000
+        private const val MAX_BATCH_LINES = 500
+        private const val MAX_SAFE_NUMERIC = 1_000_000_000_000.0
+    }
+
+    private fun sanitizePromptToken(raw: String): String {
+        return raw
+            .replace(Regex("[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]"), " ")
+            .replace(Regex("""\[L\d+\b"""), "(L)")
+            .replace("```", "'''")
+            .trim()
+    }
+
+    private fun safeFiniteDouble(obj: JSONObject, key: String, fallback: Double = 0.0): Double {
+        if (!obj.has(key) || obj.isNull(key)) return fallback
+        val v = obj.optDouble(key, Double.NaN)
+        return if (v.isFinite() && kotlin.math.abs(v) <= MAX_SAFE_NUMERIC) v else fallback
+    }
+
+    private fun safeNullableNonNegative(obj: JSONObject, key: String): Double? {
+        if (!obj.has(key) || obj.isNull(key)) return null
+        val v = obj.optDouble(key, Double.NaN)
+        return if (v.isFinite() && v >= 0.0 && v <= MAX_SAFE_NUMERIC) v else null
     }
 
     private val client = OkHttpClient.Builder()
@@ -81,7 +114,8 @@ class CommandPreprocessor(
 
     /**
      * Compiles any single or large batch prompt into atomized, context-aware executable commands
-     * with chunked Gemini processing, line-coverage verification (0 dropped lines), and rich local fallback.
+     * with bounded parallel chunked Gemini processing, deterministic local cache reuse,
+     * zero dropped lines, prompt-injection sanitization, and rich local fallback.
      */
     suspend fun processPrompt(
         userPrompt: String,
@@ -97,8 +131,8 @@ class CommandPreprocessor(
         activeMemories: List<com.example.data.model.AiMemoryFact> = emptyList(),
         onProgress: ((currentChunk: Int, totalChunks: Int, stageLabel: String) -> Unit)? = null
     ): PreprocessedCommandsResult = withContext(Dispatchers.IO) {
-        val trimmedPrompt = userPrompt.trim()
-        if (trimmedPrompt.isBlank()) {
+        val rawTrimmed = userPrompt.trim()
+        if (rawTrimmed.isBlank()) {
             return@withContext PreprocessedCommandsResult(
                 rawPrompt = userPrompt,
                 userIntentSummary = "لم يتم تقديم نص للمعالجة",
@@ -106,12 +140,21 @@ class CommandPreprocessor(
                 isProcessedByAi = false
             )
         }
+        val wasTruncatedForBounds = rawTrimmed.length > MAX_PROMPT_CHARS
+        val sanitizedIntake = (if (wasTruncatedForBounds) rawTrimmed.take(MAX_PROMPT_CHARS) else rawTrimmed)
+            .replace(Regex("""[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]"""), " ")
+            .replace(Regex("""\[L\d+(?:\s*\|\s*[^\]\n]*)?\]"""), " ")
+        val trimmedPrompt = sanitizedIntake
 
-        val prepared = prepareSourceLines(
+        val rawPrepared = prepareSourceLines(
             prompt = trimmedPrompt,
             existingWarehouses = existingWarehouses,
             existingCashBoxes = existingCashBoxes
         )
+        val truncatedLines = rawPrepared.substantiveLines.size > MAX_BATCH_LINES
+        val prepared = if (truncatedLines) {
+            rawPrepared.copy(substantiveLines = rawPrepared.substantiveLines.take(MAX_BATCH_LINES))
+        } else rawPrepared
 
         val substantiveLines = prepared.substantiveLines
         if (substantiveLines.isEmpty()) {
@@ -217,6 +260,72 @@ class CommandPreprocessor(
         val selectedModel = preferencesManager?.getEffectiveModel() ?: AiPreferencesManager.DEFAULT_MODEL
         val chunks = dispatchableLines.chunked(CHUNK_SIZE)
         val totalChunks = chunks.size
+
+        // Index pre-compiled local atoms by line index so we reuse cached parses & pre-compute per-chunk session seeds
+        val preCompiledByLine: Map<Int, AtomizedCommand> = preCompiledAtoms
+            .flatMap { atom -> atom.sourceLineIndices.map { idx -> idx to atom } }
+            .toMap()
+        val lineContextByIndex = substantiveLines.associate { it.lineIndex to it.blockContext }
+
+        val chunkSeeds = mutableListOf<AgentSessionContext>()
+        var rollingSession = initialSessionContext
+        val lineToSeedMap = mutableMapOf<Int, AgentSessionContext>()
+        for (src in substantiveLines) {
+            lineToSeedMap[src.lineIndex] = rollingSession
+            preCompiledByLine[src.lineIndex]?.parsedIntent?.let {
+                rollingSession = SessionContextResolver.updateContext(rollingSession, it)
+            }
+        }
+        for (chunkLines in chunks) {
+            chunkSeeds.add(lineToSeedMap[chunkLines.first().lineIndex] ?: initialSessionContext)
+        }
+
+        val completedCounter = AtomicInteger(0)
+        onProgress?.invoke(
+            0,
+            totalChunks,
+            if (totalChunks > 1) "جاري التحليل المتوازي لـ $totalChunks حزم ذكية (${dispatchableLines.size} سطر)..."
+            else "جاري التحليل الذكي وتطبيق السياق..."
+        )
+
+        val semaphore = Semaphore(MAX_CONCURRENT_CHUNKS)
+        val chunkResults: List<Pair<List<SourceCommandLine>, AiChunkOutput?>> = coroutineScope {
+            chunks.mapIndexed { chunkIdx, chunkLines ->
+                async {
+                    currentCoroutineContext().ensureActive()
+                    val seedSession = chunkSeeds[chunkIdx]
+                    val output = semaphore.withPermit {
+                        currentCoroutineContext().ensureActive()
+                        compileChunkWithGemini(
+                            chunkLines = chunkLines,
+                            globalContextDirectives = prepared.directiveHeaderText,
+                            fallbackBlockContext = prepared.blockContext,
+                            runningSession = seedSession,
+                            existingParties = existingParties,
+                            existingCashBoxes = existingCashBoxes,
+                            availableExpenseCategories = availableExpenseCategories,
+                            defaultCashBoxName = defaultCashBoxName,
+                            defaultCurrencySymbol = defaultCurrencySymbol,
+                            existingProducts = existingProducts,
+                            existingWarehouses = existingWarehouses,
+                            defaultWarehouseName = defaultWarehouseName,
+                            activeMemories = activeMemories,
+                            apiKey = apiKey,
+                            selectedModel = selectedModel
+                        )
+                    }
+                    val done = completedCounter.incrementAndGet()
+                    onProgress?.invoke(
+                        done,
+                        totalChunks,
+                        if (totalChunks > 1) "تم تحليل $done من $totalChunks حزم..."
+                        else "اكتمل التحليل الذكي ومطابقة الحقول..."
+                    )
+                    chunkLines to output
+                }
+            }.awaitAll()
+        }
+
         val allAtomized = mutableListOf<AtomizedCommand>()
         allAtomized.addAll(preVerifiedBlockedAtoms)
         val allAiDirectives = mutableListOf<String>()
@@ -224,32 +333,10 @@ class CommandPreprocessor(
         var summaryFromAi = ""
         var runningSession = initialSessionContext
         var aiSucceededChunks = 0
-        val lineContextByIndex = substantiveLines.associate { it.lineIndex to it.blockContext }
 
-        for ((chunkIdx, chunkLines) in chunks.withIndex()) {
-            onProgress?.invoke(
-                chunkIdx + 1,
-                totalChunks,
-                if (totalChunks > 1) "جاري تحليل الحزمة ${chunkIdx + 1} من $totalChunks (${chunkLines.size} سطور)..." else "جاري التحليل الذكي وتطبيق السياق..."
-            )
-
-            val aiChunkResult = compileChunkWithGemini(
-                chunkLines = chunkLines,
-                globalContextDirectives = prepared.directiveHeaderText,
-                fallbackBlockContext = prepared.blockContext,
-                runningSession = runningSession,
-                existingParties = existingParties,
-                existingCashBoxes = existingCashBoxes,
-                availableExpenseCategories = availableExpenseCategories,
-                defaultCashBoxName = defaultCashBoxName,
-                defaultCurrencySymbol = defaultCurrencySymbol,
-                existingProducts = existingProducts,
-                existingWarehouses = existingWarehouses,
-                defaultWarehouseName = defaultWarehouseName,
-                activeMemories = activeMemories,
-                apiKey = apiKey,
-                selectedModel = selectedModel
-            )
+        for ((chunkIdx, pair) in chunkResults.withIndex()) {
+            val (chunkLines, aiChunkResult) = pair
+            runningSession = chunkSeeds[chunkIdx]
 
             if (aiChunkResult != null && aiChunkResult.commands.isNotEmpty()) {
                 aiSucceededChunks++
@@ -260,9 +347,13 @@ class CommandPreprocessor(
                     if (d.isNotBlank() && d !in allAiDirectives) allAiDirectives.add(d)
                 }
 
-                // Verify completeness inside this chunk immediately and sanitize any collapsed/ambiguous/partial AI intents
+                // Reconcile AI output with cached deterministic parses and inherit block context
                 val sanitizedCommands = aiChunkResult.commands.map { atom ->
-                    val lineCtx = atom.sourceLineIndices.firstOrNull()?.let { lineContextByIndex[it] } ?: prepared.blockContext
+                    val firstIdx = atom.sourceLineIndices.firstOrNull()
+                    val lineCtx = firstIdx?.let { lineContextByIndex[it] } ?: prepared.blockContext
+                    val cachedLocal = if (firstIdx != null && atom.sourceLineIndices.size == 1) {
+                        preCompiledByLine[firstIdx]?.parsedIntent
+                    } else null
                     val sanitized = sanitizeAiCompiledAtom(
                         atom = atom,
                         blockContext = lineCtx,
@@ -273,7 +364,8 @@ class CommandPreprocessor(
                         existingWarehouses = existingWarehouses,
                         defaultWarehouseName = defaultWarehouseName,
                         existingParties = existingParties,
-                        existingCashBoxes = existingCashBoxes
+                        existingCashBoxes = existingCashBoxes,
+                        cachedLocalIntent = cachedLocal
                     )
                     val preWarnings = sanitized.sourceLineIndices.flatMap { idx -> preAiReport.perCommandFindings[idx].orEmpty() }
                     if (preWarnings.isNotEmpty()) {
@@ -291,8 +383,47 @@ class CommandPreprocessor(
                 }
 
                 if (missingInChunk.isNotEmpty()) {
-                    val recovered = compileLinesLocally(
-                        lines = missingInChunk,
+                    val recovered = missingInChunk.mapNotNull { missingLine ->
+                        preCompiledByLine[missingLine.lineIndex]
+                    }
+                    if (recovered.size == missingInChunk.size) {
+                        allAtomized.addAll(recovered.map { rec ->
+                            val preW = rec.sourceLineIndices.flatMap { idx -> preAiReport.perCommandFindings[idx].orEmpty() }
+                            if (preW.isNotEmpty()) rec.copy(preVerificationWarnings = preW.distinctBy { "${it.code}:${it.message}" }) else rec
+                        })
+                    } else {
+                        val fallbackRec = compileLinesLocally(
+                            lines = missingInChunk,
+                            fallbackBlockContext = prepared.blockContext,
+                            startingSession = runningSession,
+                            defaultCashBoxName = defaultCashBoxName,
+                            defaultCurrencySymbol = defaultCurrencySymbol,
+                            availableCategories = availableExpenseCategories,
+                            existingProducts = existingProducts,
+                            existingWarehouses = existingWarehouses,
+                            defaultWarehouseName = defaultWarehouseName,
+                            existingParties = existingParties,
+                            existingCashBoxes = existingCashBoxes
+                        )
+                        allAtomized.addAll(fallbackRec.first.map { rec ->
+                            val preW = rec.sourceLineIndices.flatMap { idx -> preAiReport.perCommandFindings[idx].orEmpty() }
+                            if (preW.isNotEmpty()) rec.copy(preVerificationWarnings = preW.distinctBy { "${it.code}:${it.message}" }) else rec
+                        })
+                    }
+                }
+            } else {
+                // Chunk failed on network/API: fast instant recovery from pre-compiled deterministic cache!
+                val cachedChunkAtoms = preCompiledAtoms.filter { atom ->
+                    atom.sourceLineIndices.any { idx -> chunkLines.any { it.lineIndex == idx } }
+                }
+                if (cachedChunkAtoms.isNotEmpty()) {
+                    allAtomized.addAll(cachedChunkAtoms.map { lc ->
+                        val preW = lc.sourceLineIndices.flatMap { idx -> preAiReport.perCommandFindings[idx].orEmpty() }
+                        if (preW.isNotEmpty()) lc.copy(preVerificationWarnings = preW.distinctBy { "${it.code}:${it.message}" }) else lc
+                    })
+                } else {
+                    val localChunk = compileLinesLocally(
+                        lines = chunkLines,
                         fallbackBlockContext = prepared.blockContext,
                         startingSession = runningSession,
                         defaultCashBoxName = defaultCashBoxName,
@@ -304,32 +435,11 @@ class CommandPreprocessor(
                         existingParties = existingParties,
                         existingCashBoxes = existingCashBoxes
                     )
-                    allAtomized.addAll(recovered.first.map { rec ->
-                        val preW = rec.sourceLineIndices.flatMap { idx -> preAiReport.perCommandFindings[idx].orEmpty() }
-                        if (preW.isNotEmpty()) rec.copy(preVerificationWarnings = preW.distinctBy { "${it.code}:${it.message}" }) else rec
+                    allAtomized.addAll(localChunk.first.map { lc ->
+                        val preW = lc.sourceLineIndices.flatMap { idx -> preAiReport.perCommandFindings[idx].orEmpty() }
+                        if (preW.isNotEmpty()) lc.copy(preVerificationWarnings = preW.distinctBy { "${it.code}:${it.message}" }) else lc
                     })
-                    runningSession = recovered.second
                 }
-            } else {
-                // Chunk failed on network/API: seamless local fallback for THIS chunk only, preserving order!
-                val localChunk = compileLinesLocally(
-                    lines = chunkLines,
-                    fallbackBlockContext = prepared.blockContext,
-                    startingSession = runningSession,
-                    defaultCashBoxName = defaultCashBoxName,
-                    defaultCurrencySymbol = defaultCurrencySymbol,
-                    availableCategories = availableExpenseCategories,
-                    existingProducts = existingProducts,
-                    existingWarehouses = existingWarehouses,
-                    defaultWarehouseName = defaultWarehouseName,
-                    existingParties = existingParties,
-                    existingCashBoxes = existingCashBoxes
-                )
-                allAtomized.addAll(localChunk.first.map { lc ->
-                    val preW = lc.sourceLineIndices.flatMap { idx -> preAiReport.perCommandFindings[idx].orEmpty() }
-                    if (preW.isNotEmpty()) lc.copy(preVerificationWarnings = preW.distinctBy { "${it.code}:${it.message}" }) else lc
-                })
-                runningSession = localChunk.second
             }
         }
 
@@ -379,6 +489,9 @@ class CommandPreprocessor(
             if (recoveredCount > 0 && aiSucceededChunks > 0) {
                 append(" • تم استكمال $recoveredCount سطر محلياً لضمان عدم إسقاط أي أمر")
             }
+            if (wasTruncatedForBounds || truncatedLines) {
+                append(" • تم تطبيق حد الأمان الأقصى ($MAX_BATCH_LINES سطر)")
+            }
         }
 
         PreprocessedCommandsResult(
@@ -412,7 +525,7 @@ class CommandPreprocessor(
         return parts.joinToString(", ")
     }
 
-    private fun compileChunkWithGemini(
+    private suspend fun compileChunkWithGemini(
         chunkLines: List<SourceCommandLine>,
         globalContextDirectives: String,
         fallbackBlockContext: InheritedBlockContext,
@@ -429,18 +542,19 @@ class CommandPreprocessor(
         apiKey: String,
         selectedModel: String
     ): AiChunkOutput? {
-        val categoriesStr = if (availableExpenseCategories.isNotEmpty()) availableExpenseCategories.joinToString(", ") else "إيجار, فواتير, بنزين, رواتب, صيانة, ضيافة, مشتريات, نثرية"
-        val partiesStr = if (existingParties.isNotEmpty()) existingParties.joinToString(", ") else "عميل, مورد"
-        val boxesStr = if (existingCashBoxes.isNotEmpty()) existingCashBoxes.joinToString(", ") else defaultCashBoxName
-        val productsStr = if (existingProducts.isNotEmpty()) existingProducts.joinToString(", ") else "أصناف عامة"
-        val warehousesStr = if (existingWarehouses.isNotEmpty()) existingWarehouses.joinToString(", ") else defaultWarehouseName
+        val categoriesStr = if (availableExpenseCategories.isNotEmpty()) availableExpenseCategories.joinToString(", ") { sanitizePromptToken(it) } else "إيجار, فواتير, بنزين, رواتب, صيانة, ضيافة, مشتريات, نثرية"
+        val partiesStr = if (existingParties.isNotEmpty()) existingParties.take(80).joinToString(", ") { sanitizePromptToken(it) } else "عميل, مورد"
+        val boxesStr = if (existingCashBoxes.isNotEmpty()) existingCashBoxes.joinToString(", ") { sanitizePromptToken(it) } else defaultCashBoxName
+        val productsStr = if (existingProducts.isNotEmpty()) existingProducts.take(120).joinToString(", ") { sanitizePromptToken(it) } else "أصناف عامة"
+        val warehousesStr = if (existingWarehouses.isNotEmpty()) existingWarehouses.joinToString(", ") { sanitizePromptToken(it) } else defaultWarehouseName
 
         val numberedBody = chunkLines.joinToString("\n") { line ->
             val hint = formatBlockHint(line.blockContext)
-            if (hint.isNotBlank()) "[L${line.lineIndex} | سياق: $hint] ${line.rawText}" else "[L${line.lineIndex}] ${line.rawText}"
+            val safeRaw = sanitizePromptToken(line.rawText)
+            if (hint.isNotBlank()) "[L${line.lineIndex} | سياق: ${sanitizePromptToken(hint)}] $safeRaw" else "[L${line.lineIndex}] $safeRaw"
         }
-        val sessionLine = runningSession.toPromptSummary()
-        val memoryLines = activeMemories.take(12).joinToString(" | ") { "${it.key}=${it.fact}" }
+        val sessionLine = sanitizePromptToken(runningSession.toPromptSummary())
+        val memoryLines = activeMemories.take(12).joinToString(" | ") { "${sanitizePromptToken(it.key)}=${sanitizePromptToken(it.fact)}" }
         val nowMs = System.currentTimeMillis()
         val todayIso = ArabicDateParser.formatIsoDate(nowMs)
         val todayLabel = ArabicDateParser.formatDateLabel(nowMs)
@@ -452,7 +566,12 @@ class CommandPreprocessor(
             قواعد حرجة غير قابلة للكسر (منع الهلوسة والقص):
             - ممنوع تماماً إسقاط أو دمج أو تجاهل أو قص أي سطر مرقم من [L${chunkLines.first().lineIndex}] إلى [L${chunkLines.last().lineIndex}].
             - يجب الحفاظ على أسماء العملاء والموردين والأصناف والأرقام المدمجة في الأسماء (مثل "العميل 1") كاملة وحرفية مطابقة للأسماء المسجلة عند الإمكان دون اختصار أو حذف أو "...".
-            - لا تخترع أو تخمن مبالغ أو تواريخ غير مذكورة في النص الأصلي أو التوجيهات.
+            - لا تخترع أو تخمن أرقاماً أو أسعاراً أو تواريخ أو أسماء وهمية (ممنوع كتابة "عميل جديد" أو "مورد جديد" أو "صنف جديد" أو "مخزن جديد" أو أصفار بديلة إذا لم يرد الاسم/المبلغ/الكمية صراحةً — اترك الاسم null وضع "hasExplicitQuantityOrAmount": false ليكشفه نظام التحقق من الحقول المطلوبة).
+            - مطابقة حقول قاعدة البيانات بعمق وحفظ الفائض في الملاحظات:
+              • للأصناف: طابق "sku" (كود/باركود)، "minAlertQuantity" (حد التنبيه)، "category" (تصنيف الصنف)، "productUnit"، "costPrice"، "sellingPrice"، "initialQuantity".
+              • للمخازن: طابق "warehouseLocation" (الموقع/العنوان)، "warehouseManager" (المدير/المسؤول).
+              • لبنود المصروفات: طابق "monthlyBudget" (الميزانية/السقف الشهري).
+              • أي ملاحظات صريحة أو صفات/حقول إضافية غير مطابقة لحقول الجدول (مثل العنوان/البريد/الرقم الضريبي للعميل أو شروط الدفع أو السائق أو الأعمدة الإضافية) ضعها كاملةً في "extraNotes" كي لا يضيع أي تفصيل!
             - التواريخ: تاريخ الجهاز اليوم هو $todayIso ($todayLabel). إذا ذكر السطر أو سياقه تاريخاً (صريحاً مثل 27-8-2026 أو نسبياً مثل أمس) ضعه في "transactionDate" بصيغة YYYY-MM-DD، وإلا فضعه null.
             - يجب أن يظهر كل رقم سطر في حقل sourceLineIndices (مثال: [1] أو [2, 3]).
             - إذا احتوى السطر الواحد [L#] على أكثر من عملية مستقلة أو تقسيم مبلغ مناصفة (مثل اقسم/split بين أ و ب)، ففككه إلى عدة عناصر داخل atomizedCommands تحمل جميعها نفس رقم السطر في sourceLineIndices بالترتيب الصحيح.
@@ -479,7 +598,7 @@ class CommandPreprocessor(
                   "sourceLineIndices": [1],
                   "commandText": "نص الأمر الكامل الواضح كاملاً دون قص متضمناً السياق والتاريخ الموروث إن وجد",
                   "action": "SALE_INVOICE|PURCHASE_INVOICE|WAREHOUSE_TRANSFER|ADJUST_STOCK|TRANSACTION|MANAGE_ENTITY|RECONCILE|AUDIT|INVENTORY_QUERY",
-                  "entityOperation": "ADD_PARTY|UPDATE_PARTY|ADD_PRODUCT|UPDATE_PRODUCT|ADD_WAREHOUSE|UPDATE_WAREHOUSE|ADD_CASH_BOX|TRANSFER_CASH|DELETE_TRANSACTION أو null",
+                  "entityOperation": "ADD_PARTY|UPDATE_PARTY|ADD_PRODUCT|UPDATE_PRODUCT|ADD_WAREHOUSE|UPDATE_WAREHOUSE|ADD_CASH_BOX|UPDATE_CASH_BOX|TRANSFER_CASH|ADD_EXPENSE_CATEGORY|UPDATE_EXPENSE_CATEGORY|DELETE_TRANSACTION أو null",
                   "transactionType": "PRODUCT_SALE|PRODUCT_PURCHASE|CUSTOMER_RECEIPT|SUPPLIER_PAYMENT|EXPENSE|INCOME|CUSTOMER_NEW_DEBIT|SUPPLIER_NEW_CREDIT|TRANSFER أو null",
                   "partyName": "اسم الطرف كاملاً أو null",
                   "partyType": "CUSTOMER|SUPPLIER أو null",
@@ -488,14 +607,20 @@ class CommandPreprocessor(
                   "targetCashBoxName": "صندوق التحويل أو null",
                   "warehouseName": "اسم المخزن أو null إذا لم يذكر",
                   "targetWarehouseName": "المخزن المستلم للتحويل أو null",
+                  "warehouseLocation": "موقع/عنوان المخزن أو null",
+                  "warehouseManager": "مدير/أمين المخزن أو null",
                   "transactionDate": "YYYY-MM-DD أو null",
                   "isCash": true,
                   "paidAmount": null,
                   "discount": 0.0,
                   "amount": 0.0,
+                  "hasExplicitQuantityOrAmount": true,
                   "currency": "$defaultCurrencySymbol",
-                  "category": "بند المصروف أو فارغ",
+                  "category": "بند المصروف أو تصنيف الصنف أو فارغ",
+                  "monthlyBudget": null,
                   "newName": "اسم صنف/كيان جديد كاملاً أو null",
+                  "sku": "كود الصنف/الباركود أو null",
+                  "minAlertQuantity": null,
                   "initialBalance": 0.0,
                   "productUnit": "الوحدة أو null",
                   "costPrice": null,
@@ -503,6 +628,7 @@ class CommandPreprocessor(
                   "initialQuantity": 0.0,
                   "referenceNumber": "رقم المرجع الورقي إن ذكر أو فارغ",
                   "description": "وصف العملية كاملاً",
+                  "extraNotes": "كل الملاحظات الصريحة والحقول/التفاصيل الإضافية غير المطابقة لأعمدة الجدول أو null",
                   "items": [
                     {"productName": "اسم الصنف كاملاً", "quantity": 1.0, "unitPrice": null, "unit": ""}
                   ]
@@ -725,11 +851,12 @@ class CommandPreprocessor(
                 val itemObj = itemsJson.optJSONObject(k) ?: continue
                 val pName = itemObj.optString("productName", "").trim()
                 if (pName.isNotBlank() && pName != "null") {
-                    val uPrice = if (!itemObj.isNull("unitPrice")) itemObj.optDouble("unitPrice").takeIf { !it.isNaN() && it >= 0.0 } else null
+                    val uPrice = safeNullableNonNegative(itemObj, "unitPrice")
+                    val qty = safeNullableNonNegative(itemObj, "quantity")?.takeIf { it > 0.0 } ?: 1.0
                     itemsList.add(
                         ParsedInvoiceItem(
                             productName = pName,
-                            quantity = itemObj.optDouble("quantity", 1.0).takeIf { !it.isNaN() && it > 0.0 } ?: 1.0,
+                            quantity = qty,
                             unitPrice = uPrice,
                             unit = itemObj.optString("unit", "").takeIf { it != "null" } ?: ""
                         )
@@ -739,7 +866,7 @@ class CommandPreprocessor(
         }
 
         val isCashVal = if (obj.has("isCash") && !obj.isNull("isCash")) obj.optBoolean("isCash", true) else null
-        val paidAmt = if (obj.has("paidAmount") && !obj.isNull("paidAmount")) obj.optDouble("paidAmount").takeIf { !it.isNaN() } else null
+        val paidAmt = safeNullableNonNegative(obj, "paidAmount")
 
         val geminiDate = ArabicDateParser.parseIsoDate(obj.optString("transactionDate", ""))
         val sourceDateInfo = rawSourceLine?.let { ArabicDateParser.extractDateInfo(it) }
@@ -748,30 +875,56 @@ class CommandPreprocessor(
         val resolvedDateMillis = sourceDateInfo?.timestampMillis ?: geminiDate?.first ?: blockContext.blockDateMillis
         val resolvedDateLabel = sourceDateInfo?.formattedLabel ?: geminiDate?.second ?: blockContext.blockDateLabel
 
-        val jsonCashBox = obj.optString("cashBoxName", "").takeIf { it.isNotBlank() && it != "null" }
-        val jsonWarehouse = obj.optString("warehouseName", "").takeIf { it.isNotBlank() && it != "null" }
+        val jsonCashBox = BatchSchemaMapper.cleanNonPlaceholder(
+            obj.optString("cashBoxName", "").takeIf { it.isNotBlank() && it != "null" }
+        )
+        val jsonWarehouse = BatchSchemaMapper.cleanNonPlaceholder(
+            obj.optString("warehouseName", "").takeIf { it.isNotBlank() && it != "null" }
+        )
         val resolvedBox = jsonCashBox ?: blockContext.cashBoxName ?: defaultCashBoxName
         val resolvedWh = jsonWarehouse ?: blockContext.warehouseName ?: defaultWarehouseName
+        val parsedAmount = safeFiniteDouble(obj, "amount", 0.0).coerceAtLeast(0.0)
+        val hasExplicitQtyOrAmt = if (obj.has("hasExplicitQuantityOrAmount") && !obj.isNull("hasExplicitQuantityOrAmount")) {
+            obj.optBoolean("hasExplicitQuantityOrAmount", true)
+        } else {
+            when (action) {
+                "ADJUST_STOCK", "RECONCILE" -> parsedAmount > 0.0 ||
+                    Regex("""\d+(?:\.\d+)?""").containsMatchIn(rawSourceLine ?: fallbackCommandText)
+                "WAREHOUSE_TRANSFER" -> itemsList.any { it.quantity > 0.0 }
+                else -> parsedAmount > 0.0 || itemsList.isNotEmpty()
+            }
+        }
+        val rawExtraNotes = obj.optString("extraNotes", "").takeIf { it.isNotBlank() && it != "null" }
+        val minAlertVal = safeNullableNonNegative(obj, "minAlertQuantity")
+        val budgetVal = safeNullableNonNegative(obj, "monthlyBudget")
 
-        return ParsedAccountingIntent(
+        val baseAiIntent = ParsedAccountingIntent(
             action = action,
             transactionType = txType,
-            partyName = obj.optString("partyName", "").takeIf { it.isNotBlank() && it != "null" },
+            partyName = BatchSchemaMapper.cleanNonPlaceholder(
+                obj.optString("partyName", "").takeIf { it.isNotBlank() && it != "null" }
+            ),
             partyType = partyType,
             partyPhone = obj.optString("phone", "").takeIf { it.isNotBlank() && it != "null" },
             cashBoxName = resolvedBox,
-            targetCashBoxName = obj.optString("targetCashBoxName", "").takeIf { it.isNotBlank() && it != "null" },
+            targetCashBoxName = BatchSchemaMapper.cleanNonPlaceholder(
+                obj.optString("targetCashBoxName", "").takeIf { it.isNotBlank() && it != "null" }
+            ),
             category = obj.optString("category", "").takeIf { it.isNotBlank() && it != "null" } ?: "",
             currency = obj.optString("currency", "").takeIf { it.isNotBlank() && it != "null" } ?: defaultCurrencySymbol,
-            amount = obj.optDouble("amount", 0.0).takeIf { !it.isNaN() } ?: 0.0,
+            amount = parsedAmount,
             description = obj.optString("description", "").takeIf { it.isNotBlank() && it != "null" } ?: fallbackCommandText,
             replyMessage = fallbackCommandText,
             entityOperation = entityOp,
-            newName = obj.optString("newName", "").takeIf { it.isNotBlank() && it != "null" },
+            newName = BatchSchemaMapper.cleanNonPlaceholder(
+                obj.optString("newName", "").takeIf { it.isNotBlank() && it != "null" }
+            ),
             initialBalance = obj.optDouble("initialBalance", obj.optDouble("amount", 0.0)).takeIf { !it.isNaN() } ?: 0.0,
             warehouseName = resolvedWh,
-            targetWarehouseName = obj.optString("targetWarehouseName", "").takeIf { it.isNotBlank() && it != "null" },
-            productItems = itemsList,
+            targetWarehouseName = BatchSchemaMapper.cleanNonPlaceholder(
+                obj.optString("targetWarehouseName", "").takeIf { it.isNotBlank() && it != "null" }
+            ),
+            productItems = itemsList.filter { !BatchSchemaMapper.isPlaceholderOrBlank(it.productName) },
             isCash = isCashVal,
             paidAmount = paidAmt,
             discount = obj.optDouble("discount", 0.0).takeIf { !it.isNaN() && it >= 0.0 } ?: 0.0,
@@ -785,9 +938,26 @@ class CommandPreprocessor(
                 obj.optString("referenceNumber", "").takeIf { it.isNotBlank() && it != "null" }
                     ?: ReferenceNumberUtils.extractReferenceNumber(rawSourceLine ?: fallbackCommandText)
             ),
-            isCashBoxExplicit = jsonCashBox != null && !AccountingTaxonomy.normalizedEquals(jsonCashBox, defaultCashBoxName),
-            isWarehouseExplicit = jsonWarehouse != null && !AccountingTaxonomy.normalizedEquals(jsonWarehouse, defaultWarehouseName)
+            isCashBoxExplicit = (jsonCashBox != null && !AccountingTaxonomy.normalizedEquals(jsonCashBox, defaultCashBoxName)) ||
+                !blockContext.cashBoxName.isNullOrBlank(),
+            isWarehouseExplicit = (jsonWarehouse != null && !AccountingTaxonomy.normalizedEquals(jsonWarehouse, defaultWarehouseName)) ||
+                !blockContext.warehouseName.isNullOrBlank(),
+            productSku = obj.optString("sku", "").takeIf { it.isNotBlank() && it != "null" },
+            minAlertQuantity = minAlertVal,
+            warehouseLocation = obj.optString("warehouseLocation", "").takeIf { it.isNotBlank() && it != "null" },
+            warehouseManager = obj.optString("warehouseManager", "").takeIf { it.isNotBlank() && it != "null" },
+            monthlyBudget = budgetVal,
+            extraNotes = rawExtraNotes,
+            hasExplicitQuantityOrAmount = hasExplicitQtyOrAmt
         )
+        return BatchSchemaMapper.enrichAndInspect(
+            intent = baseAiIntent,
+            rawText = rawSourceLine ?: fallbackCommandText,
+            defaultCashBoxName = defaultCashBoxName,
+            defaultWarehouseName = defaultWarehouseName,
+            defaultCurrencySymbol = defaultCurrencySymbol,
+            explicitExtraNotes = rawExtraNotes
+        ).enrichedIntent
     }
 
     private fun sanitizeAiCompiledAtom(
@@ -800,13 +970,14 @@ class CommandPreprocessor(
         existingWarehouses: List<String>,
         defaultWarehouseName: String,
         existingParties: List<String> = emptyList(),
-        existingCashBoxes: List<String> = emptyList()
+        existingCashBoxes: List<String> = emptyList(),
+        cachedLocalIntent: ParsedAccountingIntent? = null
     ): AtomizedCommand {
         val aiIntent = atom.parsedIntent ?: return atom
         val effectiveBoxDefault = blockContext.cashBoxName ?: defaultCashBoxName
         val effectiveWhDefault = blockContext.warehouseName ?: defaultWarehouseName
 
-        val localParsed = LocalAccountingNLP.parse(
+        val localParsed = cachedLocalIntent ?: LocalAccountingNLP.parse(
             input = atom.originalSegment ?: atom.commandText,
             defaultCurrencySymbol = defaultCurrencySymbol,
             defaultCashBoxName = effectiveBoxDefault,
@@ -825,7 +996,14 @@ class CommandPreprocessor(
 
         if (looksBrokenOrDropped) {
             if (localParsed.action in listOf("CHAT", "QUESTION")) return atom
-            val resolved = applyInheritedBlockDefaults(localParsed, blockContext)
+            val resolved = applyInheritedBlockDefaults(
+                intent = localParsed,
+                ctx = blockContext,
+                sourceText = atom.commandText,
+                defaultCashBoxName = effectiveBoxDefault,
+                defaultWarehouseName = effectiveWhDefault,
+                defaultCurrencySymbol = defaultCurrencySymbol
+            )
             val computedAmount = if (resolved.amount > 0.0) {
                 resolved.amount
             } else if (resolved.productItems.isNotEmpty()) {
@@ -840,7 +1018,7 @@ class CommandPreprocessor(
                 partyName = finalIntent.partyName,
                 cashBoxName = finalIntent.cashBoxName,
                 category = finalIntent.category.takeIf { it.isNotBlank() },
-                note = finalIntent.description,
+                note = BatchSchemaMapper.mergeNotes(finalIntent.description, finalIntent.extraNotes),
                 parsedIntent = finalIntent,
                 wasCompiledByAi = false
             )
@@ -857,8 +1035,12 @@ class CommandPreprocessor(
 
         val backfilledBase = aiIntent.copy(
             productItems = reconciledItems,
-            partyName = aiIntent.partyName ?: localParsed.partyName,
+            partyName = BatchSchemaMapper.cleanNonPlaceholder(aiIntent.partyName)
+                ?: BatchSchemaMapper.cleanNonPlaceholder(localParsed.partyName),
             partyType = aiIntent.partyType ?: localParsed.partyType,
+            partyPhone = aiIntent.partyPhone ?: localParsed.partyPhone,
+            newName = BatchSchemaMapper.cleanNonPlaceholder(aiIntent.newName)
+                ?: BatchSchemaMapper.cleanNonPlaceholder(localParsed.newName),
             amount = if (aiIntent.amount <= 0.0 && localParsed.amount > 0.0 &&
                 aiIntent.action !in listOf("SALE_INVOICE", "PURCHASE_INVOICE")
             ) localParsed.amount else aiIntent.amount,
@@ -874,10 +1056,30 @@ class CommandPreprocessor(
             } else aiIntent.cashBoxName,
             warehouseName = if (localParsed.isWarehouseExplicit && !localParsed.warehouseName.isNullOrBlank() && !aiIntent.isWarehouseExplicit) {
                 localParsed.warehouseName
-            } else aiIntent.warehouseName
+            } else aiIntent.warehouseName,
+            productSku = aiIntent.productSku ?: localParsed.productSku,
+            minAlertQuantity = aiIntent.minAlertQuantity ?: localParsed.minAlertQuantity,
+            warehouseLocation = aiIntent.warehouseLocation ?: localParsed.warehouseLocation,
+            warehouseManager = aiIntent.warehouseManager ?: localParsed.warehouseManager,
+            monthlyBudget = aiIntent.monthlyBudget ?: localParsed.monthlyBudget,
+            extraNotes = BatchSchemaMapper.mergeNotes(aiIntent.extraNotes, localParsed.extraNotes),
+            hasExplicitQuantityOrAmount = when {
+                aiIntent.hasExplicitQuantityOrAmount == false -> false
+                localParsed.hasExplicitQuantityOrAmount == false &&
+                    aiIntent.amount <= 0.0 &&
+                    aiIntent.productItems.isEmpty() -> false
+                else -> aiIntent.hasExplicitQuantityOrAmount ?: localParsed.hasExplicitQuantityOrAmount
+            }
         )
 
-        val inherited = applyInheritedBlockDefaults(backfilledBase, blockContext, atom.commandText)
+        val inherited = applyInheritedBlockDefaults(
+            intent = backfilledBase,
+            ctx = blockContext,
+            sourceText = atom.originalSegment ?: atom.commandText,
+            defaultCashBoxName = effectiveBoxDefault,
+            defaultWarehouseName = effectiveWhDefault,
+            defaultCurrencySymbol = defaultCurrencySymbol
+        )
         val computedAmount = if (inherited.amount > 0.0) {
             inherited.amount
         } else if (inherited.productItems.isNotEmpty()) {
@@ -890,14 +1092,16 @@ class CommandPreprocessor(
             partyName = finalIntent.partyName,
             cashBoxName = finalIntent.cashBoxName,
             category = finalIntent.category.takeIf { it.isNotBlank() },
+            note = BatchSchemaMapper.mergeNotes(finalIntent.description, finalIntent.extraNotes),
             parsedIntent = finalIntent
         )
     }
 
-    private fun executeWithRetry(request: Request): String? {
+    private suspend fun executeWithRetry(request: Request): String? {
         var attempt = 0
         var backoffMs = 650L
         while (attempt <= MAX_RETRIES) {
+            currentCoroutineContext().ensureActive()
             try {
                 client.newCall(request).execute().use { response ->
                     if (response.isSuccessful) {
@@ -910,11 +1114,7 @@ class CommandPreprocessor(
                 if (attempt >= MAX_RETRIES) return null
             }
             attempt++
-            try {
-                Thread.sleep(backoffMs)
-            } catch (_: InterruptedException) {
-                return null
-            }
+            delay(backoffMs)
             backoffMs *= 2
         }
         return null
@@ -1263,18 +1463,36 @@ class CommandPreprocessor(
                     availableParties = existingParties,
                     availableCashBoxes = existingCashBoxes
                 )
-                val parsed = if (parsedRow != null) {
-                    baseParsed.copy(
-                        partyName = parsedRow.entityName,
+                val combinedTabular = if (parsedRow != null) {
+                    val preTabular = baseParsed.copy(
+                        partyName = BatchSchemaMapper.cleanNonPlaceholder(parsedRow.entityName),
                         partyType = blockContext.tableEntityType,
+                        partyPhone = parsedRow.phone ?: baseParsed.partyPhone,
                         amount = parsedRow.balance,
                         initialBalance = parsedRow.balance,
+                        extraNotes = BatchSchemaMapper.mergeNotes(baseParsed.extraNotes, parsedRow.extraColumnsText),
                         transactionDateMillis = parsedRow.dateMillis ?: blockContext.blockDateMillis ?: baseParsed.transactionDateMillis,
                         transactionDateLabel = parsedRow.dateLabel ?: blockContext.blockDateLabel ?: baseParsed.transactionDateLabel
                     )
+                    BatchSchemaMapper.enrichAndInspect(
+                        intent = preTabular,
+                        rawText = explicitText,
+                        defaultCashBoxName = effectiveDefaultBox,
+                        defaultWarehouseName = effectiveDefaultWh,
+                        defaultCurrencySymbol = defaultCurrencySymbol,
+                        explicitExtraNotes = parsedRow.extraColumnsText
+                    ).enrichedIntent
                 } else {
-                    applyInheritedBlockDefaults(baseParsed, blockContext)
+                    applyInheritedBlockDefaults(
+                        intent = baseParsed,
+                        ctx = blockContext,
+                        sourceText = explicitText,
+                        defaultCashBoxName = effectiveDefaultBox,
+                        defaultWarehouseName = effectiveDefaultWh,
+                        defaultCurrencySymbol = defaultCurrencySymbol
+                    )
                 }
+                val parsed = combinedTabular
                 out.add(
                     AtomizedCommand(
                         commandText = explicitText,
@@ -1285,7 +1503,7 @@ class CommandPreprocessor(
                         partyName = parsed.partyName,
                         cashBoxName = parsed.cashBoxName,
                         category = parsed.category.takeIf { it.isNotBlank() },
-                        note = parsed.description,
+                        note = BatchSchemaMapper.mergeNotes(parsed.description, parsed.extraNotes),
                         parsedIntent = parsed,
                         sourceLineIndices = listOf(src.lineIndex),
                         wasCompiledByAi = false
@@ -1338,7 +1556,14 @@ class CommandPreprocessor(
                         availableParties = existingParties,
                         availableCashBoxes = existingCashBoxes
                     )
-                    val contextualized = applyInheritedBlockDefaults(parsed, blockContext)
+                    val contextualized = applyInheritedBlockDefaults(
+                        intent = parsed,
+                        ctx = blockContext,
+                        sourceText = splitCmdText,
+                        defaultCashBoxName = effectiveDefaultBox,
+                        defaultWarehouseName = effectiveDefaultWh,
+                        defaultCurrencySymbol = defaultCurrencySymbol
+                    )
                     out.add(
                         AtomizedCommand(
                             commandText = splitCmdText,
@@ -1349,7 +1574,7 @@ class CommandPreprocessor(
                             partyName = contextualized.partyName,
                             cashBoxName = contextualized.cashBoxName,
                             category = contextualized.category.takeIf { it.isNotBlank() },
-                            note = contextualized.description,
+                            note = BatchSchemaMapper.mergeNotes(contextualized.description, contextualized.extraNotes),
                             parsedIntent = contextualized,
                             sourceLineIndices = listOf(src.lineIndex),
                             wasCompiledByAi = false
@@ -1386,7 +1611,14 @@ class CommandPreprocessor(
                 availableCashBoxes = existingCashBoxes
             )
             val withSession = SessionContextResolver.applyContextFallback(baseParsed, expanded, session)
-            val finalIntent = applyInheritedBlockDefaults(withSession, blockContext, raw)
+            val finalIntent = applyInheritedBlockDefaults(
+                intent = withSession,
+                ctx = blockContext,
+                sourceText = raw,
+                defaultCashBoxName = effectiveDefaultBox,
+                defaultWarehouseName = effectiveDefaultWh,
+                defaultCurrencySymbol = defaultCurrencySymbol
+            )
             val computedAmount = if (finalIntent.amount > 0.0) {
                 finalIntent.amount
             } else if (finalIntent.productItems.isNotEmpty()) {
@@ -1406,7 +1638,7 @@ class CommandPreprocessor(
                     partyName = finalWithAmount.partyName,
                     cashBoxName = finalWithAmount.cashBoxName,
                     category = finalWithAmount.category.takeIf { it.isNotBlank() },
-                    note = finalWithAmount.description,
+                    note = BatchSchemaMapper.mergeNotes(finalWithAmount.description, finalWithAmount.extraNotes),
                     parsedIntent = finalWithAmount,
                     sourceLineIndices = listOf(src.lineIndex),
                     wasCompiledByAi = false
@@ -1518,7 +1750,10 @@ class CommandPreprocessor(
     private fun applyInheritedBlockDefaults(
         intent: ParsedAccountingIntent,
         ctx: InheritedBlockContext,
-        sourceText: String? = null
+        sourceText: String? = null,
+        defaultCashBoxName: String = "الصندوق الرئيسي",
+        defaultWarehouseName: String = "المخزن الرئيسي",
+        defaultCurrencySymbol: String = "ر.ي"
     ): ParsedAccountingIntent {
         val allowWarehouse = supportsWarehouseInheritance(intent)
         val allowParty = supportsPartyInheritance(intent, ctx.partyType)
@@ -1548,14 +1783,23 @@ class CommandPreprocessor(
             ctx.isCash != null -> ctx.isCash
             else -> intent.isCash
         }
-        return intent.copy(
+        val merged = intent.copy(
             warehouseName = effWh,
+            isWarehouseExplicit = intent.isWarehouseExplicit || (allowWarehouse && !ctx.warehouseName.isNullOrBlank()),
             cashBoxName = effBox,
+            isCashBoxExplicit = intent.isCashBoxExplicit || (allowCashBox && !ctx.cashBoxName.isNullOrBlank()),
             partyName = if (allowParty) (intent.partyName ?: ctx.partyName) else intent.partyName,
             partyType = if (allowParty) (intent.partyType ?: ctx.partyType) else intent.partyType,
             isCash = effIsCash,
             transactionDateMillis = intent.transactionDateMillis ?: ctx.blockDateMillis,
             transactionDateLabel = intent.transactionDateLabel ?: ctx.blockDateLabel
         )
+        return BatchSchemaMapper.enrichAndInspect(
+            intent = merged,
+            rawText = sourceText ?: merged.description,
+            defaultCashBoxName = defaultCashBoxName,
+            defaultWarehouseName = defaultWarehouseName,
+            defaultCurrencySymbol = defaultCurrencySymbol
+        ).enrichedIntent
     }
 }

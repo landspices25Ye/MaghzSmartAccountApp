@@ -20,8 +20,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material3.Button
@@ -61,8 +63,10 @@ import androidx.compose.ui.window.Dialog
 import com.example.data.model.CashBox
 import com.example.data.model.InvoiceLineDraft
 import com.example.data.model.InvoiceType
+import com.example.data.model.InvoiceWithLines
 import com.example.data.model.Party
 import com.example.data.model.PartyType
+import com.example.data.model.PaymentStatus
 import com.example.data.model.Product
 import com.example.data.model.ReferenceNumberUtils
 import com.example.data.model.Warehouse
@@ -92,6 +96,7 @@ fun CreateInvoiceDialog(
     parties: List<Party>,
     cashBoxes: List<CashBox>,
     currencySymbol: String = "ر.ي",
+    initialInvoice: InvoiceWithLines? = null,
     onDismiss: () -> Unit,
     onConfirm: (
         lines: List<InvoiceLineDraft>,
@@ -106,32 +111,71 @@ fun CreateInvoiceDialog(
     ) -> Unit
 ) {
     val isEnglish = LocalIsEnglish.current
-    val isSale = invoiceType == InvoiceType.SALE
+    val isEditMode = initialInvoice != null
+    val effectiveType = initialInvoice?.invoice?.type ?: invoiceType
+    val isSale = effectiveType == InvoiceType.SALE
     val accentColor = if (isSale) MoneyIncomeGreen else Color(0xFF0284C7)
     val decimalFormat = remember { DecimalFormat("#,##0.##") }
+
+    fun formatInputNum(v: Double): String {
+        return if (v % 1.0 == 0.0) v.toLong().toString() else v.toString()
+    }
 
     val relevantParties = remember(parties, isSale) {
         parties.filter { it.type == if (isSale) PartyType.CUSTOMER else PartyType.SUPPLIER }
     }
 
-    var selectedWarehouseId by remember(warehouses) {
-        mutableStateOf(warehouses.firstOrNull { it.isDefault }?.id ?: warehouses.firstOrNull()?.id)
+    val editKey = initialInvoice?.invoice?.id ?: -1L
+    var selectedWarehouseId by remember(editKey, warehouses) {
+        mutableStateOf(
+            initialInvoice?.invoice?.warehouseId
+                ?: warehouses.firstOrNull { it.isDefault }?.id
+                ?: warehouses.firstOrNull()?.id
+        )
     }
-    var selectedPartyId by remember { mutableStateOf<Long?>(null) }
-    var selectedCashBoxId by remember(cashBoxes) {
-        mutableStateOf(cashBoxes.firstOrNull { it.isDefault }?.id ?: cashBoxes.firstOrNull()?.id)
+    var selectedPartyId by remember(editKey) { mutableStateOf(initialInvoice?.invoice?.partyId) }
+    var selectedCashBoxId by remember(editKey, cashBoxes) {
+        mutableStateOf(
+            initialInvoice?.invoice?.cashBoxId
+                ?: cashBoxes.firstOrNull { it.isDefault }?.id
+                ?: cashBoxes.firstOrNull()?.id
+        )
     }
 
-    var payMode by remember { mutableStateOf(InvoicePayMode.CASH) }
-    var discountText by remember { mutableStateOf("0") }
-    var paidAmountText by remember { mutableStateOf("") }
-    var referenceNumber by remember { mutableStateOf("") }
-    var note by remember { mutableStateOf("") }
+    var payMode by remember(editKey) {
+        mutableStateOf(
+            when (initialInvoice?.invoice?.paymentStatus) {
+                PaymentStatus.CASH -> InvoicePayMode.CASH
+                PaymentStatus.CREDIT -> InvoicePayMode.CREDIT
+                PaymentStatus.PARTIAL -> InvoicePayMode.PARTIAL
+                null -> InvoicePayMode.CASH
+            }
+        )
+    }
+    var discountText by remember(editKey) {
+        mutableStateOf(initialInvoice?.invoice?.discount?.let { formatInputNum(it) } ?: "0")
+    }
+    var paidAmountText by remember(editKey) {
+        mutableStateOf(
+            if (initialInvoice?.invoice?.paymentStatus == PaymentStatus.PARTIAL) {
+                formatInputNum(initialInvoice.invoice.paidAmount)
+            } else ""
+        )
+    }
+    var referenceNumber by remember(editKey) { mutableStateOf(initialInvoice?.invoice?.referenceNumber ?: "") }
+    var note by remember(editKey) { mutableStateOf(initialInvoice?.invoice?.note ?: "") }
 
     // Line builder state
-    var selectedProduct by remember(products) { mutableStateOf(products.firstOrNull()) }
-    var lineQtyText by remember { mutableStateOf("1") }
-    var linePriceText by remember(selectedProduct, isSale) {
+    var editingLineIndex by remember(editKey) { mutableStateOf<Int?>(null) }
+    var selectedProduct by remember(editKey, products) {
+        mutableStateOf(
+            initialInvoice?.lines?.firstOrNull()?.let { firstLine ->
+                products.firstOrNull { it.id == firstLine.productId }
+            } ?: products.firstOrNull()
+        )
+    }
+    var lineQtyText by remember(editKey) { mutableStateOf("1") }
+    var linePriceText by remember(editKey) {
         mutableStateOf(
             selectedProduct?.let {
                 if (isSale) it.sellingPrice.toString() else it.costPrice.toString()
@@ -139,7 +183,21 @@ fun CreateInvoiceDialog(
         )
     }
 
-    val addedLines = remember { mutableStateListOf<InvoiceLineDraft>() }
+    val addedLines = remember(editKey) {
+        mutableStateListOf<InvoiceLineDraft>().apply {
+            initialInvoice?.lines?.forEach { line ->
+                add(
+                    InvoiceLineDraft(
+                        productId = line.productId,
+                        productName = line.productName,
+                        unit = line.unit,
+                        quantity = line.quantity,
+                        unitPrice = line.unitPrice
+                    )
+                )
+            }
+        }
+    }
 
     var warehouseExpanded by remember { mutableStateOf(false) }
     var productExpanded by remember { mutableStateOf(false) }
@@ -241,17 +299,23 @@ fun CreateInvoiceDialog(
                         }
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
+                            val invNum = initialInvoice?.invoice?.invoiceNumber.orEmpty()
                             Text(
-                                text = if (isSale) {
-                                    AppStrings.tr(isEnglish, "إنشاء فاتورة مبيعات جديدة", "Create New Sales Invoice")
-                                } else {
-                                    AppStrings.tr(isEnglish, "إنشاء فاتورة مشتريات وتوريد", "Create New Purchase Invoice")
+                                text = when {
+                                    isEditMode && isSale -> AppStrings.tr(isEnglish, "تعديل فاتورة مبيعات ($invNum)", "Edit Sales Invoice ($invNum)")
+                                    isEditMode && !isSale -> AppStrings.tr(isEnglish, "تعديل فاتورة مشتريات ($invNum)", "Edit Purchase Invoice ($invNum)")
+                                    isSale -> AppStrings.tr(isEnglish, "إنشاء فاتورة مبيعات جديدة", "Create New Sales Invoice")
+                                    else -> AppStrings.tr(isEnglish, "إنشاء فاتورة مشتريات وتوريد", "Create New Purchase Invoice")
                                 },
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = AppStrings.tr(isEnglish, "متعددة الأصناف • قيود آلية وتحديث المخزن", "Multi-item • Auto ledger & stock update"),
+                                text = if (isEditMode) {
+                                    AppStrings.tr(isEnglish, "تحديث البنود وإعادة احتساب المخزون والقيود تلقائياً", "Update items • Auto stock & ledger recalculation")
+                                } else {
+                                    AppStrings.tr(isEnglish, "متعددة الأصناف • قيود آلية وتحديث المخزن", "Multi-item • Auto ledger & stock update")
+                                },
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.outline
                             )
@@ -410,28 +474,45 @@ fun CreateInvoiceDialog(
                             OutlinedButton(
                                 onClick = {
                                     val p = selectedProduct ?: return@OutlinedButton
-                                    if (draftQty > 0 && draftPrice > 0) {
-                                        addedLines.add(
-                                            InvoiceLineDraft(
-                                                productId = p.id,
-                                                productName = p.name,
-                                                unit = p.unit,
-                                                quantity = draftQty,
-                                                unitPrice = draftPrice
-                                            )
+                                    if (draftQty > 0 && draftPrice >= 0) {
+                                        val newDraft = InvoiceLineDraft(
+                                            productId = p.id,
+                                            productName = p.name,
+                                            unit = p.unit,
+                                            quantity = draftQty,
+                                            unitPrice = draftPrice
                                         )
+                                        val editIdx = editingLineIndex
+                                        if (editIdx != null && editIdx in addedLines.indices) {
+                                            addedLines[editIdx] = newDraft
+                                            editingLineIndex = null
+                                        } else {
+                                            addedLines.add(newDraft)
+                                        }
                                         lineQtyText = "1"
+                                        linePriceText = (if (isSale) p.sellingPrice else p.costPrice).toString()
                                     }
                                 },
-                                enabled = selectedProduct != null && draftQty > 0 && draftPrice > 0,
+                                enabled = selectedProduct != null && draftQty > 0 && draftPrice >= 0,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("add_invoice_line_btn"),
                                 shape = RoundedCornerShape(10.dp)
                             ) {
-                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(
+                                    imageVector = if (editingLineIndex != null) Icons.Default.Check else Icons.Default.Add,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text(AppStrings.tr(isEnglish, "إضافة البند للقائمة", "Add Item to List"), fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = if (editingLineIndex != null) {
+                                        AppStrings.tr(isEnglish, "حفظ تعديل البند", "Save Item Changes")
+                                    } else {
+                                        AppStrings.tr(isEnglish, "إضافة البند للقائمة", "Add Item to List")
+                                    },
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                         }
 
@@ -439,10 +520,15 @@ fun CreateInvoiceDialog(
                         if (addedLines.isNotEmpty()) {
                             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                             addedLines.forEachIndexed { index, line ->
+                                val isEditingThis = editingLineIndex == index
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
+                                        .background(
+                                            if (isEditingThis) accentColor.copy(alpha = 0.12f)
+                                            else MaterialTheme.colorScheme.surface,
+                                            RoundedCornerShape(8.dp)
+                                        )
                                         .padding(horizontal = 10.dp, vertical = 6.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
@@ -455,11 +541,47 @@ fun CreateInvoiceDialog(
                                             color = MaterialTheme.colorScheme.outline
                                         )
                                     }
-                                    IconButton(
-                                        onClick = { addedLines.removeAt(index) },
-                                        modifier = Modifier.size(32.dp)
-                                    ) {
-                                        Icon(Icons.Default.Delete, contentDescription = AppStrings.tr(isEnglish, "إزالة البند", "Remove item"), tint = MoneyExpenseRed, modifier = Modifier.size(16.dp))
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(
+                                            onClick = {
+                                                products.firstOrNull { it.id == line.productId }?.let { matchedProd ->
+                                                    selectedProduct = matchedProd
+                                                }
+                                                lineQtyText = formatInputNum(line.quantity)
+                                                linePriceText = formatInputNum(line.unitPrice)
+                                                editingLineIndex = index
+                                            },
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .testTag("edit_invoice_line_btn_$index")
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Edit,
+                                                contentDescription = AppStrings.tr(isEnglish, "تعديل البند", "Edit item"),
+                                                tint = accentColor,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                if (editingLineIndex == index) {
+                                                    editingLineIndex = null
+                                                } else if ((editingLineIndex ?: -1) > index) {
+                                                    editingLineIndex = editingLineIndex!! - 1
+                                                }
+                                                addedLines.removeAt(index)
+                                            },
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .testTag("remove_invoice_line_btn_$index")
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Delete,
+                                                contentDescription = AppStrings.tr(isEnglish, "إزالة البند", "Remove item"),
+                                                tint = MoneyExpenseRed,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -698,8 +820,25 @@ fun CreateInvoiceDialog(
                     Button(
                         onClick = {
                             if (canSubmit) {
+                                val submittedLines = run {
+                                    val editIdx = editingLineIndex
+                                    val editProd = selectedProduct
+                                    if (editIdx != null && editIdx in effectiveLines.indices && editProd != null && draftQty > 0 && draftPrice >= 0) {
+                                        effectiveLines.toMutableList().apply {
+                                            this[editIdx] = InvoiceLineDraft(
+                                                productId = editProd.id,
+                                                productName = editProd.name,
+                                                unit = editProd.unit,
+                                                quantity = draftQty,
+                                                unitPrice = draftPrice
+                                            )
+                                        }
+                                    } else {
+                                        effectiveLines
+                                    }
+                                }
                                 onConfirm(
-                                    effectiveLines,
+                                    submittedLines,
                                     selectedWarehouseId,
                                     selectedPartyId,
                                     if (paidValue > 0) selectedCashBoxId else null,
@@ -720,7 +859,11 @@ fun CreateInvoiceDialog(
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Text(
-                            text = if (isSale) AppStrings.tr(isEnglish, "اعتماد فاتورة البيع", "Post Sales Invoice") else AppStrings.tr(isEnglish, "اعتماد فاتورة الشراء", "Post Purchase Invoice"),
+                            text = when {
+                                isEditMode -> AppStrings.tr(isEnglish, "حفظ تعديلات الفاتورة", "Save Invoice Changes")
+                                isSale -> AppStrings.tr(isEnglish, "اعتماد فاتورة البيع", "Post Sales Invoice")
+                                else -> AppStrings.tr(isEnglish, "اعتماد فاتورة الشراء", "Post Purchase Invoice")
+                            },
                             fontWeight = FontWeight.Bold
                         )
                     }

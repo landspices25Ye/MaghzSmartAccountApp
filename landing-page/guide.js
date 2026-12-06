@@ -233,4 +233,114 @@
       mobileMenuBtn?.setAttribute('aria-expanded', 'false');
     });
   });
+
+  // 12. Template Placeholder Hydration & GitHub Release Sync for Standalone / GitHub Hosting
+  const TEMPLATE_APP_URL = '{APP_URL}';
+  const TEMPLATE_IMAGES_URL = '{IMAGES_URL}';
+  const TEMPLATE_VERSION_NO = '{VERSION_NO}';
+  const LATEST_RELEASE_API = 'https://api.github.com/repos/MaghzERP/SmartAccountant/releases/latest';
+  const LATEST_RELEASE_URL = 'https://github.com/MaghzERP/SmartAccountant/releases/latest';
+  const RELATIVE_DRAWABLE_BASE = '../app/src/main/res/drawable/';
+  const GITHUB_RAW_DRAWABLE_BASE = 'https://raw.githubusercontent.com/MaghzERP/SmartAccountant/main/app/src/main/res/drawable/';
+
+  const hasResolvedAppUrl = !TEMPLATE_APP_URL.includes('{');
+  const hasResolvedImagesUrl = !TEMPLATE_IMAGES_URL.includes('{');
+  const normalizeTag = (v) => {
+    const clean = String(v || (!TEMPLATE_VERSION_NO.includes('{') ? TEMPLATE_VERSION_NO : 'v0.7.0')).trim();
+    if (!clean || clean.includes('{')) return 'v0.7.0';
+    return clean.startsWith('v') || clean.startsWith('V') ? `v${clean.slice(1)}` : `v${clean}`;
+  };
+
+  const hydrateGuideLinksAndAssets = (tagValue, apkDownloadUrl = null) => {
+    const safeTag = normalizeTag(tagValue);
+    const resolvedApkUrl = hasResolvedAppUrl
+      ? `${TEMPLATE_APP_URL}/build-outputs/Mohaseb-AI-${safeTag}.apk`
+      : (apkDownloadUrl || LATEST_RELEASE_URL);
+
+    if (!hasResolvedImagesUrl) {
+      document.querySelectorAll('img').forEach((img) => {
+        const decodedSrc = decodeURIComponent(img.getAttribute('src') || '');
+        if (decodedSrc.includes('{IMAGES_URL}')) {
+          const filename = decodedSrc.split('{IMAGES_URL}/').pop()?.replace(/^\/+/, '');
+          if (filename) {
+            img.addEventListener(
+              'error',
+              () => {
+                if (img.dataset.rawTried === '1') return;
+                img.dataset.rawTried = '1';
+                img.src = `${GITHUB_RAW_DRAWABLE_BASE}${filename}`;
+              },
+              { once: false }
+            );
+            img.setAttribute('src', `${RELATIVE_DRAWABLE_BASE}${filename}`);
+          }
+        }
+      });
+    }
+
+    document.querySelectorAll('a[href]').forEach((anchor) => {
+      const decodedHref = decodeURIComponent(anchor.getAttribute('href') || '');
+      if (decodedHref.includes('{APP_URL}')) {
+        anchor.setAttribute('href', resolvedApkUrl);
+        if (!hasResolvedAppUrl && !apkDownloadUrl) {
+          anchor.removeAttribute('download');
+          anchor.setAttribute('target', '_blank');
+          anchor.setAttribute('rel', 'noopener noreferrer');
+        } else {
+          anchor.setAttribute('download', '');
+        }
+      } else if (decodedHref.includes('{version}') || decodedHref.includes('{VERSION_NO}')) {
+        anchor.setAttribute('href', decodedHref.replace(/\{version\}|\{VERSION_NO\}/g, safeTag));
+      }
+    });
+
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    let n = walker.nextNode();
+    while (n) {
+      if (n.nodeValue && /\{VERSION_NO\}|\{version\}/.test(n.nodeValue)) {
+        nodes.push(n);
+      }
+      n = walker.nextNode();
+    }
+    nodes.forEach((node) => {
+      node.nodeValue = node.nodeValue.replace(/\{VERSION_NO\}|\{version\}/g, safeTag);
+    });
+  };
+
+  (async () => {
+    let tag = normalizeTag(!TEMPLATE_VERSION_NO.includes('{') ? TEMPLATE_VERSION_NO : 'v0.7.0');
+    try {
+      const propsResp = await fetch('../version.properties', { cache: 'no-store' });
+      if (propsResp.ok) {
+        const propsText = await propsResp.text();
+        const match = propsText.match(/^VERSION_NAME\s*=\s*([^\r\n]+)/m);
+        if (match?.[1]) tag = normalizeTag(match[1]);
+      }
+    } catch {
+      // Ignore standalone error
+    }
+    hydrateGuideLinksAndAssets(tag);
+
+    try {
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 5000);
+      const resp = await fetch(LATEST_RELEASE_API, {
+        headers: { Accept: 'application/vnd.github+json' },
+        signal: controller.signal
+      });
+      window.clearTimeout(timeoutId);
+      if (resp.ok) {
+        const latest = await resp.json();
+        const apkAsset = Array.isArray(latest?.assets)
+          ? latest.assets.find((a) => typeof a?.name === 'string' && a.name.toLowerCase().endsWith('.apk'))
+          : null;
+        if (latest?.tag_name) {
+          hydrateGuideLinksAndAssets(latest.tag_name, apkAsset?.browser_download_url || latest.html_url || null);
+        }
+      }
+    } catch {
+      // Fallback already hydrated
+    }
+  })();
 })();
